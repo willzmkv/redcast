@@ -1781,6 +1781,12 @@ class _LearnedMatteRefiner:
 
 class VideoEffects:
     _DETAIL_QUALITY_PRESETS = frozenset({"quality", "ultra"})
+    # RedCast: class-level defaults so instances built without __init__ (tests,
+    # subclass shims) behave like CPU/inline mode.
+    _pipeline_enabled = False
+    _pipe_exec = None
+    _pipe_prev = None
+    _vulkan_blender = None
 
     def __init__(self, gpu_index: int = COMPUTE_GPU_INDEX, edge_config=None,
                  compositing: str = "cpu"):
@@ -3544,7 +3550,7 @@ class VideoEffects:
             return frame
 
         self._remember_frame_size(width, height)
-        if self._pipeline_enabled:
+        if getattr(self, "_pipeline_enabled", False):
             return self._process_frame_pipelined(frame, width, height, mirror)
         # Blur mode never writes into the source frame (GPU path uploads
         # it, CPU path allocates its outputs), so skip the ~8MB copy.
