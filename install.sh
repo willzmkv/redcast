@@ -576,7 +576,7 @@ case "$V4L2_DEVICE_NUM" in
         ;;
 esac
 V4L2_DEVICE="/dev/video${V4L2_DEVICE_NUM}"
-V4L2_LABEL="NVbroadcast"
+V4L2_LABEL="RedCast"
 V4L2_CONF="/etc/modprobe.d/nvbroadcast-v4l2loopback.conf"
 V4L2_LOAD="/etc/modules-load.d/nvbroadcast-v4l2loopback.conf"
 V4L2_OPTIONS="options v4l2loopback devices=1 video_nr=${V4L2_DEVICE_NUM} card_label=\"${V4L2_LABEL}\" exclusive_caps=1 max_buffers=4"
@@ -1115,7 +1115,7 @@ fi
 
 cat > "$SYSTEMD_DIR/nvbroadcast-vcam.service" << EOF
 [Unit]
-Description=NVbroadcast Virtual Camera Service
+Description=RedCast Virtual Camera Service
 After=graphical-session.target
 
 [Service]

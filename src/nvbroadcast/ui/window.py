@@ -652,7 +652,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._perf_label.set_ellipsize(Pango.EllipsizeMode.END)
         status_box.append(self._perf_label)
 
-        credit = Gtk.Label(label="by doczeus")
+        credit = Gtk.Label(label="RedCast by willzmkv")
         credit.add_css_class("app-subtitle")
         status_box.append(credit)
 
@@ -3606,21 +3606,30 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             application_name=APP_NAME,
             application_icon=icon_name,
             version=__import__("nvbroadcast").__version__,
-            developer_name="doczeus",
-            website="https://nvbroadcast.com",
+            developer_name="willzmkv",
+            website="https://github.com/willzmkv/redcast",
             support_url="https://github.com/sponsors/Hkshoonya",
             issue_url="https://github.com/Hkshoonya/nvidia-broadcast-linux/issues",
             license_type=Gtk.License.GPL_3_0,
-            copyright="Copyright (c) 2026 doczeus",
-            developers=["Code by doczeus https://github.com/Hkshoonya"],
+            copyright=("Copyright (c) 2026 willzmkv (RedCast changes). "
+                       "Copyright (c) 2026 doczeus (original NV Broadcast)."),
+            developers=["RedCast (AMD fork) by willzmkv https://github.com/willzmkv",
+                        "Code by doczeus https://github.com/Hkshoonya"],
             comments=(
-                "Unofficial NVIDIA Broadcast for Linux and other OS.\n\n"
+                "RedCast is a fork of NV Broadcast, focused on AMD (Radeon / Ryzen) and "
+                "other non-CUDA systems. It adds Vulkan GPU compositing and tuned "
+                "inference settings for GPUs without CUDA.\n\n"
+                "Original project: NV Broadcast by doczeus (Hkshoonya), "
+                "https://github.com/Hkshoonya/nvidia-broadcast-linux. All credit for "
+                "the original application, its effects, model integration and "
+                "interface goes to doczeus and the upstream contributors. "
+                "Licensed under GPL-3.0-or-later.\n\n"
                 "AI-powered virtual camera with background removal, blur, "
                 "replacement, auto-framing, video enhancement, and noise "
                 "cancellation using GPU-accelerated deep learning.\n\n"
-                "9 processing modes including Killer, Zeus, and DocZeus "
-                "with fused CUDA kernels and edge refinement.\n\n"
-                "Code and original app by doczeus | AI Powered"
+                "Processing modes for NVIDIA (CUDA/TensorRT), AMD and Intel "
+                "(Vulkan) and CPU-only systems.\n\n"
+                "Original app by doczeus | AI Powered"
             ),
         )
         if hasattr(about, "add_credit_section"):
@@ -3629,7 +3638,10 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             about.add_credit_section("Project Sponsors", _APP_SPONSORS)
             for title, credits in contributions:
                 about.add_credit_section(title, credits)
-        about.add_link("Sponsor on GitHub", "https://github.com/sponsors/Hkshoonya")
+        about.add_link("Original website (nvbroadcast.com)", "https://nvbroadcast.com")
+        about.add_link("Original project (NV Broadcast by doczeus)",
+                       "https://github.com/Hkshoonya/nvidia-broadcast-linux")
+        about.add_link("Sponsor the original author", "https://github.com/sponsors/Hkshoonya")
         about.present()
 
     def _open_update_release(self, button):

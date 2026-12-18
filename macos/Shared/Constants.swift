@@ -7,8 +7,8 @@ import Foundation
 enum NVBroadcastConstants {
     static let extensionBundleID = "com.doczeus.nvbroadcast.camera"
     static let appGroupID = "group.com.doczeus.nvbroadcast"
-    static let deviceName = "NVbroadcast"
-    static let deviceModel = "NVbroadcast"
+    static let deviceName = "RedCast"
+    static let deviceModel = "RedCast"
     static let manufacturer = "Doczeus"
 
     // Shared memory / IPC

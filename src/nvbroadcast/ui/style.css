@@ -1,17 +1,22 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   NV Broadcast UI theme
+   RedCast UI theme (fork of NV Broadcast)
    by doczeus | AI Powered
 
-   Design tokens: 8px rhythm, 10px radius, system fonts, NVIDIA green accent.
+   Design tokens: 8px rhythm, 10px radius, system fonts, AMD red accent.
    The palette follows Adwaita/system light or dark mode instead of forcing a
    custom dark-only theme.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ── Color tokens ─────────────────────────────────────────────────────────── */
-@define-color nv_green #76b900;
-@define-color nv_green_dim #5a8f00;
-@define-color nv_green_subtle rgba(118, 185, 0, 0.12);
-@define-color nv_green_hover rgba(118, 185, 0, 0.18);
+@define-color rc_red #ed1c24;
+@define-color rc_red_dim #b3141a;
+@define-color rc_red_subtle rgba(237, 28, 36, 0.12);
+@define-color rc_red_hover rgba(237, 28, 36, 0.18);
+
+/* Adwaita accent -> AMD red */
+@define-color accent_bg_color #ed1c24;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #ff4a52;
 
 @define-color bg_primary @window_bg_color;
 @define-color bg_secondary @headerbar_bg_color;
@@ -60,7 +65,7 @@ headerbar .title {
 
 /* ── Accent buttons ───────────────────────────────────────────────────────── */
 .suggested-action {
-    background-color: @nv_green;
+    background-color: @rc_red;
     color: #000000;
     font-weight: 600;
     border-radius: 8px;
@@ -75,7 +80,7 @@ headerbar .title {
 }
 
 .suggested-action:active {
-    background-color: @nv_green_dim;
+    background-color: @rc_red_dim;
 }
 
 .destructive-action {
@@ -113,13 +118,13 @@ headerbar .title {
 
 .app-subtitle {
     font-size: 10px;
-    color: @nv_green;
+    color: @rc_red;
     opacity: 0.85;
     letter-spacing: 0.5px;
 }
 
-.nv-green { color: @nv_green; }
-.nv-green-bg { background-color: @nv_green; color: #000; }
+.nv-green { color: @rc_red; }
+.nv-green-bg { background-color: @rc_red; color: #000; }
 
 /* ── Video preview ────────────────────────────────────────────────────────── */
 .video-preview {
@@ -159,7 +164,7 @@ headerbar .title {
 .section-header {
     font-weight: 700;
     font-size: 11px;
-    color: @nv_green;
+    color: @rc_red;
     padding: 12px 4px 6px;
     text-transform: uppercase;
     letter-spacing: 1.5px;
@@ -186,8 +191,8 @@ headerbar .title {
 .section-tab:checked,
 .section-tab.active {
     color: @text_primary;
-    background-color: @nv_green_subtle;
-    border-bottom-color: @nv_green;
+    background-color: @rc_red_subtle;
+    border-bottom-color: @rc_red;
 }
 
 /* ── Effect cards — glassmorphism-inspired ─────────────────────────────────── */
@@ -232,7 +237,7 @@ headerbar .title {
 /* Active/enabled card gets accent border */
 .effect-card.active {
     border-color: rgba(118, 185, 0, 0.3);
-    background-color: @nv_green_subtle;
+    background-color: @rc_red_subtle;
 }
 
 /* Card title row */
@@ -272,7 +277,7 @@ combobox {
 
 dropdown:focus,
 combobox:focus {
-    border-color: @nv_green;
+    border-color: @rc_red;
     outline: 2px solid rgba(118, 185, 0, 0.2);
     outline-offset: -1px;
 }
@@ -286,7 +291,7 @@ switch {
 }
 
 switch:checked {
-    background-color: @nv_green;
+    background-color: @rc_red;
     background-image: none;
 }
 
@@ -306,12 +311,12 @@ scale trough {
 }
 
 scale trough highlight {
-    background-color: @nv_green;
+    background-color: @rc_red;
     border-radius: 4px;
 }
 
 scale slider {
-    background-color: @nv_green;
+    background-color: @rc_red;
     border-radius: 50%;
     min-width: 16px;
     min-height: 16px;
@@ -337,7 +342,7 @@ entry {
 }
 
 entry:focus {
-    border-color: @nv_green;
+    border-color: @rc_red;
     outline: 2px solid rgba(118, 185, 0, 0.2);
     outline-offset: -1px;
 }
@@ -380,7 +385,7 @@ button.flat:hover {
 }
 
 .status-active {
-    color: @nv_green;
+    color: @rc_red;
     font-weight: 600;
 }
 
@@ -392,7 +397,7 @@ button.flat:hover {
 }
 
 .status-fps {
-    color: @nv_green;
+    color: @rc_red;
     font-weight: 700;
     font-family: monospace;
 }
@@ -423,7 +428,7 @@ preferencesgroup {
 preferencesgroup > box > label {
     font-weight: 700;
     font-size: 11px;
-    color: @nv_green;
+    color: @rc_red;
     text-transform: uppercase;
     letter-spacing: 1.5px;
     padding: 12px 18px 4px;
@@ -473,7 +478,7 @@ tooltip {
 }
 
 .vu-meter block.filled {
-    background-color: @nv_green;
+    background-color: @rc_red;
     border-radius: 4px;
 }
 
@@ -516,7 +521,7 @@ popover modelbutton {
 }
 
 popover modelbutton:hover {
-    background-color: @nv_green_subtle;
+    background-color: @rc_red_subtle;
 }
 
 /* ── Dialog / wizard ──────────────────────────────────────────────────────── */
@@ -529,8 +534,8 @@ messagedialog {
 
 /* ── Mode badge (for processing mode indicator) ───────────────────────────── */
 .mode-badge {
-    background-color: @nv_green_subtle;
-    color: @nv_green;
+    background-color: @rc_red_subtle;
+    color: @rc_red;
     font-size: 10px;
     font-weight: 700;
     padding: 2px 8px;

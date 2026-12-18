@@ -13,7 +13,7 @@ if [ "$1" = configure ]; then
     # Setup v4l2loopback
     V4L2_CONF="/etc/modprobe.d/nvbroadcast-v4l2loopback.conf"
     V4L2_LOAD="/etc/modules-load.d/nvbroadcast-v4l2loopback.conf"
-    V4L2_OPTIONS='options v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4'
+    V4L2_OPTIONS='options v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4'
 
     # Minimal Debian installs may lack these system configuration directories.
     mkdir -p /etc/modprobe.d /etc/modules-load.d
@@ -27,7 +27,7 @@ if [ "$1" = configure ]; then
     fi
 
     # Load v4l2loopback
-    modprobe v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4 2>/dev/null || true
+    modprobe v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4 2>/dev/null || true
 
     # Update desktop database
     if command -v update-desktop-database &>/dev/null; then

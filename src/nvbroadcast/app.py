@@ -99,6 +99,8 @@ _COMPUTE_FOCUS_LABELS = {
 
 _GPU_AUTO_MODES = ("doczeus", "cuda_balanced", "cuda_perf")
 _VULKAN_AUTO_MODES = ("vulkan_quality", "vulkan_balanced", "vulkan_fast")  # RedCast
+# RedCast: inference-height cap (px) per performance profile for Vulkan modes.
+_VULKAN_INFER_HEIGHT_CAP = {"max_quality": 480, "balanced": 360, "performance": 270, "potato": 240}
 _CPU_AUTO_MODES = ("cpu_quality", "cpu_light", "cpu_low")
 _AUTO_MODE_ORDER = (*_GPU_AUTO_MODES, *_VULKAN_AUTO_MODES, *_CPU_AUTO_MODES)
 
@@ -124,8 +126,8 @@ _MODE_QUALITY_PRESETS = {
     "zeus": "balanced",
     "killer": "performance",
     "cuda_perf": "performance",
-    "vulkan_quality": "quality",
-    "vulkan_balanced": "balanced",
+    "vulkan_quality": "balanced",      # RedCast: CPU matting is the bottleneck, so one
+    "vulkan_balanced": "performance",  # preset below the CUDA-equivalent name (measured)
     "vulkan_fast": "performance",
     "cpu_quality": "quality",
     "cpu_light": "performance",
@@ -2111,6 +2113,12 @@ class NVBroadcastApp(Adw.Application):
         # matte detail to avoid jagged hair/finger edges without forcing 720p.
         if profile_name == "performance" and use_fused_kernel and not use_tensorrt:
             infer_h = min(source_h, max(480, infer_h))
+
+        # RedCast: Vulkan modes (AMD / Intel) still run the matting network on the
+        # CPU. Measured on a Ryzen 7 5825U + Vega 8 at 720p capture, 720p inference
+        # gave ~6 fps while 360p / 270p reach ~30 fps, so cap the inference height.
+        if self.config.compositing == "vulkan":
+            infer_h = min(infer_h, _VULKAN_INFER_HEIGHT_CAP.get(profile_name, 360))
         return infer_h
 
     @staticmethod

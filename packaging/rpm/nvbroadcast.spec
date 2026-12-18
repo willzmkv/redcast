@@ -102,7 +102,7 @@ chmod 755 %{buildroot}%{_bindir}/nvbroadcast-vcam
 install -d %{buildroot}%{_userunitdir}
 cat > %{buildroot}%{_userunitdir}/nvbroadcast-vcam.service << 'EOF'
 [Unit]
-Description=NVbroadcast Virtual Camera Service
+Description=RedCast Virtual Camera Service
 After=graphical-session.target
 
 [Service]
@@ -118,7 +118,7 @@ EOF
 
 # v4l2loopback config
 install -d %{buildroot}/etc/modprobe.d
-echo 'options v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4' \
+echo 'options v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4' \
     > %{buildroot}/etc/modprobe.d/nvbroadcast-v4l2loopback.conf
 install -d %{buildroot}/etc/modules-load.d
 echo 'v4l2loopback' > %{buildroot}/etc/modules-load.d/nvbroadcast-v4l2loopback.conf
@@ -147,10 +147,10 @@ rm -rf -- /opt/nvbroadcast/build /opt/nvbroadcast/src/nvbroadcast.egg-info
 # Load v4l2loopback
 if [ -f /etc/modprobe.d/nvbroadcast-v4l2loopback.conf ] && \
    grep -Eq 'card_label="(NVIDIA Broadcast|NVIDIA Broadcast Virtual Camera|NV Broadcast)"' /etc/modprobe.d/nvbroadcast-v4l2loopback.conf; then
-    echo 'options v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4' \
+    echo 'options v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4' \
         > /etc/modprobe.d/nvbroadcast-v4l2loopback.conf
 fi
-modprobe v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4 2>/dev/null || true
+modprobe v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4 2>/dev/null || true
 
 %preun
 pkill -f '^/opt/nvbroadcast/\.venv/bin/python -m nvbroadcast(\.vcam_service)?( |$)' 2>/dev/null || true

@@ -15,7 +15,7 @@ case "$DEVICE_NUM" in
         DEVICE_NUM=10
         ;;
 esac
-LABEL="NVbroadcast"
+LABEL="RedCast"
 DEVICE="/dev/video${DEVICE_NUM}"
 
 echo "=== NVbroadcast Virtual Camera Setup ==="

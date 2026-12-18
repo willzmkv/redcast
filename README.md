@@ -502,7 +502,7 @@ pip install "cupy-cuda12x>=14.1.1,<15" nvidia-cuda-runtime-cu12 nvidia-cuda-nvrt
 
 ```bash
 sudo modprobe v4l2loopback devices=1 video_nr=10 \
-    card_label="NVbroadcast" exclusive_caps=1 max_buffers=4
+    card_label="RedCast" exclusive_caps=1 max_buffers=4
 
 # Use another output node if /dev/video10 conflicts:
 NVBROADCAST_VCAM_DEVICE_NUM=11 ./scripts/setup_v4l2loopback.sh
@@ -572,7 +572,7 @@ command uses `--minimized`.
 2. App starts and auto-begins streaming
 3. Configure effects, select resolution/FPS/mode
 4. **Close the window** — app minimizes to background, virtual camera stays active
-5. Open **Chrome / Zoom / Discord** — select **"NVbroadcast"** on Linux or **"OBS Virtual Camera"** on macOS
+5. Open **Chrome / Zoom / Discord** — select **"RedCast"** on Linux or **"OBS Virtual Camera"** on macOS
 6. **Next login** — app starts automatically with all your settings remembered
 
 ### Controls
@@ -638,7 +638,7 @@ loopback device instead:
 
 ```bash
 sudo modprobe -r v4l2loopback
-sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="NVbroadcast" exclusive_caps=1 max_buffers=4
+sudo modprobe v4l2loopback devices=1 video_nr=10 card_label="RedCast" exclusive_caps=1 max_buffers=4
 ```
 
 </details>

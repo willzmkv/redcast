@@ -164,7 +164,7 @@ LAUNCHER
     install -d "$PKG_DIR/usr/lib/systemd/user"
     cat > "$PKG_DIR/usr/lib/systemd/user/nvbroadcast-vcam.service" << 'SVC'
 [Unit]
-Description=NVbroadcast Virtual Camera Service
+Description=RedCast Virtual Camera Service
 After=graphical-session.target
 
 [Service]

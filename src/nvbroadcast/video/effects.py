@@ -138,6 +138,10 @@ QUALITY_PRESETS = {
 
 # ─── Model Backends ──────────────────────────────────────────────────────────
 
+# RedCast: smallest frame (pixels) for which the Vulkan blend is used.
+_VULKAN_MIN_PIXELS = 1_500_000
+
+
 def _cpu_intra_op_threads() -> int | None:
     """Return an explicit CPU video thread limit when one is requested."""
     try:
@@ -4753,6 +4757,11 @@ class VideoEffects:
 
     def _blend_vulkan(self, fg: np.ndarray, bg: np.ndarray, alpha: np.ndarray) -> np.ndarray:
         """Vulkan compute blend (AMD/Intel/any Vulkan GPU); CPU on any failure."""
+        h, w = fg.shape[:2]
+        if h * w < _VULKAN_MIN_PIXELS:
+            # Measured on a Ryzen 7 5825U / Vega 8: below ~1.5 MP the upload +
+            # readback eat the gain, so small frames stay on the (SIMD) CPU blend.
+            return self._blend_cpu(fg, bg, alpha)
         try:
             blender = self._vulkan_blender
             if blender is None:
