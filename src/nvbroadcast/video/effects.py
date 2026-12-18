@@ -1785,7 +1785,9 @@ class VideoEffects:
     # subclass shims) behave like CPU/inline mode.
     _pipeline_enabled = False
     _pipe_exec = None
+    _pipe_exec2 = None
     _pipe_prev = None
+    _pipe_prev2 = None
     _vulkan_blender = None
 
     def __init__(self, gpu_index: int = COMPUTE_GPU_INDEX, edge_config=None,
@@ -1824,7 +1826,9 @@ class VideoEffects:
         # matte post-processing/compositing of frame N-1). Off unless enabled.
         self._pipeline_enabled = False
         self._pipe_exec = None
+        self._pipe_exec2 = None
         self._pipe_prev = None
+        self._pipe_prev2 = None
         self._cupy = None  # Lazy-loaded cupy module
         self._temporal_gpu_kernels = {}
         self._temporal_gpu_failed_devices = set()
@@ -3547,6 +3551,7 @@ class VideoEffects:
         self.last_output_face_overlay = (False, False)
         if not self._bg_removal_enabled or not self._initialized:
             self._pipe_prev = None
+            self._pipe_prev2 = None
             return frame
 
         self._remember_frame_size(width, height)
@@ -3700,17 +3705,23 @@ class VideoEffects:
         """RedCast: overlap inference of frame N with compositing of frame N-1."""
         self._pipeline_enabled = bool(enabled)
         self._pipe_prev = None
+        self._pipe_prev2 = None
 
     def _process_frame_pipelined(self, frame: np.ndarray, width: int, height: int,
                                  mirror: bool = False) -> np.ndarray:
-        """Two-stage pipeline: output lags the input by exactly one frame.
+        """Three-stage pipeline: output lags the input by two frames.
 
-        Frame N is queued for inference on a worker thread (which owns the
-        recurrent state, so inference stays in order) while this thread finishes
-        frame N-1 with the matte that was computed for *that* frame. Throughput
-        becomes max(inference, post-processing) instead of their sum, and the
-        edges stay as fresh as in inline mode (no stale-matte trailing).
+        Stage 1 (worker A): matting-network inference of frame N. It owns the
+        recurrent state, so inference stays in order.
+        Stage 2 (worker B): commit the matte of frame N-1 and run the matte
+        post-processing (edge-aware refinement, stabilisation) on it.
+        Stage 3 (caller):   fringe clean-up + blend of frame N-2.
+
+        Throughput approaches max(stage) instead of their sum, and each frame is
+        composited with the matte that was computed for that same frame, so edges
+        stay as fresh as in inline mode (no stale-matte trailing).
         """
+        from concurrent.futures import ThreadPoolExecutor
         self._frame_counter += 1
         cur = frame.copy()  # decouple from the capture buffer, which gets reused
         alpha, _source_alpha, matte_version = self._matte_color_snapshot()
@@ -3719,34 +3730,107 @@ class VideoEffects:
             or self._frame_counter % self._skip_interval == 0
             or alpha is None
         )
-        future = None
+        if self._pipe_exec is None:
+            self._pipe_exec = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="redcast-infer")
+        if self._pipe_exec2 is None:
+            self._pipe_exec2 = ThreadPoolExecutor(
+                max_workers=1, thread_name_prefix="redcast-matte")
+        infer_future = None
         if run_inference:
-            if self._pipe_exec is None:
-                from concurrent.futures import ThreadPoolExecutor
-                self._pipe_exec = ThreadPoolExecutor(
-                    max_workers=1, thread_name_prefix="redcast-infer")
-            future = self._pipe_exec.submit(
+            infer_future = self._pipe_exec.submit(
                 self._run_inference, cur, width, height, matte_version)
-        prev = self._pipe_prev
-        self._pipe_prev = (cur, future, width, height, matte_version)
-        if prev is None or (prev[2], prev[3]) != (width, height):
-            return frame  # warm-up or size change: pass one frame through untouched
-        prev_frame, prev_future, prev_w, prev_h, prev_version = prev
-        if prev_future is not None:
+
+        stage1 = self._pipe_prev
+        self._pipe_prev = (cur, infer_future, width, height, matte_version)
+        matte_future = None
+        if stage1 is not None and (stage1[2], stage1[3]) == (width, height):
+            matte_future = self._pipe_exec2.submit(self._pipe_matte_job, stage1)
+        stage2 = self._pipe_prev2
+        self._pipe_prev2 = (
+            (stage1[0], matte_future, width, height) if matte_future is not None else None)
+        if stage2 is None or (stage2[2], stage2[3]) != (width, height):
+            return frame  # warm-up or size change: pass the frame through untouched
+        out_frame, out_matte, out_w, out_h = stage2
+        try:
+            prepared = out_matte.result()
+        except Exception as exc:
+            prepared = None
+            if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
+                print(f"[RedCast] pipelined matte stage failed: {exc}", flush=True)
+        if prepared is None:
+            return out_frame
+        final_alpha, final_source_alpha, prepared_fg = prepared
+        self.last_output_mirrored = False
+        return self._composite_prepared_cpu(
+            out_frame, final_alpha, final_source_alpha, out_w, out_h, prepared_fg)
+
+    def _pipe_matte_job(self, stage1) -> tuple | None:
+        """Pipeline stage 2: commit this frame's matte, then post-process it."""
+        frame, infer_future, width, height, version = stage1
+        if infer_future is not None:
             try:
-                prev_alpha = prev_future.result()
+                new_alpha = infer_future.result()
             except Exception as exc:
-                prev_alpha = None
+                new_alpha = None
                 if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
                     print(f"[RedCast] pipelined inference failed: {exc}", flush=True)
-            if prev_alpha is not None:
-                self._commit_alpha(prev_alpha, prev_version)
+            if new_alpha is not None:
+                self._commit_alpha(new_alpha, version)
         alpha, source_alpha, matte_version = self._matte_color_snapshot()
         if alpha is None:
-            return prev_frame
-        return self._composite_array(
-            prev_frame, alpha, prev_w, prev_h, matte_version,
-            mirror=mirror, source_alpha=source_alpha)
+            return None
+        final_alpha, final_source = self._prepare_matte_cpu(
+            frame, alpha, width, height, matte_version, source_alpha)
+        # Fringe clean-up is the heaviest pixel step of replace/remove; do it here
+        # (stage 2) so the caller thread (stage 3) only has the blend left.
+        prepared_fg = None
+        try:
+            if self._bg_mode == "replace" and self._bg_image is not None:
+                prepared_fg = self._prepare_replace_foreground(
+                    frame, final_alpha if final_source is None else final_source)
+            elif self._bg_mode == "remove":
+                prepared_fg = self._prepare_greenscreen_foreground(frame, final_alpha)
+        except Exception as exc:
+            prepared_fg = None
+            if self._frame_counter <= 10:
+                print(f"[RedCast] pipelined foreground prep failed: {exc}", flush=True)
+        return final_alpha, final_source, prepared_fg
+
+    def _prepare_matte_cpu(self, frame, alpha, width, height, matte_version, source_alpha):
+        """CPU-only first half of _composite_array_on_device (matte preparation)."""
+        if alpha.shape[0] != height or alpha.shape[1] != width:
+            alpha = cv2.resize(alpha, (width, height), interpolation=cv2.INTER_LINEAR)
+        if source_alpha is not None and source_alpha.shape != (height, width):
+            source_alpha = cv2.resize(
+                source_alpha, (width, height), interpolation=cv2.INTER_LINEAR)
+        alpha = self._final_matte(frame, alpha, matte_version, source_alpha=source_alpha)
+        with self._state_lock:
+            if matte_version is None or matte_version == self._matte_version:
+                self._latest_final_matte_u8 = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
+                self._latest_final_matte_u8_gpu = None
+                self._latest_final_matte_size = (width, height)
+        return alpha, source_alpha
+
+    def _composite_prepared_cpu(self, frame, alpha, source_alpha, width, height,
+                                prepared_fg=None):
+        """CPU-only second half of _composite_array_on_device (standard path)."""
+        if self._bg_mode == "blur":
+            return self._apply_blur(frame, alpha)
+        if self._bg_mode == "remove":
+            if prepared_fg is None:
+                return self._apply_green_screen(frame, alpha, width, height)
+            if self._green_bg is None or self._green_bg.shape[:2] != (height, width):
+                self._green_bg = np.zeros((height, width, 4), dtype=np.uint8)
+                self._green_bg[:, :, 1] = 255
+                self._green_bg[:, :, 3] = 255
+            return self._blend(prepared_fg, self._green_bg, alpha)
+        if prepared_fg is None or self._bg_image is None:
+            return self._apply_replace(frame, alpha, width, height, source_alpha=source_alpha)
+        if self._frame_size != (width, height):
+            self._resized_bg = self._resize_bg(self._bg_image, width, height)
+            self._frame_size = (width, height)
+        return self._blend(prepared_fg, self._resized_bg, alpha)
 
     def _run_inference(self, frame: np.ndarray | None, width: int, height: int,
                        matte_version: int | None = None,
@@ -4728,6 +4812,7 @@ class VideoEffects:
                 and os.environ.get("REDCAST_PIPELINE", "1") != "0"
             )
             self._pipe_prev = None
+            self._pipe_prev2 = None
             for refiner in self._learned_refiners.values():
                 refiner.set_cpu_only(self._cpu_inference)
             if self._cpu_inference:
@@ -5280,9 +5365,12 @@ class VideoEffects:
 
     def cleanup(self):
         self._pipe_prev = None
-        if self._pipe_exec is not None:
-            self._pipe_exec.shutdown(wait=False, cancel_futures=True)
-            self._pipe_exec = None
+        self._pipe_prev2 = None
+        for _attr in ("_pipe_exec", "_pipe_exec2"):
+            _ex = getattr(self, _attr, None)
+            if _ex is not None:
+                _ex.shutdown(wait=False, cancel_futures=True)
+                setattr(self, _attr, None)
         self._cleanup_backend()
         self._edge_refiner.cleanup()
         for refiner in self._learned_refiners.values():
