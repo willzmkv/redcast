@@ -1814,6 +1814,11 @@ class VideoEffects:
         }
         self._compositing = "cpu"
         self._vulkan_blender = None  # RedCast: lazy VulkanBlender
+        # RedCast: two-stage frame pipeline (inference of frame N overlaps the
+        # matte post-processing/compositing of frame N-1). Off unless enabled.
+        self._pipeline_enabled = False
+        self._pipe_exec = None
+        self._pipe_prev = None
         self._cupy = None  # Lazy-loaded cupy module
         self._temporal_gpu_kernels = {}
         self._temporal_gpu_failed_devices = set()
@@ -3535,9 +3540,12 @@ class VideoEffects:
         self.last_output_mirrored = False
         self.last_output_face_overlay = (False, False)
         if not self._bg_removal_enabled or not self._initialized:
+            self._pipe_prev = None
             return frame
 
         self._remember_frame_size(width, height)
+        if self._pipeline_enabled:
+            return self._process_frame_pipelined(frame, width, height, mirror)
         # Blur mode never writes into the source frame (GPU path uploads
         # it, CPU path allocates its outputs), so skip the ~8MB copy.
         # Remove/replace run in-place fringe cleanup and need their own copy.
@@ -3681,6 +3689,58 @@ class VideoEffects:
             self.last_output_face_overlay = (False, False)
             print(f"[NV Broadcast] GPU composite failed: {e}", flush=True)
             return None
+
+    def enable_frame_pipelining(self, enabled: bool) -> None:
+        """RedCast: overlap inference of frame N with compositing of frame N-1."""
+        self._pipeline_enabled = bool(enabled)
+        self._pipe_prev = None
+
+    def _process_frame_pipelined(self, frame: np.ndarray, width: int, height: int,
+                                 mirror: bool = False) -> np.ndarray:
+        """Two-stage pipeline: output lags the input by exactly one frame.
+
+        Frame N is queued for inference on a worker thread (which owns the
+        recurrent state, so inference stays in order) while this thread finishes
+        frame N-1 with the matte that was computed for *that* frame. Throughput
+        becomes max(inference, post-processing) instead of their sum, and the
+        edges stay as fresh as in inline mode (no stale-matte trailing).
+        """
+        self._frame_counter += 1
+        cur = frame.copy()  # decouple from the capture buffer, which gets reused
+        alpha, _source_alpha, matte_version = self._matte_color_snapshot()
+        run_inference = (
+            self._skip_interval <= 1
+            or self._frame_counter % self._skip_interval == 0
+            or alpha is None
+        )
+        future = None
+        if run_inference:
+            if self._pipe_exec is None:
+                from concurrent.futures import ThreadPoolExecutor
+                self._pipe_exec = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix="redcast-infer")
+            future = self._pipe_exec.submit(
+                self._run_inference, cur, width, height, matte_version)
+        prev = self._pipe_prev
+        self._pipe_prev = (cur, future, width, height, matte_version)
+        if prev is None or (prev[2], prev[3]) != (width, height):
+            return frame  # warm-up or size change: pass one frame through untouched
+        prev_frame, prev_future, prev_w, prev_h, prev_version = prev
+        if prev_future is not None:
+            try:
+                prev_alpha = prev_future.result()
+            except Exception as exc:
+                prev_alpha = None
+                if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
+                    print(f"[RedCast] pipelined inference failed: {exc}", flush=True)
+            if prev_alpha is not None:
+                self._commit_alpha(prev_alpha, prev_version)
+        alpha, source_alpha, matte_version = self._matte_color_snapshot()
+        if alpha is None:
+            return prev_frame
+        return self._composite_array(
+            prev_frame, alpha, prev_w, prev_h, matte_version,
+            mirror=mirror, source_alpha=source_alpha)
 
     def _run_inference(self, frame: np.ndarray | None, width: int, height: int,
                        matte_version: int | None = None,
@@ -4657,6 +4717,11 @@ class VideoEffects:
             # "vulkan" (RedCast) accelerates compositing only: inference stays on
             # the ONNX CPU provider, exactly like the "cpu" mode.
             self._cpu_inference = self._compositing in ("cpu", "vulkan")
+            self._pipeline_enabled = (
+                self._compositing == "vulkan"
+                and os.environ.get("REDCAST_PIPELINE", "1") != "0"
+            )
+            self._pipe_prev = None
             for refiner in self._learned_refiners.values():
                 refiner.set_cpu_only(self._cpu_inference)
             if self._cpu_inference:
@@ -5208,6 +5273,10 @@ class VideoEffects:
             self._last_frame_size = None
 
     def cleanup(self):
+        self._pipe_prev = None
+        if self._pipe_exec is not None:
+            self._pipe_exec.shutdown(wait=False, cancel_futures=True)
+            self._pipe_exec = None
         self._cleanup_backend()
         self._edge_refiner.cleanup()
         for refiner in self._learned_refiners.values():
