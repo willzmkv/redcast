@@ -1793,7 +1793,7 @@ class VideoEffects:
         # CPU processing modes must govern inference as well as compositing.
         # Keeping this separate from the concrete ORT session lets a live mode
         # change build and warm the replacement before swapping it in.
-        self._cpu_inference = compositing == "cpu"
+        self._cpu_inference = compositing in ("cpu", "vulkan")  # RedCast: vulkan keeps CPU inference
         self._edge_config = edge_config
         self._use_tensorrt = False   # Zeus/Killer mode
         self._use_fused_kernel = False  # DocZeus/Killer mode
