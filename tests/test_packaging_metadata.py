@@ -498,7 +498,7 @@ yum() { repo_install "$@"; }
                 conf = root / "etc/modprobe.d/nvbroadcast-v4l2loopback.conf"
                 autoload = root / "etc/modules-load.d/nvbroadcast-v4l2loopback.conf"
                 self.assertTrue(conf.is_file(), result.stdout + result.stderr)
-                self.assertIn('video_nr=27 card_label="NVbroadcast"', conf.read_text())
+                self.assertIn('video_nr=27 card_label="RedCast"', conf.read_text())
                 self.assertEqual(autoload.read_text(), "v4l2loopback\n")
                 self.assertTrue((root / "module-loaded").is_file())
 

@@ -176,12 +176,20 @@ def _create_session(model_path: str, gpu_index: int,
     else:
         from nvbroadcast.core.platform import get_onnx_providers
         providers = get_onnx_providers(gpu_index, use_tensorrt, trt_cache_path=trt_cache_path)
+        if (providers == ["CPUExecutionProvider"]
+                and os.environ.get("REDCAST_AMD_EP", "1") != "0"
+                and any(k in Path(model_path).name.lower() for k in ("isnet", "birefnet"))):
+            # Heavy single-frame models, no NVIDIA/CoreML EP: try ROCm
+            # MIGraphX (crash-safe probe, cached). RVM stays on its CPU path.
+            from nvbroadcast.video.amd_ep import migraphx_providers
+            providers = migraphx_providers(str(model_path)) or providers
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     opts.log_severity_level = 3
     gpu_ep = any(
         (p[0] if isinstance(p, tuple) else p) in
-        ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CoreMLExecutionProvider")
+        ("TensorrtExecutionProvider", "CUDAExecutionProvider", "CoreMLExecutionProvider",
+         "MIGraphXExecutionProvider")
         for p in providers
     )
     try:

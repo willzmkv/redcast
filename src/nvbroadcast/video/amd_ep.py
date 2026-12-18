@@ -1,0 +1,162 @@
+"""AMD execution-provider selection (ROCm/MIGraphX) with a crash-safe probe.
+
+GPU failures on ROCm are often hard aborts (XNACK assertion, missing kernels),
+not Python exceptions, so usability is decided in a throw-away child process
+and the verdict is cached on disk per (onnxruntime build, gfx target).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Integrated Vega reports gfx90c, which ROCm kernels do not ship for;
+# gfx900 kernels run on it.
+_HSA_OVERRIDES = {"gfx90c": "9.0.0"}
+
+_PROBE_TIMEOUT_S = 120
+_MODEL_PROBE_TIMEOUT_S = 1200  # first MIGraphX graph compile of a 1024px model
+_MODEL_CHILD_CODE = (
+    "import sys, numpy as np, onnxruntime as ort\n"
+    "so = ort.SessionOptions(); so.log_severity_level = 3\n"
+    "s = ort.InferenceSession(sys.argv[1], so, providers=[('MIGraphXExecutionProvider', "
+    "{'device_id': 0, 'migraphx_model_cache_dir': sys.argv[2]})])\n"
+    "assert s.get_providers()[0] == 'MIGraphXExecutionProvider'\n"
+    "i = s.get_inputs()[0]\n"
+    "shape = [d if isinstance(d, int) else 1 for d in i.shape]\n"
+    "s.run(None, {i.name: np.zeros(shape, np.float32)})\n"
+    "print('REDCAST_MIGRAPHX_OK')\n"
+)
+_CHILD_CODE = (
+    "import numpy as np, onnxruntime as ort\n"
+    "from nvbroadcast.runtime.probe import probe_model_bytes\n"
+    "so = ort.SessionOptions(); so.log_severity_level = 3\n"
+    "s = ort.InferenceSession(probe_model_bytes(), so, "
+    "providers=['MIGraphXExecutionProvider'])\n"
+    "assert s.get_providers()[0] == 'MIGraphXExecutionProvider'\n"
+    "s.run(None, {'input': np.zeros((1, 4), np.float32)})\n"
+    "print('REDCAST_MIGRAPHX_OK')\n"
+)
+
+
+def _cache_dir() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    path = Path(base) / "nvbroadcast" / "migraphx"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def detect_gfx() -> str:
+    """Return the first AMD gfx target reported by rocminfo ('' if none)."""
+    exe = shutil.which("rocminfo") or "/opt/rocm/bin/rocminfo"
+    try:
+        out = subprocess.run([exe], capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in out.splitlines():
+        token = line.strip().split()[-1] if line.strip() else ""
+        if line.strip().startswith("Name:") and token.startswith("gfx") and token != "gfx000":
+            return token
+    return ""
+
+
+def child_env(gfx: str) -> dict[str, str]:
+    env = dict(os.environ)
+    override = _HSA_OVERRIDES.get(gfx)
+    if override and "HSA_OVERRIDE_GFX_VERSION" not in env:
+        env["HSA_OVERRIDE_GFX_VERSION"] = override
+    return env
+
+
+def apply_hsa_override(gfx: str) -> None:
+    """Set the HSA override in this process; must run before ORT loads ROCm."""
+    override = _HSA_OVERRIDES.get(gfx)
+    if override:
+        os.environ.setdefault("HSA_OVERRIDE_GFX_VERSION", override)
+
+
+def migraphx_usable() -> tuple[bool, str]:
+    """True when MIGraphX EP can run a tiny graph; verdict cached on disk."""
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return False, "onnxruntime ausente"
+    if "MIGraphXExecutionProvider" not in ort.get_available_providers():
+        return False, "MIGraphX EP indisponível neste onnxruntime"
+    gfx = detect_gfx()
+    if not gfx:
+        return False, "nenhuma GPU ROCm detectada"
+    key = f"{ort.__version__}|{gfx}"
+    verdict_file = _cache_dir() / "probe.json"
+    try:
+        cached = json.loads(verdict_file.read_text(encoding="utf-8"))
+        if cached.get("key") == key:
+            return bool(cached["ok"]), str(cached.get("detail", ""))
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _CHILD_CODE], env=child_env(gfx),
+            capture_output=True, text=True, timeout=_PROBE_TIMEOUT_S,
+        )
+        ok = "REDCAST_MIGRAPHX_OK" in done.stdout
+        detail = "ok" if ok else f"código {done.returncode}: {done.stderr.strip()[-200:]}"
+    except subprocess.TimeoutExpired:
+        ok, detail = False, "timeout na sonda"
+    try:
+        verdict_file.write_text(json.dumps({"key": key, "ok": ok, "detail": detail}),
+                                encoding="utf-8")
+    except OSError:
+        pass
+    return ok, detail
+
+
+def _model_usable(model_path: str, cache: Path, gfx: str) -> bool:
+    """Run the real model once in a child; a hard abort only kills the child."""
+    verdict_file = cache / "probe.json"
+    stamp = f"{Path(model_path).stat().st_size}|{gfx}"
+    try:
+        cached = json.loads(verdict_file.read_text(encoding="utf-8"))
+        if cached.get("key") == stamp:
+            return bool(cached["ok"])
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
+        done = subprocess.run(
+            [sys.executable, "-c", _MODEL_CHILD_CODE, str(model_path), str(cache)],
+            env=child_env(gfx), capture_output=True, text=True,
+            timeout=_MODEL_PROBE_TIMEOUT_S,
+        )
+        ok = "REDCAST_MIGRAPHX_OK" in done.stdout
+    except subprocess.TimeoutExpired:
+        ok = False
+    try:
+        verdict_file.write_text(json.dumps({"key": stamp, "ok": ok}), encoding="utf-8")
+    except OSError:
+        pass
+    return ok
+
+
+def migraphx_providers(model_path: str, fp16: bool = False) -> list | None:
+    """Provider list [MIGraphX, CPU] for a heavy model, or None when unusable."""
+    ok, _detail = migraphx_usable()
+    if not ok:
+        return None
+    gfx = detect_gfx()
+    cache = _cache_dir() / Path(model_path).stem
+    cache.mkdir(parents=True, exist_ok=True)
+    if not _model_usable(model_path, cache, gfx):
+        return None
+    apply_hsa_override(gfx)
+    return [
+        ("MIGraphXExecutionProvider", {
+            "device_id": 0,
+            "migraphx_fp16_enable": int(fp16),
+            "migraphx_model_cache_dir": str(cache),
+        }),
+        "CPUExecutionProvider",
+    ]
