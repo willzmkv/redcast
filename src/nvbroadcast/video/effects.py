@@ -1809,6 +1809,7 @@ class VideoEffects:
             ),
         }
         self._compositing = "cpu"
+        self._vulkan_blender = None  # RedCast: lazy VulkanBlender
         self._cupy = None  # Lazy-loaded cupy module
         self._temporal_gpu_kernels = {}
         self._temporal_gpu_failed_devices = set()
@@ -4649,7 +4650,9 @@ class VideoEffects:
             # resets happen during normal use and must not repeat failed attempts.
             self._temporal_gpu_kernels = {}
             self._temporal_gpu_failed_devices = set()
-            self._cpu_inference = self._compositing == "cpu"
+            # "vulkan" (RedCast) accelerates compositing only: inference stays on
+            # the ONNX CPU provider, exactly like the "cpu" mode.
+            self._cpu_inference = self._compositing in ("cpu", "vulkan")
             for refiner in self._learned_refiners.values():
                 refiner.set_cpu_only(self._cpu_inference)
             if self._cpu_inference:
@@ -4744,7 +4747,23 @@ class VideoEffects:
             and self._cupy is not None
         ):
             return self._blend_cupy(fg, bg, alpha)
+        if self._compositing == "vulkan":
+            return self._blend_vulkan(fg, bg, alpha)
         return self._blend_cpu(fg, bg, alpha)
+
+    def _blend_vulkan(self, fg: np.ndarray, bg: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+        """Vulkan compute blend (AMD/Intel/any Vulkan GPU); CPU on any failure."""
+        try:
+            blender = self._vulkan_blender
+            if blender is None:
+                from nvbroadcast.video.vulkan_blend import VulkanBlender
+                blender = self._vulkan_blender = VulkanBlender()
+                print(f"[RedCast] Vulkan compositing on {blender.device_name}", flush=True)
+            return blender.blend(fg, bg, alpha)
+        except Exception as exc:
+            print(f"[RedCast] Vulkan blend failed, falling back to CPU: {exc}", flush=True)
+            self._compositing = "cpu"
+            return self._blend_cpu(fg, bg, alpha)
 
     @staticmethod
     def _blend_cpu(fg: np.ndarray, bg: np.ndarray, alpha: np.ndarray) -> np.ndarray:

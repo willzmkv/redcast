@@ -1763,6 +1763,12 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
     @staticmethod
     def _profile_and_comp_to_mode(profile, compositing):
         """Map profile+compositing config to unified mode key."""
+        if compositing == "vulkan":
+            if profile == "max_quality":
+                return "vulkan_quality"
+            if profile == "balanced":
+                return "vulkan_balanced"
+            return "vulkan_fast"
         if compositing in ("cupy", "gstreamer_gl"):
             if profile == "max_quality":
                 return "doczeus"
@@ -1785,6 +1791,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         "zeus":         ("balanced",    "cupy", True,  False, False),
         "killer":       ("performance", "cupy", True,  True,  True),
         "cuda_perf":    ("performance", "cupy", False, True,  False),
+        "vulkan_quality":  ("max_quality", "vulkan", False, False, False),
+        "vulkan_balanced": ("balanced",    "vulkan", False, False, False),
+        "vulkan_fast":     ("performance", "vulkan", False, False, False),
         "cpu_quality":  ("max_quality", "cpu",  False, False, False),
         "cpu_light":    ("performance", "cpu",  False, False, False),
         "cpu_low":      ("potato",      "cpu",  False, False, False),
@@ -1800,6 +1809,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             "zeus": "Zeus: fast GPU mode with TensorRT and edge refine",
             "killer": "Killer: fastest GPU mode, softer edges under motion",
             "cuda_perf": "CUDA Fast: fused compositor with fresher 480p replace matting",
+            "vulkan_quality": "Vulkan High Quality: GPU compositing on AMD/Intel, full-quality matting on the CPU",
+            "vulkan_balanced": "Vulkan Balanced: GPU compositing with lighter CPU load (recommended for Radeon laptops)",
+            "vulkan_fast": "Vulkan Fast: GPU compositing, lowest CPU load",
             "cpu_quality": "CPU High Quality: most compatible, highest CPU cost",
             "cpu_light": "CPU Fast: reduced CPU cost with lower quality",
             "cpu_low": "CPU Low End: fallback mode for weaker systems",
@@ -1817,6 +1829,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             ("zeus", "Zeus - Fast GPU Mode"),
             ("killer", "Killer - Fastest GPU Mode"),
             ("cuda_perf", "CUDA - Fast"),
+            ("vulkan_quality", "Vulkan GPU - High Quality"),
+            ("vulkan_balanced", "Vulkan GPU - Balanced"),
+            ("vulkan_fast", "Vulkan GPU - Fast"),
             ("cpu_quality", "CPU - High Quality"),
             ("cpu_light", "CPU - Fast"),
             ("cpu_low", "CPU - Low End"),
@@ -1837,7 +1852,12 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             cpu_devices = [
                 {"name": label, "device": mode_key}
                 for mode_key, label in mode_rows
-                if mode_key not in gpu_modes
+                if mode_key not in gpu_modes and not mode_key.startswith("vulkan_")
+            ] + [
+                # RedCast: Vulkan modes do not depend on the CUDA probe.
+                {"name": f"{label} (checking Vulkan GPU...)", "device": mode_key}
+                for mode_key, label in mode_rows
+                if mode_key.startswith("vulkan_")
             ]
             checking_devices = [
                 {

@@ -167,6 +167,11 @@ COMPOSITING_BACKENDS = {
         "description": "CuPy CUDA compositing when available, otherwise CPU",
         "requires": [],
     },
+    "vulkan": {
+        "label": "Vulkan (AMD / Intel / any GPU)",
+        "description": "RedCast: Vulkan compute compositing on any Vulkan GPU (AMD, Intel); inference stays on the CPU",
+        "requires": ["wgpu"],
+    },
     "cupy": {
         "label": "CuPy CUDA (GPU — maximum performance)",
         "description": "CUDA compositing plus ONNX GPU inference — requires the CUDA mode runtime (~2GB)",
@@ -691,6 +696,8 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
         "has_linux_arm64": False,
         "has_gl_compositor": False,
         "has_cupy": False,
+        "has_vulkan": False,
+        "vulkan_name": "",
         "recommended_mode": "auto",
         "recommended_resolved_mode": "cpu_quality",
     }
@@ -742,6 +749,17 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
         except ImportError:
             pass
 
+    # RedCast: Vulkan GPU (AMD / Intel) compositing.
+    try:
+        from nvbroadcast.video.vulkan_blend import vulkan_available
+        ok, name = vulkan_available()
+        caps["has_vulkan"] = bool(ok)
+        caps["vulkan_name"] = name if ok else ""
+        if ok and not caps["has_nvidia"]:
+            caps["gpu_name"] = name
+    except Exception:
+        pass
+
     # Auto-recommend based on hardware
     if caps["has_nvidia"]:
         if caps["has_cupy"]:
@@ -752,6 +770,9 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
             caps["recommended_resolved_mode"] = "gpu_balanced"  # Can install GL
         else:
             caps["recommended_resolved_mode"] = "cpu_quality"
+    elif caps["has_vulkan"] and caps["cpu_cores"] >= 4 and not caps["has_linux_arm64"]:
+        # No CUDA: Vulkan compositing (AMD / Intel) beats pure CPU at the same quality.
+        caps["recommended_resolved_mode"] = "vulkan_balanced"
     elif caps["cpu_cores"] >= 8:
         caps["recommended_resolved_mode"] = "cpu_quality"
     elif caps["cpu_cores"] >= 4:
@@ -776,6 +797,13 @@ def detect_compositing_backends(device_id: int = 0) -> dict[str, bool]:
             available["cupy"] = False
     else:
         available["cupy"] = False
+
+    # RedCast: Vulkan compute compositing for AMD/Intel (no CUDA required).
+    try:
+        from nvbroadcast.video.vulkan_blend import vulkan_available
+        available["vulkan"] = bool(vulkan_available()[0])
+    except Exception:
+        available["vulkan"] = False
 
     # "gstreamer_gl" is a legacy config value that never built a GL pipeline;
     # it resolves to CuPy compositing when available, else CPU — so it is

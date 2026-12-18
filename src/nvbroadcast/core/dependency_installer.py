@@ -73,6 +73,8 @@ _CUDA_MODE_KEYS = frozenset({
     "killer",
 })
 _TENSORRT_MODE_KEYS = frozenset({"zeus", "killer"})
+# RedCast: Vulkan compute compositing modes (AMD / Intel / any Vulkan GPU).
+_VULKAN_MODE_KEYS = frozenset({"vulkan_quality", "vulkan_balanced", "vulkan_fast"})
 _ALL_MODE_KEYS = (
     "doczeus",
     "cuda_max",
@@ -80,6 +82,9 @@ _ALL_MODE_KEYS = (
     "zeus",
     "killer",
     "cuda_perf",
+    "vulkan_quality",
+    "vulkan_balanced",
+    "vulkan_fast",
     "cpu_quality",
     "cpu_light",
     "cpu_low",
@@ -666,6 +671,10 @@ class DependencyInstaller(GObject.Object):
         return checker.unsupported_reason_for_mode(mode_key)
 
     def unsupported_reason_for_mode(self, mode_key: str) -> str | None:
+        if mode_key in _VULKAN_MODE_KEYS:
+            from nvbroadcast.video.vulkan_blend import vulkan_available
+            ok, detail = vulkan_available()
+            return None if ok else f"No Vulkan GPU is available ({detail})."
         pending_runtime = None
         if mode_key in (
             "doczeus",

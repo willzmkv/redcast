@@ -82,6 +82,9 @@ _AUTO_MODE_TARGET_FPS = {
     "doczeus": 22.0,
     "cuda_balanced": 20.0,
     "cuda_perf": 16.0,
+    "vulkan_quality": 20.0,
+    "vulkan_balanced": 18.0,
+    "vulkan_fast": 15.0,
     "cpu_quality": 18.0,
     "cpu_light": 14.0,
     "cpu_low": 10.0,
@@ -95,8 +98,9 @@ _COMPUTE_FOCUS_LABELS = {
 }
 
 _GPU_AUTO_MODES = ("doczeus", "cuda_balanced", "cuda_perf")
+_VULKAN_AUTO_MODES = ("vulkan_quality", "vulkan_balanced", "vulkan_fast")  # RedCast
 _CPU_AUTO_MODES = ("cpu_quality", "cpu_light", "cpu_low")
-_AUTO_MODE_ORDER = (*_GPU_AUTO_MODES, *_CPU_AUTO_MODES)
+_AUTO_MODE_ORDER = (*_GPU_AUTO_MODES, *_VULKAN_AUTO_MODES, *_CPU_AUTO_MODES)
 
 _MODE_LABELS = {
     "doczeus": "DocZeus - Best Quality GPU",
@@ -105,6 +109,9 @@ _MODE_LABELS = {
     "zeus": "Zeus - Fast GPU Mode",
     "killer": "Killer - Fastest GPU Mode",
     "cuda_perf": "CUDA - Fast",
+    "vulkan_quality": "Vulkan GPU - High Quality",
+    "vulkan_balanced": "Vulkan GPU - Balanced",
+    "vulkan_fast": "Vulkan GPU - Fast",
     "cpu_quality": "CPU - High Quality",
     "cpu_light": "CPU - Fast",
     "cpu_low": "CPU - Low End",
@@ -117,6 +124,9 @@ _MODE_QUALITY_PRESETS = {
     "zeus": "balanced",
     "killer": "performance",
     "cuda_perf": "performance",
+    "vulkan_quality": "quality",
+    "vulkan_balanced": "balanced",
+    "vulkan_fast": "performance",
     "cpu_quality": "quality",
     "cpu_light": "performance",
     "cpu_low": "performance",
@@ -510,7 +520,7 @@ class NVBroadcastApp(Adw.Application):
 
         # Apply profile
         self.config.auto_mode = False
-        self.config.compute_focus = "cpu" if compositing == "cpu" else "gpu"
+        self.config.compute_focus = "cpu" if compositing in ("cpu", "vulkan") else "gpu"
         self._pending_auto_mode_gpu = None
         self._pending_compute_focus = None
         self._pending_auto_start_gpu = None
@@ -1949,6 +1959,8 @@ class NVBroadcastApp(Adw.Application):
         )
         modes: list[str] = []
         for mode_key in _AUTO_MODE_ORDER:
+            if mode_key in _VULKAN_AUTO_MODES and not self._vulkan_modes_usable():
+                continue
             state = (
                 snapshot_modes.get(mode_key)
                 if isinstance(snapshot_modes, dict)
@@ -1969,10 +1981,25 @@ class NVBroadcastApp(Adw.Application):
             cpu_modes = [mode for mode in _CPU_AUTO_MODES if mode in modes]
             return cpu_modes or modes or ["cpu_low"]
         if focus == "gpu":
-            gpu_modes = [mode for mode in _GPU_AUTO_MODES if mode in modes]
+            gpu_modes = [mode for mode in (*_GPU_AUTO_MODES, *_VULKAN_AUTO_MODES) if mode in modes]
             cpu_fallback = [mode for mode in _CPU_AUTO_MODES if mode in modes]
             return gpu_modes + cpu_fallback if gpu_modes else cpu_fallback or modes or ["cpu_low"]
         return modes or ["cpu_low"]
+
+    def _vulkan_modes_usable(self) -> bool:
+        """RedCast: Vulkan modes join the auto ladder only on a Vulkan GPU."""
+        snapshot = getattr(self, "_mode_capabilities_snapshot", None)
+        if (
+            isinstance(snapshot, tuple) and len(snapshot) == 2
+            and isinstance(snapshot[1], dict) and "has_vulkan" in snapshot[1]
+        ):
+            return bool(snapshot[1]["has_vulkan"])
+        try:
+            from nvbroadcast.core.config import detect_system_capabilities
+            caps = detect_system_capabilities(self.config.compute_gpu, probe_cuda=False)
+            return bool(caps.get("has_vulkan"))
+        except Exception:
+            return False
 
     def _preferred_auto_mode(self) -> str:
         """Pick the best stable starting mode for the current hardware."""
@@ -2003,6 +2030,10 @@ class NVBroadcastApp(Adw.Application):
             else:
                 preferred = ["cuda_balanced", "cuda_perf", "doczeus"]
             preferred.extend(["cpu_quality", "cpu_light", "cpu_low"])
+        elif caps.get("has_vulkan"):
+            # RedCast: AMD / Intel GPU without CUDA.
+            preferred = ["vulkan_balanced", "vulkan_quality", "vulkan_fast",
+                         "cpu_light", "cpu_quality", "cpu_low"]
         else:
             if caps["cpu_cores"] >= 8:
                 preferred = ["cpu_quality", "cpu_light", "cpu_low"]
@@ -2025,7 +2056,7 @@ class NVBroadcastApp(Adw.Application):
     def _mode_compute_focus(mode_key: str) -> str:
         """Infer the resource focus represented by a concrete mode."""
         stable = NVBroadcastApp._stable_mode_key(mode_key)
-        if stable in _GPU_AUTO_MODES:
+        if stable in _GPU_AUTO_MODES or stable in _VULKAN_AUTO_MODES:
             return "gpu"
         if stable in _CPU_AUTO_MODES:
             return "cpu"

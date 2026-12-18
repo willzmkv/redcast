@@ -61,6 +61,26 @@ SETUP_MODES = [
         "min_vram": 2048,
     },
     {
+        "key": "vulkan_quality",
+        "label": "Vulkan GPU (AMD / Intel) - High Quality",
+        "description": "RedCast: compositing on the GPU through Vulkan; inference on the CPU. Works on Radeon and integrated graphics without CUDA.",
+        "compositing": "vulkan",
+        "profile": "max_quality",
+        "needs_cupy": False,
+        "needs_gl": False,
+        "min_vram": 0,
+    },
+    {
+        "key": "vulkan_balanced",
+        "label": "Vulkan GPU (AMD / Intel) - Balanced",
+        "description": "RedCast: Vulkan compositing with fewer effect frames. Best choice on laptops with integrated Radeon graphics.",
+        "compositing": "vulkan",
+        "profile": "balanced",
+        "needs_cupy": False,
+        "needs_gl": False,
+        "min_vram": 0,
+    },
+    {
         "key": "cpu_quality",
         "label": "CPU - High Quality",
         "description": "CPU inference and compositing. Highest CPU quality; no video GPU workload.",
@@ -301,7 +321,10 @@ class SetupWizard(Adw.Window):
         available = True
         reason = ""
         needs_gpu = mode["needs_gl"] or mode["needs_cupy"]
-        if needs_gpu and not caps["has_nvidia"]:
+        if mode["compositing"] == "vulkan" and not caps.get("has_vulkan"):
+            available = False
+            reason = " [needs a Vulkan GPU]"
+        elif needs_gpu and not caps["has_nvidia"]:
             available = False
             reason = " [needs NVIDIA GPU]"
         elif mode["min_vram"] > caps["gpu_vram_mb"]:
@@ -322,17 +345,20 @@ class SetupWizard(Adw.Window):
     def _update_system_info(self, caps):
         """Update the capability summary for the tentatively selected GPU."""
         self._system_cpu_label.set_text(f"CPU: {caps['cpu_cores']} cores")
-        gpu_text = (
-            f"GPU: {caps['gpu_name']} ({caps['gpu_vram_mb']} MB)"
-            if caps["has_nvidia"]
-            else "GPU: None detected"
-        )
+        if caps["has_nvidia"]:
+            gpu_text = f"GPU: {caps['gpu_name']} ({caps['gpu_vram_mb']} MB)"
+        elif caps.get("has_vulkan"):
+            gpu_text = f"GPU: {caps['vulkan_name']} (Vulkan)"
+        else:
+            gpu_text = "GPU: None detected"
         self._system_gpu_label.set_text(gpu_text)
         features = []
         if caps["has_gl_compositor"]:
             features.append("OpenGL compositor")
         if caps["has_cupy"]:
             features.append("CUDA mode runtime")
+        if caps.get("has_vulkan"):
+            features.append("Vulkan compositing")
         self._system_features_label.set_text(
             f"Available: {', '.join(features)}" if features else ""
         )
