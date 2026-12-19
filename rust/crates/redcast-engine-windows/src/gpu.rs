@@ -10,9 +10,11 @@ const SHADER: &str = r#"
 struct Params {
   a: vec4<u32>,   // w, h, sw, sh
   b: vec4<u32>,   // mode, mirror, dilate radius, blur radius
-  c: vec4<u32>,   // small blur radius, downscale factor, 0, 0
+  c: vec4<u32>,   // small blur radius, downscale factor, no matte (1 = the whole picture is the person), lens on
   d: vec4<f32>,   // sigmoid k, midpoint, s0, scale
   e: vec4<f32>,   // keep (1 - dim), desaturate, 0, 0
+  f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
+  g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, 0, 0
 };
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> frame: array<u32>;
@@ -142,7 +144,7 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   if (g.x >= w || g.y >= h) { return; }
   let sx = select(g.x, w - 1u - g.x, P.b.y == 1u);   // mirror: the picture is composed, then flipped
   let i = g.y * w + sx;
-  let a = alpha_a[i];
+  let a = select(alpha_a[i], 1.0, P.c.z == 1u);
   let fg = unpack(frame[i]);
   var rgb = fg;
   if (a < 0.999) {
@@ -164,9 +166,54 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   }
   outp[g.y * w + g.x] = u32(rgb.r) | (u32(rgb.g) << 8u) | (u32(rgb.b) << 16u) | (255u << 24u);
 }
+
+// Lens, step 1: remap the composed picture (outp) with the radial model, apply the vignette gain, store in `frame`.
+@compute @workgroup_size(8, 8, 1)
+fn lens_remap(@builtin(global_invocation_id) g: vec3<u32>) {
+  let w = P.a.x; let h = P.a.y;
+  if (g.x >= w || g.y >= h) { return; }
+  let wf = f32(w); let hf = f32(h);
+  let hd = P.f.w;
+  let dx = (f32(g.x) + 0.5 - wf * 0.5) / hd;
+  let dy = (f32(g.y) + 0.5 - hf * 0.5) / hd;
+  let r2 = dx * dx + dy * dy;
+  let scale = (1.0 + P.f.x * r2 + P.f.y * r2 * r2) / P.f.z;
+  let mx = clamp(dx * scale * hd + wf * 0.5 - 0.5, 0.0, wf - 1.0);
+  let my = clamp(dy * scale * hd + hf * 0.5 - 0.5, 0.0, hf - 1.0);
+  let x0 = u32(mx); let y0 = u32(my);
+  let x1 = min(x0 + 1u, w - 1u); let y1 = min(y0 + 1u, h - 1u);
+  let tx = mx - f32(x0); let ty = my - f32(y0);
+  let top = unpack(outp[y0 * w + x0]) * (1.0 - tx) + unpack(outp[y0 * w + x1]) * tx;
+  let bot = unpack(outp[y1 * w + x0]) * (1.0 - tx) + unpack(outp[y1 * w + x1]) * tx;
+  let gain = clamp(1.0 - P.g.x * r2, 0.0, 2.0);
+  let v = clamp(floor((top * (1.0 - ty) + bot * ty) * gain + 0.5), vec3<f32>(0.0), vec3<f32>(255.0));
+  frame[g.y * w + g.x] = u32(v.r) | (u32(v.g) << 8u) | (u32(v.b) << 16u) | (255u << 24u);
+}
+
+// Lens, step 2: 3x3 unsharp mask from `frame` back into `outp`.
+@compute @workgroup_size(8, 8, 1)
+fn lens_sharpen(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x >= P.a.x || g.y >= P.a.y) { return; }
+  let w = i32(P.a.x); let h = i32(P.a.y);
+  let x = i32(g.x); let y = i32(g.y);
+  var blur = vec3<f32>(0.0);
+  for (var dy = -1; dy <= 1; dy = dy + 1) {
+    for (var dx = -1; dx <= 1; dx = dx + 1) {
+      let sx = clamp(x + dx, 0, w - 1); let sy = clamp(y + dy, 0, h - 1);
+      var k = 1.0;
+      if (dx == 0 || dy == 0) { k = 2.0; }
+      if (dx == 0 && dy == 0) { k = 4.0; }
+      blur = blur + unpack(frame[u32(sy * w + sx)]) * k;
+    }
+  }
+  blur = blur / 16.0;
+  let center = unpack(frame[g.y * P.a.x + g.x]);
+  let v = clamp(floor(center + P.g.y * (center - blur) + 0.5), vec3<f32>(0.0), vec3<f32>(255.0));
+  outp[g.y * P.a.x + g.x] = u32(v.r) | (u32(v.g) << 8u) | (u32(v.b) << 16u) | (255u << 24u);
+}
 "#;
 
-const ENTRY_POINTS: [&str; 10] = [
+const ENTRY_POINTS: [&str; 12] = [
     "sigmoid",
     "dilate_h",
     "dilate_v",
@@ -177,6 +224,8 @@ const ENTRY_POINTS: [&str; 10] = [
     "sblur_v",
     "finalize_small",
     "composite",
+    "lens_remap",
+    "lens_sharpen",
 ];
 /// The blurred background is computed at 1/F of the frame size.
 const F: u32 = 4;
@@ -296,7 +345,7 @@ impl GpuPost {
         let params = buf(
             d,
             "params",
-            80,
+            112,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let frame = buf(d, "frame", px * 4, st | wgpu::BufferUsages::COPY_DST);
@@ -346,7 +395,12 @@ impl GpuPost {
 
     /// Refine the matte, build the background, compose and (if asked) mirror: the GPU equivalent of
     /// `effects::refine_alpha` + `effects::compose` + `effects::mirror`.
-    pub fn process(&mut self, frame: &Frame, alpha: &[f32], fx: &Effects) -> Result<Frame, String> {
+    pub fn process(
+        &mut self,
+        frame: &Frame,
+        alpha: Option<&[f32]>,
+        fx: &Effects,
+    ) -> Result<Frame, String> {
         let (w, h) = (frame.width, frame.height);
         self.ensure(w, h);
         let image = match (&fx.mode, &fx.image) {
@@ -379,7 +433,11 @@ impl GpuPost {
             (Mode::Replace, true) => 1,
             _ => 2,
         };
-        let mut p: Vec<u8> = Vec::with_capacity(80);
+        let no_matte = alpha.is_none();
+        let lens_on = fx.lens.active();
+        let (k1, k2, z) = fx.lens.coefficients();
+        let half_diag = ((w * w + h * h) as f32).sqrt() / 2.0;
+        let mut p: Vec<u8> = Vec::with_capacity(112);
         for v in [
             w,
             h,
@@ -391,8 +449,8 @@ impl GpuPost {
             blur_r,
             sblur_r,
             F,
-            0,
-            0,
+            no_matte as u32,
+            lens_on as u32,
         ] {
             p.extend_from_slice(&v.to_le_bytes());
         }
@@ -405,22 +463,35 @@ impl GpuPost {
             fx.desaturate,
             0.0,
             0.0,
+            k1,
+            k2,
+            z,
+            half_diag,
+            effects::VIGNETTE_AT_FULL * fx.lens.vignette,
+            fx.lens.sharpen,
+            0.0,
+            0.0,
         ] {
             p.extend_from_slice(&v.to_le_bytes());
         }
         self.queue.write_buffer(&r.params, 0, &p);
         self.queue.write_buffer(&r.frame, 0, &frame.rgba);
-        self.queue
-            .write_buffer(&r.alpha_a, 0, bytemuck::cast_slice(alpha));
+        if let Some(alpha) = alpha {
+            self.queue
+                .write_buffer(&r.alpha_a, 0, bytemuck::cast_slice(alpha));
+        }
 
-        let mut order: Vec<&str> = vec!["sigmoid"];
-        if dilate_r > 0 {
-            order.extend(["dilate_h", "dilate_v"]);
+        let mut order: Vec<&str> = Vec::new();
+        if !no_matte {
+            order.push("sigmoid");
+            if dilate_r > 0 {
+                order.extend(["dilate_h", "dilate_v"]);
+            }
+            if blur_r > 0 {
+                order.extend(["blur_h", "blur_v"]);
+            }
         }
-        if blur_r > 0 {
-            order.extend(["blur_h", "blur_v"]);
-        }
-        if mode == 0 {
+        if mode == 0 && !no_matte {
             order.push("downscale");
             for _ in 0..3 {
                 order.extend(["sblur_h", "sblur_v"]);
@@ -428,6 +499,9 @@ impl GpuPost {
             order.push("finalize_small");
         }
         order.push("composite");
+        if lens_on {
+            order.extend(["lens_remap", "lens_sharpen"]);
+        }
 
         let mut enc = self
             .device
@@ -521,6 +595,9 @@ mod tests {
         if fx.mirror {
             effects::mirror(&mut out);
         }
+        if fx.lens.active() {
+            out = effects::lens(&out, &fx.lens);
+        }
         out
     }
 
@@ -585,13 +662,72 @@ mod tests {
             }
             let (c, g) = (
                 cpu(&frame, &alpha, &fx),
-                gpu.process(&frame, &alpha, &fx).expect("gpu runs"),
+                gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs"),
             );
             let (max, mean) = diff(&c, &g);
             println!("{mode:?} mirror={mirror}: max diff {max}, mean diff {mean:.3}");
             assert!(
                 max <= 3 && mean < 0.2,
                 "{mode:?} mirror={mirror}: GPU and CPU pictures differ (max {max}, mean {mean:.3})"
+            );
+        }
+    }
+
+    #[test]
+    fn the_gpu_lens_matches_the_cpu_reference_alone_and_after_the_background() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (320u32, 180u32);
+        let (frame, alpha) = (scene(w, h), blob(w, h));
+        let lens = |d: f32, z: f32, v: f32, s: f32| effects::Lens {
+            enabled: true,
+            distortion: d,
+            zoom: z,
+            vignette: v,
+            sharpen: s,
+        };
+        let cases = [
+            lens(0.45, 1.0, -0.2, 0.25),
+            lens(0.85, 1.05, -0.3, 0.30),
+            lens(0.5, 1.45, 0.2, 0.30),
+            lens(-0.6, 1.0, 0.0, 0.0),
+        ];
+        for (n, l) in cases.into_iter().enumerate() {
+            // lens only: no matte, the picture goes straight through
+            let mut fx = effects_for(Mode::Blur, n % 2 == 1);
+            fx.background = false;
+            fx.lens = l;
+            let cpu_out = {
+                let mut f = frame.clone();
+                if fx.mirror {
+                    effects::mirror(&mut f);
+                }
+                effects::lens(&f, &l)
+            };
+            let g = gpu.process(&frame, None, &fx).expect("gpu runs");
+            let (max, mean) = diff(&cpu_out, &g);
+            println!("lens only #{n}: max diff {max}, mean diff {mean:.3}");
+            assert!(
+                max <= 2 && mean < 0.1,
+                "lens #{n} alone: GPU and CPU differ (max {max}, mean {mean:.3})"
+            );
+            // lens after the background effect
+            let mut fx2 = effects_for(Mode::Blur, false);
+            fx2.lens = l;
+            let (c, g) = (
+                cpu(&frame, &alpha, &fx2),
+                gpu.process(&frame, Some(&alpha), &fx2).expect("gpu runs"),
+            );
+            let (max, mean) = diff(&c, &g);
+            println!("lens + blur #{n}: max diff {max}, mean diff {mean:.3}");
+            assert!(
+                max <= 4 && mean < 0.2,
+                "lens #{n} + blur: GPU and CPU differ (max {max}, mean {mean:.3})"
             );
         }
     }

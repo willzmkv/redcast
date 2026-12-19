@@ -87,6 +87,42 @@ impl Drop for Processor {
     }
 }
 
+/// Open the GPU post-processing on first use; if it cannot open, remember that and use the CPU.
+fn ensure_gpu(gpu: &mut Option<GpuPost>, failed: &mut bool) {
+    if gpu.is_none() && !*failed {
+        match GpuPost::new() {
+            Ok(g) => {
+                eprintln!("[redcastd] post-processing on the GPU ({})", g.adapter);
+                *gpu = Some(g);
+            }
+            Err(e) => {
+                *failed = true;
+                eprintln!("[redcastd] GPU post-processing unavailable, using the CPU: {e}");
+            }
+        }
+    }
+}
+
+/// Run the GPU pass; on failure drop the GPU for good and report it.
+fn on_gpu(
+    gpu: &mut Option<GpuPost>,
+    failed: &mut bool,
+    frame: &Frame,
+    alpha: Option<&[f32]>,
+    fx: &Effects,
+) -> Option<Frame> {
+    match gpu.as_mut().map(|g| g.process(frame, alpha, fx)) {
+        Some(Ok(o)) => Some(o), // refined, composed, mirrored and lens-corrected
+        Some(Err(e)) => {
+            *gpu = None;
+            *failed = true;
+            eprintln!("[redcastd] GPU post-processing failed, using the CPU: {e}");
+            None
+        }
+        None => None,
+    }
+}
+
 fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut matter: Option<Matter> = None;
     let mut matter_failed = false;
@@ -95,7 +131,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut seen = 0u64;
     // REDCAST_PROFILE=1 prints the average time of each stage once a second
     let profile = std::env::var_os("REDCAST_PROFILE").is_some();
-    let (mut acc, mut n_acc, mut since) = ([0.0f64; 4], 0u32, Instant::now());
+    let (mut acc, mut n_acc, mut since) = ([0.0f64; 3], 0u32, Instant::now());
     while !sh.stop.load(Ordering::SeqCst) {
         let n = capture.frames();
         let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
@@ -106,8 +142,9 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
         let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
         let Some(fx) = fx else { continue };
         let t0 = Instant::now();
-        let mut mirrored = false;
-        let mut out = if fx.needs_matte() {
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        let mut matte_ms = 0.0;
+        let (mut out, mut finished_on_gpu) = if fx.needs_matte() {
             // The background effect is a promise: when the network cannot run, show nothing rather than the raw camera.
             if matter_failed {
                 *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
@@ -123,78 +160,62 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                     }
                 }
             }
-            let (w, h) = (frame.width as usize, frame.height as usize);
             let t_m = Instant::now();
-            match matter
+            let matte = matter
                 .as_mut()
-                .map(|m| m.matte(&frame.rgba, w, h, fx.ratio))
-            {
-                Some(Ok(mut alpha)) => {
-                    let t_r = Instant::now();
-                    if gpu.is_none() && !gpu_failed {
-                        match GpuPost::new() {
-                            Ok(g) => {
-                                eprintln!("[redcastd] post-processing on the GPU ({})", g.adapter);
-                                gpu = Some(g);
-                            }
-                            Err(e) => {
-                                gpu_failed = true;
-                                eprintln!("[redcastd] GPU post-processing unavailable, using the CPU: {e}");
-                            }
-                        }
-                    }
-                    let on_gpu = match gpu.as_mut().map(|g| g.process(&frame, &alpha, &fx)) {
-                        Some(Ok(out)) => Some(out), // refined, composed and mirrored
-                        Some(Err(e)) => {
-                            gpu = None;
-                            gpu_failed = true;
-                            eprintln!("[redcastd] GPU post-processing failed, using the CPU: {e}");
-                            None
-                        }
-                        None => None,
-                    };
-                    let out = match on_gpu {
-                        Some(out) => {
-                            mirrored = true;
-                            out
-                        }
-                        None => {
-                            effects::refine_alpha(&mut alpha, w, h, &fx.edge);
-                            effects::compose(&frame, &alpha, &fx)
-                        }
-                    };
-                    if profile {
-                        acc[0] += (t_r - t_m).as_secs_f64() * 1000.0;
-                        acc[2] += t_r.elapsed().as_secs_f64() * 1000.0;
-                    }
-                    out
-                }
+                .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
+            matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
+            let mut alpha = match matte {
+                Some(Ok(a)) => a,
                 Some(Err(e)) => {
                     matter_failed = true;
                     *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
                     continue;
                 }
                 None => continue,
+            };
+            ensure_gpu(&mut gpu, &mut gpu_failed);
+            match on_gpu(&mut gpu, &mut gpu_failed, &frame, Some(&alpha), &fx) {
+                Some(o) => (o, true),
+                None => {
+                    effects::refine_alpha(&mut alpha, w, h, &fx.edge);
+                    (effects::compose(&frame, &alpha, &fx), false)
+                }
+            }
+        } else if fx.needs_lens() {
+            ensure_gpu(&mut gpu, &mut gpu_failed);
+            match on_gpu(&mut gpu, &mut gpu_failed, &frame, None, &fx) {
+                Some(o) => (o, true),
+                None => (effects::lens(&frame, &fx.lens), false),
             }
         } else {
-            (*frame).clone()
+            ((*frame).clone(), false)
         };
-        if fx.mirror && !mirrored {
-            effects::mirror(&mut out);
+        if !finished_on_gpu {
+            // CPU path: the mirror and the lens after the background are not part of the reference compose
+            if fx.mirror {
+                effects::mirror(&mut out);
+            }
+            if fx.needs_matte() && fx.needs_lens() {
+                out = effects::lens(&out, &fx.lens);
+            }
+            finished_on_gpu = true;
         }
+        let _ = finished_on_gpu;
+        let total = t0.elapsed().as_secs_f64() * 1000.0;
         if profile {
-            acc[3] += t0.elapsed().as_secs_f64() * 1000.0;
+            acc[0] += matte_ms;
+            acc[1] += total - matte_ms;
+            acc[2] += total;
             n_acc += 1;
             if since.elapsed().as_secs() >= 1 {
                 let n = n_acc.max(1) as f64;
-                eprintln!("[profile] matte {:.1} ms | post-processing {:.1} ms | frame total {:.1} ms | {} frames/s", acc[0] / n, acc[2] / n, acc[3] / n, n_acc);
-                (acc, n_acc, since) = ([0.0; 4], 0, Instant::now());
+                eprintln!("[profile] matte {:.1} ms | post-processing {:.1} ms | frame total {:.1} ms | {} frames/s", acc[0] / n, acc[1] / n, acc[2] / n, n_acc);
+                (acc, n_acc, since) = ([0.0; 3], 0, Instant::now());
             }
         }
-        sh.latency_x10.store(
-            (t0.elapsed().as_secs_f64() * 10_000.0) as u64,
-            Ordering::Relaxed,
-        );
+        sh.latency_x10
+            .store((total * 10.0) as u64, Ordering::Relaxed);
         *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
         sh.frames.fetch_add(1, Ordering::Relaxed);
     }

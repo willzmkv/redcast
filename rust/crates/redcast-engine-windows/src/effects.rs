@@ -32,8 +32,45 @@ pub struct Edge {
     pub midpoint: f32,
 }
 
+/// Lens correction settings: a two-term radial (Brown) model, a focal-length crop, a vignette and a light sharpen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Lens {
+    pub enabled: bool,
+    /// -1..1, positive straightens the barrel distortion of wide lenses
+    pub distortion: f32,
+    /// 1..2.5, an equivalent-focal-length crop
+    pub zoom: f32,
+    /// -1..1, positive darkens the corners
+    pub vignette: f32,
+    /// 0..1
+    pub sharpen: f32,
+}
+
+const K1_AT_FULL: f32 = -0.30;
+const K2_AT_FULL: f32 = 0.08;
+pub const VIGNETTE_AT_FULL: f32 = 0.45;
+
+impl Lens {
+    /// On and doing something.
+    pub fn active(&self) -> bool {
+        self.enabled
+            && !(self.distortion.abs() < 1e-3
+                && (self.zoom - 1.0).abs() < 1e-3
+                && self.vignette.abs() < 1e-3
+                && self.sharpen < 1e-3)
+    }
+
+    /// `(k1, k2, zoom)`: the radial coefficients and the zoom that also leaves no empty border.
+    pub fn coefficients(&self) -> (f32, f32, f32) {
+        let d = self.distortion.clamp(-1.0, 1.0);
+        let (k1, k2) = (K1_AT_FULL * d, K2_AT_FULL * d);
+        (k1, k2, self.zoom.max(1.0) * (1.0 + k1 + k2).max(1.0))
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Effects {
+    pub lens: Lens,
     pub background: bool,
     pub mode: Mode,
     /// 0..1
@@ -52,7 +89,15 @@ pub struct Effects {
 impl Effects {
     pub fn from_state(st: &EngineState, image: Option<Arc<Image>>) -> Effects {
         let bg = &st.video.background;
+        let l = &st.video.lens;
         Effects {
+            lens: Lens {
+                enabled: l.enabled,
+                distortion: l.distortion as f32,
+                zoom: l.zoom as f32,
+                vignette: l.vignette as f32,
+                sharpen: l.sharpen as f32,
+            },
             background: bg.enabled,
             mode: match bg.mode.as_str() {
                 "replace" => Mode::Replace,
@@ -77,6 +122,11 @@ impl Effects {
             },
             image,
         }
+    }
+
+    /// Whether the picture needs the GPU even without the background effect.
+    pub fn needs_lens(&self) -> bool {
+        self.lens.active()
     }
 
     /// Whether the neural network has to run for this frame.
@@ -305,6 +355,67 @@ pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
                 out[o + k] = (frame.rgba[o + k] as f32 * a + b * (1.0 - a))
                     .round()
                     .clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Frame {
+        width: frame.width,
+        height: frame.height,
+        rgba: out,
+    }
+}
+
+/// The lens correction on the CPU: the reference the GPU pass has to match. Bilinear remap with clamped edges,
+/// vignette gain, then a 3x3 unsharp mask; every step rounds to 8 bits like the GPU does.
+pub fn lens(frame: &Frame, l: &Lens) -> Frame {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let (k1, k2, z) = l.coefficients();
+    let half_diag = ((w * w + h * h) as f32).sqrt() / 2.0;
+    let px = |x: usize, y: usize, c: usize| frame.rgba[(y * w + x) * 4 + c] as f32;
+    let mut remapped = vec![255u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let dx = (x as f32 + 0.5 - w as f32 / 2.0) / half_diag;
+            let dy = (y as f32 + 0.5 - h as f32 / 2.0) / half_diag;
+            let r2 = dx * dx + dy * dy;
+            let scale = (1.0 + k1 * r2 + k2 * r2 * r2) / z;
+            let mx = (dx * scale * half_diag + w as f32 / 2.0 - 0.5).clamp(0.0, w as f32 - 1.0);
+            let my = (dy * scale * half_diag + h as f32 / 2.0 - 0.5).clamp(0.0, h as f32 - 1.0);
+            let (x0, y0) = (mx as usize, my as usize);
+            let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+            let (tx, ty) = (mx - x0 as f32, my - y0 as f32);
+            let gain = (1.0 - VIGNETTE_AT_FULL * l.vignette * r2).clamp(0.0, 2.0);
+            for c in 0..3 {
+                let top = px(x0, y0, c) * (1.0 - tx) + px(x1, y0, c) * tx;
+                let bot = px(x0, y1, c) * (1.0 - tx) + px(x1, y1, c) * tx;
+                let v = (top * (1.0 - ty) + bot * ty) * gain;
+                remapped[(y * w + x) * 4 + c] = (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    let mut out = vec![255u8; w * h * 4];
+    let src = |x: i32, y: i32, c: usize| {
+        remapped
+            [(y.clamp(0, h as i32 - 1) as usize * w + x.clamp(0, w as i32 - 1) as usize) * 4 + c]
+            as f32
+    };
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            for c in 0..3 {
+                let center = src(x, y, c);
+                let blur = (src(x - 1, y - 1, c)
+                    + 2.0 * src(x, y - 1, c)
+                    + src(x + 1, y - 1, c)
+                    + 2.0 * src(x - 1, y, c)
+                    + 4.0 * center
+                    + 2.0 * src(x + 1, y, c)
+                    + src(x - 1, y + 1, c)
+                    + 2.0 * src(x, y + 1, c)
+                    + src(x + 1, y + 1, c))
+                    / 16.0;
+                let v = center + l.sharpen * (center - blur);
+                out[(y as usize * w + x as usize) * 4 + c] =
+                    (v + 0.5).floor().clamp(0.0, 255.0) as u8;
             }
         }
     }

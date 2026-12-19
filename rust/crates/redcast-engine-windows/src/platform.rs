@@ -253,7 +253,12 @@ impl Platform for WinPlatform {
         HelloInfo {
             engine: "redcast-engine-windows".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            features: vec!["preview".into(), "matting".into()],
+            features: vec![
+                "preview".into(),
+                "matting".into(),
+                "lens".into(),
+                "gpu_post".into(),
+            ],
             platform: "windows".into(),
         }
     }
