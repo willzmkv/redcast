@@ -85,6 +85,9 @@ def detect_gfx() -> str:
 
 def child_env(gfx: str) -> dict[str, str]:
     env = dict(os.environ)
+    prepare_cupy_env()
+    if "CUPY_CACHE_DIR" in os.environ:
+        env["CUPY_CACHE_DIR"] = os.environ["CUPY_CACHE_DIR"]
     override = _HSA_OVERRIDES.get(gfx)
     if override and "HSA_OVERRIDE_GFX_VERSION" not in env:
         env["HSA_OVERRIDE_GFX_VERSION"] = override
@@ -258,3 +261,90 @@ def migraphx_providers(model_path: str, precision: str | None = None) -> list | 
         }),
         "CPUExecutionProvider",
     ]
+
+
+# ─── GPU post-processing (CuPy on ROCm) ─────────────────────────────────────
+
+_POST_CHILD_CODE = (
+    "import numpy as np, cupy as cp\n"
+    "from cupyx.scipy import ndimage as cndi\n"
+    "assert cp.cuda.runtime.is_hip, 'CuPy sem backend ROCm'\n"
+    "a = cp.asarray(np.random.rand(64, 64).astype(np.float32))\n"
+    "a8 = cp.clip(a * 255, 0, 255).astype(cp.uint8)\n"
+    "a8 = cndi.grey_closing(a8, footprint=cp.ones((5, 5), bool))\n"
+    "b = cndi.gaussian_filter(a8.astype(cp.float32), sigma=1.5, mode='mirror')\n"
+    "cndi.binary_fill_holes(a8 > 30); cndi.label(a8 > 30)\n"
+    "k = cp.RawKernel('extern \"C\" __global__ void k(float* x){x[threadIdx.x]*=2.0f;}', 'k')\n"
+    "k((1,), (32,), (b,))\n"
+    "cp.cuda.Stream.null.synchronize(); cp.asnumpy(b)\n"
+    "print('REDCAST_CUPY_OK', flush=True)\n"
+    "import os; os._exit(0)\n"
+)
+
+_post_lock = threading.Lock()
+_post_available: bool | None = None
+
+
+def cupy_cache_dir() -> Path:
+    """Persistent CuPy kernel cache so hiprtc never compiles in a live session."""
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    path = Path(base) / "redcast" / "cupy"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def prepare_cupy_env() -> None:
+    """Point CuPy's kernel cache at the preparation-step cache (before import)."""
+    if "CUPY_CACHE_DIR" not in os.environ:
+        try:
+            os.environ["CUPY_CACHE_DIR"] = str(cupy_cache_dir())
+        except OSError:
+            pass
+
+
+def gpu_post_available() -> bool:
+    """True when matte post-processing can run on the ROCm GPU through CuPy.
+
+    Decided in a throw-away child (a HIP failure can hard-abort) and cached on
+    disk per (CuPy build, gfx target); a negative verdict expires after an hour.
+    ``REDCAST_GPU_POST=0`` forces the CPU path.
+    """
+    global _post_available
+    if _post_available is not None:
+        return _post_available
+    with _post_lock:
+        if _post_available is not None:
+            return _post_available
+        if os.environ.get("REDCAST_GPU_POST", "1") == "0" or not gpu_inference_available():
+            _post_available = False
+            return False
+        build = ""
+        try:
+            from importlib import metadata
+            for dist in metadata.distributions():
+                name = (dist.metadata["Name"] or "").lower()
+                if name.startswith("cupy-rocm"):
+                    build = f"{name}=={dist.version}"
+                    break
+        except Exception:
+            build = ""
+        if not build:
+            _post_available = False
+            return False
+        gfx = detect_gfx()
+        key = f"{build}|{gfx}"
+        verdict_file = _cache_dir() / "probe-cupy.json"
+        known = _read_verdict(verdict_file, key)
+        if known is None:
+            prepare_cupy_env()
+            try:
+                done = subprocess.run(
+                    [sys.executable, "-c", _POST_CHILD_CODE], env=child_env(gfx),
+                    capture_output=True, text=True, timeout=_PROBE_TIMEOUT_S)
+                known = "REDCAST_CUPY_OK" in done.stdout
+                detail = "ok" if known else f"código {done.returncode}: {done.stderr.strip()[-200:]}"
+            except subprocess.TimeoutExpired:
+                known, detail = False, "timeout na sonda"
+            _write_verdict(verdict_file, key, known, detail)
+        _post_available = bool(known)
+        return _post_available

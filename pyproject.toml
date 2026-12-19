@@ -63,6 +63,10 @@ Upstream = "https://github.com/Hkshoonya/nvidia-broadcast-linux"
 dev = ["pytest>=9.0.3", "jsonschema==4.26.0"]
 # RedCast: Vulkan compute compositing (AMD / Intel / any Vulkan GPU, no CUDA).
 vulkan = ["wgpu>=0.33"]
+# RedCast: AMD GPU matte post-processing (CuPy on ROCm 7.x). The matting network
+# itself runs through AMD's onnxruntime-migraphx wheel (repo.radeon.com), which
+# is not published on PyPI and is installed by the ROCm setup.
+amd = ["cupy-rocm-7-0>=14.1.1,<15"]
 cpu = [
     # Version 1.23.2 keeps the supported Apple Silicon runtime on macOS 13+.
     "onnxruntime>=1.23.2,<1.24; sys_platform == 'darwin'",

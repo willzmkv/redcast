@@ -83,6 +83,13 @@ def rvm_engines(width: int, height: int,
     return engines
 
 
+def gpu_post_engines() -> list[Engine]:
+    """CuPy kernels of the GPU matte post-processing (hiprtc, cached on disk)."""
+    from nvbroadcast.video import gpu_post_prep
+
+    return [Engine("GPU post-processing kernels", gpu_post_prep.ready, gpu_post_prep.build)]
+
+
 def single_frame_engine(model_key: str, precision: str) -> Engine:
     """Engine for IS-Net / BiRefNet (selected on demand, never at start-up)."""
     from nvbroadcast.video import effects
@@ -151,7 +158,7 @@ def needed_at_startup() -> list[Engine]:
     if not amd_ep.gpu_inference_available():
         return []
     width, height = camera_size_from_config()
-    return missing(rvm_engines(width, height))
+    return missing(rvm_engines(width, height) + gpu_post_engines())
 
 
 def main(argv: list[str]) -> int:
@@ -163,7 +170,7 @@ def main(argv: list[str]) -> int:
     if not amd_ep.gpu_inference_available():
         print("[RedCast] No usable AMD GPU runtime (ROCm/MIGraphX): nothing to prepare.")
         return 0
-    todo = missing(rvm_engines(width, height))
+    todo = missing(rvm_engines(width, height) + gpu_post_engines())
     print(f"[RedCast] GPU engines: {len(todo)} to prepare for {width}x{height}")
     if check_only or not todo:
         return 1 if (check_only and todo) else 0

@@ -78,6 +78,7 @@ class FusedOverlayFallbackTests(unittest.TestCase):
             "set_fused_face_overlay", "_set_fused_face_overlay_locked",
             "process_frame_array", "composite_only_array",
             "process_frame_gpu", "composite_only_gpu",
+            "_gpu_fused_active", "_drop_gpu_post",
         }
         cls = _methods("src/nvbroadcast/video/effects.py", "VideoEffects", names,
                        {"np": np, "cv2": cv2,
@@ -89,6 +90,7 @@ class FusedOverlayFallbackTests(unittest.TestCase):
         effects._cupy = self.cp
         effects._compositing = "cupy"
         effects._use_fused_kernel = True
+        effects._gpu_post = False
         effects._bg_removal_enabled = effects._initialized = effects.enabled = True
         effects._bg_mode = "replace"
         effects._bg_image = np.zeros((8, 12, 4), np.uint8)

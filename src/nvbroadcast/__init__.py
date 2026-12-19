@@ -23,3 +23,12 @@ __author__ = "doczeus"
 __license__ = "GPL-3.0-or-later"
 __url__ = "https://nvbroadcast.com"
 __copyright__ = "Copyright (c) 2026 doczeus"
+
+# RedCast: CuPy (ROCm) compiles kernels with hiprtc. Keep its kernel cache where
+# the engine-preparation step fills it, and set it before anything imports cupy.
+import os as _os
+
+if "CUPY_CACHE_DIR" not in _os.environ:
+    _cache_home = _os.environ.get("XDG_CACHE_HOME") or _os.path.join(
+        _os.path.expanduser("~"), ".cache")
+    _os.environ["CUPY_CACHE_DIR"] = _os.path.join(_cache_home, "redcast", "cupy")

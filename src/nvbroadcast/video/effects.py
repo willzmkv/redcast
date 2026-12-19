@@ -566,7 +566,7 @@ extern "C" __global__ void fused_composite(
     float r = fr * a + (float)bg[px+2] * ia;
 
     // Enhance on face region (brightness + contrast + warmth)
-    if (enhance_i > 0.0f && face_mask != NULL) {
+    if (enhance_i > 0.0f && face_mask != nullptr) {
         float fm = (float)face_mask[idx] / 255.0f * enhance_i;
         if (fm > 0.01f) {
             float er = (r - 128.0f) * (1.0f + fm * contrast) + 128.0f + fm * brightness;
@@ -581,7 +581,7 @@ extern "C" __global__ void fused_composite(
     }
 
     // Vignette
-    if (vignette != NULL && vignette_i > 0.0f) {
+    if (vignette != nullptr && vignette_i > 0.0f) {
         float v = (1.0f - vignette_i) + vignette_i * vignette[idx];
         r *= v; g *= v; b *= v;
     }
@@ -1866,6 +1866,7 @@ class VideoEffects:
         }
         self._compositing = "cpu"
         self._vulkan_blender = None  # RedCast: lazy VulkanBlender
+        self._gpu_post = False  # RedCast: CuPy-ROCm matte/composite on the AMD GPU
         # RedCast: two-stage frame pipeline (inference of frame N overlaps the
         # matte post-processing/compositing of frame N-1). Off unless enabled.
         self._pipeline_enabled = False
@@ -3563,8 +3564,7 @@ class VideoEffects:
         # (mode switched mid-flight, size mismatch) needs numpy semantics.
         if alpha_is_gpu and (
             self._bg_mode != "blur"
-            or self._compositing not in ("cupy", "gstreamer_gl")
-            or not self._use_fused_kernel
+            or not self._gpu_fused_active()
             or alpha.shape[0] != height
             or alpha.shape[1] != width
         ):
@@ -3593,8 +3593,7 @@ class VideoEffects:
                 self._latest_final_matte_size = (width, height)
 
         # Fused CUDA kernel path (DocZeus/Killer) — single GPU pass
-        if (self._use_fused_kernel and self._cupy is not None
-                and self._compositing in ("cupy", "gstreamer_gl")):
+        if self._gpu_fused_active():
             result = self._composite_fused(
                 frame, alpha, width, height, mirror=mirror, source_alpha=source_alpha)
             if result is not None:
@@ -3829,12 +3828,15 @@ class VideoEffects:
             self._pipe_exec2 = ThreadPoolExecutor(
                 max_workers=1, thread_name_prefix="redcast-matte")
         infer_future = None
+        # With the matte on the GPU, refinement and smoothing run in stage 2 so
+        # they overlap the next frame's inference instead of extending it.
+        defer = bool(self._gpu_matte_eligible() and not self._edge_refine_enabled)
         if run_inference:
             infer_future = self._pipe_exec.submit(
-                self._run_inference, cur, width, height, matte_version)
+                self._run_inference, cur, width, height, matte_version, None, defer)
 
         stage1 = self._pipe_prev
-        self._pipe_prev = (cur, infer_future, width, height, matte_version)
+        self._pipe_prev = (cur, infer_future, width, height, matte_version, defer)
         matte_future = None
         if stage1 is not None and (stage1[2], stage1[3]) == (width, height):
             matte_future = self._pipe_exec2.submit(self._pipe_matte_job, stage1)
@@ -3872,7 +3874,7 @@ class VideoEffects:
 
     def _pipe_matte_job(self, stage1) -> tuple | None:
         """Pipeline stage 2: commit this frame's matte, then post-process it."""
-        frame, infer_future, width, height, version = stage1
+        frame, infer_future, width, height, version, defer = stage1
         if infer_future is not None:
             try:
                 new_alpha = infer_future.result()
@@ -3880,6 +3882,13 @@ class VideoEffects:
                 new_alpha = None
                 if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
                     print(f"[RedCast] pipelined inference failed: {exc}", flush=True)
+            if new_alpha is not None and defer:
+                try:
+                    new_alpha = self._refine_deferred(new_alpha, version)
+                except Exception as exc:
+                    new_alpha = None
+                    if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
+                        print(f"[RedCast] deferred matte refine failed: {exc}", flush=True)
             if new_alpha is not None:
                 self._commit_alpha(new_alpha, version)
         alpha, source_alpha, matte_version = self._matte_color_snapshot()
@@ -3903,7 +3912,17 @@ class VideoEffects:
         return final_alpha, final_source, prepared_fg
 
     def _prepare_matte_cpu(self, frame, alpha, width, height, matte_version, source_alpha):
-        """CPU-only first half of _composite_array_on_device (matte preparation)."""
+        """First half of _composite_array_on_device (matte preparation)."""
+        cp = self._cupy
+        if cp is not None and isinstance(alpha, cp.ndarray):
+            if self._gpu_fused_active() and alpha.shape == (height, width):
+                # Device-resident blur matte: stays on the GPU up to the blend.
+                with self._gpu_cache_lock, cp.cuda.Device(self._gpu_index):
+                    alpha = self._final_matte(frame, alpha, matte_version)
+                self._store_final_matte_gpu(alpha, width, height, matte_version)
+                return alpha, None
+            with self._gpu_cache_lock, cp.cuda.Device(self._gpu_index):
+                alpha = cp.asnumpy(alpha)
         if alpha.shape[0] != height or alpha.shape[1] != width:
             alpha = cv2.resize(alpha, (width, height), interpolation=cv2.INTER_LINEAR)
         if source_alpha is not None and source_alpha.shape != (height, width):
@@ -3919,7 +3938,16 @@ class VideoEffects:
 
     def _composite_prepared_cpu(self, frame, alpha, source_alpha, width, height,
                                 prepared_fg=None):
-        """CPU-only second half of _composite_array_on_device (standard path)."""
+        """Second half of _composite_array_on_device (standard path)."""
+        cp = self._cupy
+        alpha_is_gpu = cp is not None and isinstance(alpha, cp.ndarray)
+        if self._bg_mode == "blur" and self._gpu_fused_active():
+            result = self._composite_fused(frame, alpha, width, height)
+            if result is not None:
+                return result
+        if alpha_is_gpu:
+            with self._gpu_cache_lock, cp.cuda.Device(self._gpu_index):
+                alpha = cp.asnumpy(alpha)
         if self._bg_mode == "blur":
             return self._apply_blur(frame, alpha)
         if self._bg_mode == "remove":
@@ -3937,9 +3965,16 @@ class VideoEffects:
             self._frame_size = (width, height)
         return self._blend(prepared_fg, self._resized_bg, alpha)
 
+    def _refine_deferred(self, alpha, matte_version: int | None):
+        """Refinement + temporal smoothing split out of _run_inference (stage 2)."""
+        backend = self._backend
+        if not getattr(backend, '_lowres_refined', False):
+            alpha = self._refine_alpha(alpha)
+        return self._temporal_smooth(alpha, matte_version)
+
     def _run_inference(self, frame: np.ndarray | None, width: int, height: int,
                        matte_version: int | None = None,
-                       frame_gpu=None) -> np.ndarray | None:
+                       frame_gpu=None, defer_refine: bool = False) -> np.ndarray | None:
         """Run the active backend's inference and refine the alpha.
 
         ``frame_gpu`` lets device-resident callers hand over an already
@@ -3961,7 +3996,8 @@ class VideoEffects:
                 if backend is None:
                     return None
                 alpha = None
-                if self._gpu_matte_eligible() and hasattr(backend, "infer_gpu"):
+                if (self._gpu_matte_eligible() and not self._gpu_post
+                        and hasattr(backend, "infer_gpu")):
                     try:
                         cp = self._cupy
                         with cp.cuda.Device(self._gpu_index):
@@ -4001,6 +4037,8 @@ class VideoEffects:
                     if frame is None:
                         return None
                     alpha = self._infer_numpy_backend(backend, frame, width, height)
+            if alpha is not None and defer_refine and self._bg_mode == "blur":
+                return alpha
             if alpha is not None:
                 if self._bg_mode == "remove":
                     # Only source-mask geometry is needed to reopen exterior
@@ -4123,6 +4161,25 @@ class VideoEffects:
         return tuple(max(1, round((size - 1) * scale) + 1) | 1
                      for size in baseline_sizes)
 
+    def _drop_gpu_post(self, reason: str) -> None:
+        """Leave the AMD GPU post-processing path; the CPU path takes over."""
+        if self._gpu_post:
+            self._gpu_post = False
+            print(f"[RedCast] GPU post-processing off ({reason}); using CPU", flush=True)
+
+    def _gpu_fused_active(self) -> bool:
+        """Whether matte refinement and the composite run on-device (CuPy).
+
+        True for the CUDA fused-kernel modes and for the AMD GPU modes once
+        CuPy-ROCm has been proven usable.
+        """
+        if self._cupy is None:
+            return False
+        if self._gpu_post and self._compositing == "vulkan":
+            return True
+        return (self._compositing in ("cupy", "gstreamer_gl")
+                and self._use_fused_kernel)
+
     def _gpu_matte_eligible(self) -> bool:
         """Whether the matte can stay device-resident through refinement.
 
@@ -4131,9 +4188,7 @@ class VideoEffects:
         Edge refine hands the matte to a CPU/ORT refiner mid-pipeline.
         """
         return (
-            self._cupy is not None
-            and self._compositing in ("cupy", "gstreamer_gl")
-            and self._use_fused_kernel
+            self._gpu_fused_active()
             and self._bg_mode == "blur"
             and not self._edge_refine_enabled
         )
@@ -4528,6 +4583,7 @@ class VideoEffects:
         except Exception as e:
             self.last_output_face_overlay = (False, False)
             print(f"[RedCast] Fused kernel error: {e}")
+            self._drop_gpu_post("fused composite failed")
             return None
 
     def _composite_fused_on_device(self, frame: np.ndarray, alpha: np.ndarray,
@@ -4564,6 +4620,7 @@ class VideoEffects:
             return cp.asnumpy(output_gpu)
         except Exception as e:
             print(f"[RedCast] Fused kernel error: {e}")
+            self._drop_gpu_post("fused composite failed")
             return None
 
     def _composite_fused_gpu(self, fg_gpu, alpha, width: int, height: int,
@@ -4887,6 +4944,21 @@ class VideoEffects:
     def set_compositing(self, backend: str):
         """Switch compositing and inference providers as one transition."""
         cupy_module = self._cupy
+        gpu_post = False
+        if backend == "vulkan":
+            # RedCast: refine, temporal smoothing and the composite run on the
+            # GPU through CuPy-ROCm whenever a probe child proved it works.
+            from nvbroadcast.video import amd_ep
+            if amd_ep.gpu_post_available():
+                try:
+                    amd_ep.prepare_cupy_env()
+                    import cupy
+                    cupy_module = cupy
+                    gpu_post = True
+                except Exception as exc:
+                    print(f"[RedCast] GPU post-processing unavailable: {exc}", flush=True)
+            if not gpu_post:
+                cupy_module = None
         if backend in ("cupy", "gstreamer_gl") and cupy_module is None:
             try:
                 import cupy
@@ -4905,6 +4977,7 @@ class VideoEffects:
             old_cpu_inference = self._cpu_inference
             self._compositing = backend
             self._cupy = cupy_module
+            self._gpu_post = gpu_post
             # Explicit reselection can retry a repaired device/runtime. Matte
             # resets happen during normal use and must not repeat failed attempts.
             self._temporal_gpu_kernels = {}
@@ -5008,7 +5081,7 @@ class VideoEffects:
 
     def _blend(self, fg: np.ndarray, bg: np.ndarray, alpha: np.ndarray) -> np.ndarray:
         """Alpha blend using the compositing backend selected by the user."""
-        if (
+        if self._gpu_fused_active() or (
             self._compositing in ("cupy", "gstreamer_gl")
             and self._cupy is not None
         ):
@@ -5053,7 +5126,10 @@ class VideoEffects:
         except Exception as e:
             if self._frame_counter <= 2:
                 print(f"[RedCast] CuPy blend failed, falling back to CPU: {e}")
-            self._compositing = "cpu"
+            if self._gpu_post:
+                self._drop_gpu_post("blend failed")
+            else:
+                self._compositing = "cpu"
             return self._blend_cpu(fg, bg, alpha)
 
     def _blend_cupy_on_device(self, fg: np.ndarray, bg: np.ndarray, alpha: np.ndarray) -> np.ndarray:
@@ -5070,7 +5146,10 @@ class VideoEffects:
             # Fallback to CPU if CuPy fails (missing nvrtc, OOM, etc.)
             if self._frame_counter <= 2:
                 print(f"[RedCast] CuPy blend failed, falling back to CPU: {e}")
-            self._compositing = "cpu"
+            if self._gpu_post:
+                self._drop_gpu_post("blend failed")
+            else:
+                self._compositing = "cpu"
             return self._blend_cpu(fg, bg, alpha)
 
     def _apply_blur(self, frame: np.ndarray, alpha: np.ndarray) -> np.ndarray:
