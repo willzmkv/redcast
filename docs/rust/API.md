@@ -101,7 +101,7 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
     "width": 1280, "height": 720, "fps": 30,           // rw (width/height only via set.many)
     "mirror": true,                                    // rw
     "output_format": "YUY2", "vcam_device": "", "model": "rvm",   // rw
-    "quality": { "mode": "quality|balanced|fast|auto", // rw
+    "quality": { "mode": "ultra|quality|balanced|fast|auto", // rw
                  "preset": "quality",                  // rw
                  "precision": "fp16|fp32" },           // rw
     "background": { "enabled": true,                   // rw
@@ -187,7 +187,7 @@ reached into engine internals; the API replaces it with state or a verb, so the 
 ### A.2 Modes, compute and engine
 | GTK call | v1 |
 |---|---|
-| `apply_mode_key`, `set_auto_mode_enabled`, `set_compute_focus`, `set_compute_gpu`, `_mode_compute_focus`, `_pending_compute_focus`, `_pending_auto_mode_gpu` | `/video/quality/mode` (`quality`, `balanced`, `fast`, `auto`) and `/app/{compute_focus,compute_gpu}`; pending values are not exposed (the engine applies and reports the result) |
+| `apply_mode_key`, `set_auto_mode_enabled`, `set_compute_focus`, `set_compute_gpu`, `_mode_compute_focus`, `_pending_compute_focus`, `_pending_auto_mode_gpu` | `/video/quality/mode` (`ultra`, `quality`, `balanced`, `fast`, `auto`; `ultra` is new in this contract: a larger working size of the biggest engine, which an engine may report as unavailable) and `/app/{compute_focus,compute_gpu}`; pending values are not exposed (the engine applies and reports the result) |
 | `_mode_availability_snapshot`, `_mode_capabilities_snapshot`, `_mode_availability_workers`, `_mode_availability_closed`, `_refresh_mode_availability_async`, `_resume_mode_availability`, `_amd_gpu_inference` | internal: replaced by read-only `/engine/modes` (`[{key, available, reason}]`) and `/engine/gpu` |
 | `perf_monitor`, `_audio_pipeline` (level meter) | `/stats/*` and `/audio/level_db` |
 | `dependency_installer` (12 uses), `_on_setup_closed`, setup wizard | **dropped**: the Python runtime installer is not part of the new app. First start is `engine.prepare` (models, engines, kernels); packaging installs dependencies |
@@ -228,7 +228,7 @@ Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._a
 | `/video/output_format` | e YUY2, I420, NV12 | `video.output_format` | `set_output_format` |
 | `/video/vcam_device` | s | `video.vcam_device` | `set_vcam_device` |
 | `/video/model` | e rvm, isnet, birefnet | `video.model` | `set_model` |
-| `/video/quality/mode` | e quality, balanced, fast, auto | `mode_key` (= `vulkan_<mode>`), `auto_mode` | `apply_mode_key`, `set_auto_mode_enabled` |
+| `/video/quality/mode` | e ultra, quality, balanced, fast, auto | `mode_key` (= `vulkan_<mode>`), `auto_mode` | `apply_mode_key`, `set_auto_mode_enabled` |
 | `/video/quality/preset` | s | `video.quality_preset` | `set_quality` |
 | `/video/quality/precision` | e fp16, fp32 | `video.ai_precision` | `set_precision` |
 | `/video/background/enabled` | b | `video.background_removal` | `set_bg_removal` |

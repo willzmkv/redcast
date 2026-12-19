@@ -1338,6 +1338,7 @@
       "setter": "apply_mode_key",
       "type": "enum",
       "values": [
+        "ultra",
         "quality",
         "balanced",
         "fast",

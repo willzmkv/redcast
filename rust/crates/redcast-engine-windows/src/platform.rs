@@ -33,9 +33,9 @@ enum Download {
 }
 
 /// One entry per model of `Model::ALL`.
-type Downloads = Arc<Mutex<[Download; 4]>>;
+type Downloads = Arc<Mutex<[Download; 3]>>;
 
-fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 4]> {
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 3]> {
     d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -44,7 +44,7 @@ pub struct WinPlatform {
     capture: Option<Arc<Capture>>,
     processor: Option<Processor>,
     downloads: Downloads,
-    /// the single-frame model chosen in /video/model (IS-Net, BiRefNet), fetched when first chosen
+    /// the single-frame model chosen in /video/model (IS-Net), fetched when first chosen
     selected: Option<Model>,
     reported_failure: bool,
     image: Option<(String, Arc<Image>)>,
@@ -122,12 +122,7 @@ impl WinPlatform {
             cameras: capture::list_cameras(),
             capture: None,
             processor: None,
-            downloads: Arc::new(Mutex::new([
-                Download::Idle,
-                Download::Idle,
-                Download::Idle,
-                Download::Idle,
-            ])),
+            downloads: Arc::new(Mutex::new([Download::Idle, Download::Idle, Download::Idle])),
             selected: None,
             reported_failure: false,
             image: None,
@@ -180,7 +175,6 @@ impl WinPlatform {
     fn want(&mut self, model_id: &str) {
         self.selected = match model_id {
             "isnet" => Some(Model::IsNet),
-            "birefnet" => Some(Model::BiRefNet),
             _ => None,
         };
         self.start_download();
@@ -329,7 +323,7 @@ impl Platform for WinPlatform {
         st.engine.gpu.precision = "fp32".into();
         st.engine.gpu.vram_mb = self.vram_mb;
         st.engine.features = self.info().features;
-        st.engine.modes = ["quality", "balanced", "fast", "auto"]
+        st.engine.modes = ["ultra", "quality", "balanced", "fast", "auto"]
             .iter()
             .map(|k| redcast_proto::state::ModeInfo {
                 key: (*k).into(),
@@ -341,6 +335,10 @@ impl Platform for WinPlatform {
         st.stream.vcam.live = false;
         st.cameras = self.camera_entries();
         settings::load_into(&mut st);
+        if st.video.model == "birefnet" {
+            // saved by an earlier build: this engine no longer offers it
+            st.video.model = "rvm".into();
+        }
         self.want(&st.video.model.clone());
         // DirectML compiles nothing ahead of time; the only thing to prepare is the model files
         let done = self.all_models_ready();
@@ -388,6 +386,11 @@ impl Platform for WinPlatform {
     }
 
     fn apply(&mut self, state: &EngineState, changed: &[String]) -> Result<(), ApiError> {
+        if state.video.model == "birefnet" {
+            return Err(ApiError::invalid_value(
+                "BiRefNet is not offered by this engine: it takes about 3.5 s per matte on this GPU",
+            ));
+        }
         settings::save(state);
         if changed.iter().any(|p| p == "/video/model") {
             self.want(&state.video.model);

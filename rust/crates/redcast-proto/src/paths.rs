@@ -79,7 +79,7 @@ pub static SETTABLE: &[PathSpec] = &[
     ),
     r(
         "/video/quality/mode",
-        Enum(&["quality", "balanced", "fast", "auto"]),
+        Enum(&["ultra", "quality", "balanced", "fast", "auto"]),
         "mode_key",
         "apply_mode_key",
     ),

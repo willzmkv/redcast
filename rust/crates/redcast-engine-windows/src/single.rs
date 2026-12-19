@@ -1,8 +1,8 @@
-//! The single-frame matting models of the original app (IS-Net: any foreground object; BiRefNet: best edges) through
+//! The single-frame matting model of the original app (IS-Net: any foreground object) through
 //! ONNX Runtime + DirectML. They have no recurrent state and a fixed square input, so a frame is squeezed to
 //! 1024x1024, normalised with the model's own mean and deviation, and the matte is scaled back to the frame.
 //!
-//! They are far slower than RVM (IS-Net about 50 ms, BiRefNet about 3.7 s on an RX 7700 XT), so each one runs on its
+//! It is slower than RVM (IS-Net about 50 ms on an RX 7700 XT), so it runs on its
 //! own worker thread: the picture keeps going at the camera rate and is composed with the newest matte that is ready,
 //! which trails the picture by the time one inference takes.
 
@@ -250,7 +250,7 @@ struct Shared {
 }
 
 /// One single-frame model on its own thread. Dropping it asks the thread to stop; an inference in flight finishes
-/// first (BiRefNet takes seconds), and the GPU memory goes back after that.
+/// first, and the GPU memory goes back after that.
 pub struct SingleWorker {
     shared: Arc<Shared>,
 }
@@ -465,13 +465,15 @@ mod tests {
         );
     }
 
+    // a timing: only meaningful in a release build
+    #[cfg(not(debug_assertions))]
     #[test]
     fn the_guided_filter_is_cheap_enough_for_the_worker_at_720p() {
         let (w, h) = (1280usize, 720usize);
         let rgba: Vec<u8> = (0..w * h)
             .flat_map(|i| [(i % 251) as u8, (i % 241) as u8, (i % 239) as u8, 255])
             .collect();
-        let mut alpha: Vec<f32> = (0..w * h).map(|i| ((i % w) as f32 / w as f32)).collect();
+        let mut alpha: Vec<f32> = (0..w * h).map(|i| (i % w) as f32 / w as f32).collect();
         let t = std::time::Instant::now();
         for _ in 0..5 {
             guided_filter(&rgba, &mut alpha, w, h);

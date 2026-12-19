@@ -92,12 +92,13 @@ pub struct Effects {
 impl Effects {
     pub fn from_state(st: &EngineState, image: Option<Arc<Image>>) -> Effects {
         let bg = &st.video.background;
-        // Same pairs as the original app's presets: Quality = ResNet50 at 0.375, Balanced = MobileNetV3 at 0.5,
-        // Fast = MobileNetV3 at 0.25. Auto is Balanced until it learns to adapt to the load. The other two models of
-        // the original (IS-Net, BiRefNet) are single-frame networks: the quality presets do not apply to them.
+        // Same pairs as the original app's presets: Ultra = ResNet50 at 0.5, Quality = ResNet50 at 0.375, Balanced = MobileNetV3 at 0.5,
+        // Fast = MobileNetV3 at 0.25. Auto is Balanced until it learns to adapt to the load. IS-Net is a single-frame
+        // network: the quality presets do not apply to it. (BiRefNet, the original's third model, is not offered: about
+        // 3.5 s per matte on this GPU.)
         let (model, ratio) = match (st.video.model.as_str(), st.video.quality.mode.as_str()) {
             ("isnet", _) => (Model::IsNet, 1.0),
-            ("birefnet", _) => (Model::BiRefNet, 1.0),
+            (_, "ultra") => (Model::ResNet50, 0.5),
             (_, "quality") => (Model::ResNet50, 0.375),
             (_, "fast") => (Model::MobileNet, 0.25),
             _ => (Model::MobileNet, 0.5),
