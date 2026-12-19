@@ -147,7 +147,7 @@ reached into engine internals; the API replaces it with state or a verb, so the 
 | `set_edge_param(param, value)`, `set_edge_refine` | `/video/background/edge/{dilate_size,blur_size,sigmoid_strength,sigmoid_midpoint}`, `/video/background/edge_refine` |
 | `set_ema_weight`, `set_skip_interval` | `/video/advanced/{ema_weight,skip_interval}` (runtime only, not persisted, advertised only when `features` has `advanced`) |
 | `set_autoframe`, `set_autoframe_zoom`, `set_autoframe_mode` | `/video/auto_frame/{enabled,zoom,mode}` |
-| `set_eye_contact`, `_intensity`, `_mode`, `eye_contact_status` | `/video/eye_contact/{enabled,intensity,mode}`; read-only `/video/eye_contact/status` |
+| `set_eye_contact`, `set_eye_contact_intensity`, `set_eye_contact_mode`, `eye_contact_status` | `/video/eye_contact/{enabled,intensity,mode}`; read-only `/video/eye_contact/status` |
 | `set_relighting`, `set_relighting_intensity` | `/video/relighting/{enabled,intensity}` |
 | `set_beautify`, `set_beautify_param(param, value)` | `/video/beauty/{enabled,preset,skin_smooth,denoise,enhance,sharpen,edge_darken}` |
 | `set_lens`, `set_lens_param`, `set_lens_preset` | `/video/lens/{enabled,distortion,zoom,vignette,sharpen}`, `lens.preset` verb |
@@ -173,7 +173,7 @@ reached into engine internals; the API replaces it with state or a verb, so the 
 |---|---|
 | `list_microphones`, `set_microphone`, `set_speaker_device` | read-only `/audio/devices` (`inputs[]`, `outputs[]`), `/audio/{mic,speaker}` |
 | `set_noise_removal`, `set_noise_intensity`, `set_noise_engine`, `set_speaker_denoise` | `/audio/{noise_removal,noise_intensity,noise_engine,speaker_denoise}` |
-| `set_voice_fx_enabled`, `_use_gpu`, `_preset`, `set_voice_fx_param` | `/audio/voice_fx/{enabled,use_gpu,preset,bass_boost,treble,warmth,compression,gate_threshold,gain}` |
+| `set_voice_fx_enabled`, `set_voice_fx_use_gpu`, `set_voice_fx_preset`, `set_voice_fx_param` | `/audio/voice_fx/{enabled,use_gpu,preset,bass_boost,treble,warmth,compression,gate_threshold,gain}` |
 | `set_auto_idle` | `/app/auto_idle` |
 
 ### A.4 Recording, hotkeys, meetings
