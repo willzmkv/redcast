@@ -93,13 +93,15 @@ fn downscale(@builtin(global_invocation_id) g: vec3<u32>) {
   let y1 = min(max((g.y + 1u) * h / sh, y0 + 1u), h);
   let x0 = g.x * w / sw;
   let x1 = min(max((g.x + 1u) * w / sw, x0 + 1u), w);
-  var acc = vec3<f32>(0.0);
+  var acc = vec4<f32>(0.0);
   for (var y = y0; y < y1; y = y + 1u) {
     for (var x = x0; x < x1; x = x + 1u) {
-      acc = acc + unpack(frame[y * w + x]);
+      let t = 1.0 - alpha_a[y * w + x];
+      let wt = t * t;                       // how much this pixel counts as background
+      acc = acc + vec4<f32>(unpack(frame[y * w + x]) * wt, wt);
     }
   }
-  small_a[g.y * sw + g.x] = vec4<f32>(acc / f32((y1 - y0) * (x1 - x0)), 0.0);
+  small_a[g.y * sw + g.x] = acc / f32((y1 - y0) * (x1 - x0));
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -129,16 +131,6 @@ fn sblur_v(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn finalize_small(@builtin(global_invocation_id) g: vec3<u32>) {
-  let sw = P.a.z; let sh = P.a.w;
-  if (g.x >= sw || g.y >= sh) { return; }
-  let i = g.y * sw + g.x;
-  let c = small_a[i].rgb;
-  let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-  small_a[i] = vec4<f32>((c + (vec3<f32>(luma) - c) * P.e.y) * P.e.x, 0.0);
-}
-
-@compute @workgroup_size(8, 8, 1)
 fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   let w = P.a.x; let h = P.a.y; let sw = P.a.z; let sh = P.a.w;
   if (g.x >= w || g.y >= h) { return; }
@@ -156,9 +148,16 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
       let x0 = u32(floor(fx)); let y0 = u32(floor(fy));
       let x1 = min(x0 + 1u, sw - 1u); let y1 = min(y0 + 1u, sh - 1u);
       let wx = fx - f32(x0); let wy = fy - f32(y0);
-      let top = small_a[y0 * sw + x0].rgb * (1.0 - wx) + small_a[y0 * sw + x1].rgb * wx;
-      let bot = small_a[y1 * sw + x0].rgb * (1.0 - wx) + small_a[y1 * sw + x1].rgb * wx;
-      bg = top * (1.0 - wy) + bot * wy;
+      let top = small_a[y0 * sw + x0] * (1.0 - wx) + small_a[y0 * sw + x1] * wx;
+      let bot = small_a[y1 * sw + x0] * (1.0 - wx) + small_a[y1 * sw + x1] * wx;
+      let v = top * (1.0 - wy) + bot * wy;
+      if (v.a < 0.001) {
+        bg = fg;                              // no background anywhere near: keep the picture
+      } else {
+        let c = v.rgb / v.a;                  // only background was counted
+        let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        bg = (c + (vec3<f32>(luma) - c) * P.e.y) * P.e.x;
+      }
     } else if (P.b.x == 1u) {
       bg = unpack(image[i]);
     }
@@ -213,7 +212,7 @@ fn lens_sharpen(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 "#;
 
-const ENTRY_POINTS: [&str; 12] = [
+const ENTRY_POINTS: [&str; 11] = [
     "sigmoid",
     "dilate_h",
     "dilate_v",
@@ -222,7 +221,6 @@ const ENTRY_POINTS: [&str; 12] = [
     "downscale",
     "sblur_h",
     "sblur_v",
-    "finalize_small",
     "composite",
     "lens_remap",
     "lens_sharpen",
@@ -496,7 +494,6 @@ impl GpuPost {
             for _ in 0..3 {
                 order.extend(["sblur_h", "sblur_v"]);
             }
-            order.push("finalize_small");
         }
         order.push("composite");
         if lens_on {
@@ -517,7 +514,7 @@ impl GpuPost {
                     .expect("pipeline")
                     .1;
                 pass.set_pipeline(pipe);
-                let small = matches!(name, "downscale" | "sblur_h" | "sblur_v" | "finalize_small");
+                let small = matches!(name, "downscale" | "sblur_h" | "sblur_v");
                 let (gw, gh) = if small { (r.sw, r.sh) } else { (w, h) };
                 pass.dispatch_workgroups(gw.div_ceil(8), gh.div_ceil(8), 1);
             }

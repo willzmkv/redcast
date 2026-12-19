@@ -232,26 +232,42 @@ pub fn refine_alpha(alpha: &mut [f32], w: usize, h: usize, e: &Edge) {
     }
 }
 
-/// The blurred, dimmed, desaturated background at 1/`f` size (RGB, 0..255).
-fn blurred_background(frame: &Frame, f: usize, fx: &Effects) -> (Vec<f32>, usize, usize) {
+/// How much a pixel counts as background when the background is blurred. Partly covered pixels carry the person's
+/// colour, so they count for much less than their transparency suggests.
+pub(crate) fn bg_weight(alpha: f32) -> f32 {
+    let t = 1.0 - alpha;
+    t * t
+}
+
+/// The blurred background at 1/`f` size, as premultiplied sums: (r*w, g*w, b*w, w) per cell, where `w` is how much
+/// of the cell is background. The person is left out of the blur entirely (a matte-aware, "normalised" blur): without
+/// this the person's hair and skin smear into the background around them and leave a dark halo.
+fn blurred_background(
+    frame: &Frame,
+    alpha: &[f32],
+    f: usize,
+    fx: &Effects,
+) -> (Vec<f32>, usize, usize) {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let (sw, sh) = ((w / f).max(1), (h / f).max(1));
-    let mut planes = vec![vec![0.0f32; sw * sh]; 3];
+    let mut planes = vec![vec![0.0f32; sw * sh]; 4];
     for sy in 0..sh {
         let (y0, y1) = (sy * h / sh, ((sy + 1) * h / sh).max(sy * h / sh + 1).min(h));
         for sx in 0..sw {
             let (x0, x1) = (sx * w / sw, ((sx + 1) * w / sw).max(sx * w / sw + 1).min(w));
-            let mut acc = [0.0f32; 3];
+            let mut acc = [0.0f32; 4];
             for y in y0..y1 {
                 for x in x0..x1 {
-                    let i = (y * w + x) * 4;
-                    acc[0] += frame.rgba[i] as f32;
-                    acc[1] += frame.rgba[i + 1] as f32;
-                    acc[2] += frame.rgba[i + 2] as f32;
+                    let i = y * w + x;
+                    let wt = bg_weight(alpha[i]);
+                    acc[0] += frame.rgba[i * 4] as f32 * wt;
+                    acc[1] += frame.rgba[i * 4 + 1] as f32 * wt;
+                    acc[2] += frame.rgba[i * 4 + 2] as f32 * wt;
+                    acc[3] += wt;
                 }
             }
             let n = ((y1 - y0) * (x1 - x0)) as f32;
-            for c in 0..3 {
+            for c in 0..4 {
                 planes[c][sy * sw + sx] = acc[c] / n;
             }
         }
@@ -265,13 +281,10 @@ fn blurred_background(frame: &Frame, f: usize, fx: &Effects) -> (Vec<f32>, usize
             p.copy_from_slice(&dst);
         }
     }
-    let mut out = vec![0.0f32; sw * sh * 3];
-    let keep = 1.0 - fx.dim * 0.8;
+    let mut out = vec![0.0f32; sw * sh * 4];
     for i in 0..sw * sh {
-        let (r, g, b) = (planes[0][i], planes[1][i], planes[2][i]);
-        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        for (c, v) in [r, g, b].into_iter().enumerate() {
-            out[i * 3 + c] = (v + (luma - v) * fx.desaturate) * keep;
+        for c in 0..4 {
+            out[i * 4 + c] = planes[c][i];
         }
     }
     (out, sw, sh)
@@ -309,7 +322,7 @@ pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
     }
     let bg = match (fx.mode, &fx.image) {
         (Mode::Blur, _) => {
-            let (b, sw, sh) = blurred_background(frame, f, fx);
+            let (b, sw, sh) = blurred_background(frame, alpha, f, fx);
             Bg::Blur(b, sw, sh)
         }
         (Mode::Replace, Some(img)) => Bg::Image(cover(img, w, h)),
@@ -344,15 +357,32 @@ pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
             let bgc: [f32; 3] = match &bg {
                 Bg::Blur(b, sw, _) => {
                     let (x0, x1, wx) = cols[x];
-                    let mut c = [0.0; 3];
-                    for (k, v) in c.iter_mut().enumerate() {
+                    let mut v = [0.0f32; 4];
+                    for (k, out_v) in v.iter_mut().enumerate() {
                         let top =
-                            b[(y0 * sw + x0) * 3 + k] * (1.0 - wx) + b[(y0 * sw + x1) * 3 + k] * wx;
+                            b[(y0 * sw + x0) * 4 + k] * (1.0 - wx) + b[(y0 * sw + x1) * 4 + k] * wx;
                         let bot =
-                            b[(y1 * sw + x0) * 3 + k] * (1.0 - wx) + b[(y1 * sw + x1) * 3 + k] * wx;
-                        *v = top * (1.0 - wy) + bot * wy;
+                            b[(y1 * sw + x0) * 4 + k] * (1.0 - wx) + b[(y1 * sw + x1) * 4 + k] * wx;
+                        *out_v = top * (1.0 - wy) + bot * wy;
                     }
-                    c
+                    if v[3] < 1e-3 {
+                        // no background anywhere near: nothing to blur from, keep the picture
+                        [
+                            frame.rgba[o] as f32,
+                            frame.rgba[o + 1] as f32,
+                            frame.rgba[o + 2] as f32,
+                        ]
+                    } else {
+                        // normalise (only background counted), then dim and desaturate
+                        let (r, g, bl) = (v[0] / v[3], v[1] / v[3], v[2] / v[3]);
+                        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+                        let keep = 1.0 - fx.dim * 0.8;
+                        [
+                            (r + (luma - r) * fx.desaturate) * keep,
+                            (g + (luma - g) * fx.desaturate) * keep,
+                            (bl + (luma - bl) * fx.desaturate) * keep,
+                        ]
+                    }
                 }
                 Bg::Image(img) => [img[o] as f32, img[o + 1] as f32, img[o + 2] as f32],
                 Bg::Black => [0.0; 3],
@@ -554,6 +584,37 @@ mod tests {
         assert_eq!(
             [f.rgba[0], f.rgba[4], f.rgba[8], f.rgba[12]],
             [30, 20, 10, 0]
+        );
+    }
+
+    #[test]
+    fn the_blur_never_picks_up_the_colour_of_the_person() {
+        // a bright red person on a flat blue room: just outside the person the blurred room must stay blue
+        let (w, h) = (128u32, 72u32);
+        let inside =
+            |x: u32, y: u32| ((x as f32 - 64.0).powi(2) + (y as f32 - 36.0).powi(2)).sqrt() < 20.0;
+        let f = frame(w, h, |x, y| {
+            if inside(x, y) {
+                [220, 0, 0]
+            } else {
+                [0, 0, 200]
+            }
+        });
+        let alpha: Vec<f32> = (0..w * h)
+            .map(|i| if inside(i % w, i / w) { 1.0 } else { 0.0 })
+            .collect();
+        let out = compose(&f, &alpha, &fx(Mode::Blur));
+        // 3 pixels outside the edge, on the left of the person
+        let o = ((36 * w + (64 - 20 - 3)) * 4) as usize;
+        assert!(
+            out.rgba[o] < 6,
+            "red leaked into the background: {:?}",
+            &out.rgba[o..o + 3]
+        );
+        assert!(
+            out.rgba[o + 2] > 190,
+            "the background lost its colour: {:?}",
+            &out.rgba[o..o + 3]
         );
     }
 }
