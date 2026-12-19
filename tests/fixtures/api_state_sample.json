@@ -100,9 +100,13 @@
   "engine": {
     "features": [
       "lens",
-      "network_camera",
       "gpu_post",
-      "preview"
+      "preview",
+      "background",
+      "auto_frame",
+      "eye_contact",
+      "relighting",
+      "beauty"
     ],
     "gpu": {
       "backend": "",

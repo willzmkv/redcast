@@ -150,11 +150,14 @@ component Cell inherits Rectangle {
     in property <string> label;
     in property <string> value;
     in-out property <bool> on;
+    // the engine does not have this effect (yet): shown dimmed, with SOON, and it does nothing
+    in property <bool> disabled: false;
     in property <string> help-title;
     in property <string> help-body;
     in property <string> help-cost;
     callback toggled(bool);
     horizontal-stretch: 1;
+    opacity: root.disabled ? 0.4 : 1.0;
     preferred-width: 10px;
     min-width: 0px;
     min-height: 86px;
@@ -173,14 +176,14 @@ component Cell inherits Rectangle {
         VerticalLayout {
             spacing: 2px;
             Text { text: root.label; color: Theme.text; font-family: Theme.ui; font-weight: 500; font-size: 13px; horizontal-alignment: center; }
-            Text { text: root.value; color: on ? Theme.text : Theme.faint; font-family: Theme.num; font-weight: 500; font-size: 12px; horizontal-alignment: center; }
+            Text { text: root.disabled ? "SOON" : root.value; color: on ? Theme.text : Theme.faint; font-family: Theme.num; font-weight: 500; font-size: 12px; horizontal-alignment: center; }
         }
     }
     ta := HelpArea {
-        clicked => { root.on = !root.on; root.toggled(root.on); }
+        clicked => { if (!root.disabled) { root.on = !root.on; root.toggled(root.on); } }
         help-title: root.help-title;
-        help-body: root.help-body;
-        help-cost: root.help-cost;
+        help-body: root.disabled ? "This engine does not have this effect yet." : root.help-body;
+        help-cost: root.disabled ? "" : root.help-cost;
     }
 }
 
@@ -470,6 +473,13 @@ export component AppWindow inherits Window {
     in property <string> mode-text: "1280x720 / 30";
     in property <string> toast-text: "";
     in property <bool> has-compare: true;
+    // which effects the engine has; true in standalone prototype mode
+    in property <bool> feat-bg: true;
+    in property <bool> feat-frame: true;
+    in property <bool> feat-eye: true;
+    in property <bool> feat-relight: true;
+    in property <bool> feat-beauty: true;
+    in property <bool> feat-lens: true;
     // standalone prototype mode (synthetic picture and caption); false when bound to an engine
     in property <bool> demo: true;
     in property <[string]> sizes: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"];
@@ -690,15 +700,15 @@ export component AppWindow inherits Window {
                                 spacing: 6px;
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    Cell { icon: @image-url("icons/bg.svg"); label: "Background"; value: root.bg-on ? (root.bg-mode == 0 ? "BLUR " + Math.round(root.blur) + "%" : (root.bg-mode == 1 ? "REPLACE" : "REMOVE")) : "OFF"; on <=> root.bg-on; help-title: "Background"; help-body: "Separates you from the room with a neural matte computed on the GPU, then blurs, replaces or removes what is behind you."; help-cost: "GPU time on every frame (about 24 ms at 720p in Quality mode)."; }
-                                    Cell { icon: @image-url("icons/lens.svg"); label: "Lens"; value: root.lens-on ? "WEBCAM FIX" : "OFF"; on <=> root.lens-on; help-title: "Lens"; help-body: "Straightens wide-angle distortion, crops to a longer focal length and adjusts vignette and sharpness."; help-cost: "Under 1 ms on the GPU. A crop trades resolution for framing."; }
-                                    Cell { icon: @image-url("icons/frame.svg"); label: "Auto-frame"; value: root.frame-on ? "ON" : "OFF"; on <=> root.frame-on; help-title: "Auto-frame"; help-body: "Finds your face and pans and zooms the picture to keep you centered."; help-cost: "Face detection runs on the CPU for now."; }
+                                    Cell { disabled: !root.feat-bg; icon: @image-url("icons/bg.svg"); label: "Background"; value: root.bg-on ? (root.bg-mode == 0 ? "BLUR " + Math.round(root.blur) + "%" : (root.bg-mode == 1 ? "REPLACE" : "REMOVE")) : "OFF"; on <=> root.bg-on; help-title: "Background"; help-body: "Separates you from the room with a neural matte computed on the GPU, then blurs, replaces or removes what is behind you."; help-cost: "GPU time on every frame (about 24 ms at 720p in Quality mode)."; }
+                                    Cell { disabled: !root.feat-lens; icon: @image-url("icons/lens.svg"); label: "Lens"; value: root.lens-on ? "WEBCAM FIX" : "OFF"; on <=> root.lens-on; help-title: "Lens"; help-body: "Straightens wide-angle distortion, crops to a longer focal length and adjusts vignette and sharpness."; help-cost: "Under 1 ms on the GPU. A crop trades resolution for framing."; }
+                                    Cell { disabled: !root.feat-frame; icon: @image-url("icons/frame.svg"); label: "Auto-frame"; value: root.frame-on ? "ON" : "OFF"; on <=> root.frame-on; help-title: "Auto-frame"; help-body: "Finds your face and pans and zooms the picture to keep you centered."; help-cost: "Face detection runs on the CPU for now."; }
                                 }
                                 HorizontalLayout {
                                     spacing: 6px;
-                                    Cell { icon: @image-url("icons/eye.svg"); label: "Eye contact"; value: root.eye-on ? "ON" : "OFF"; on <=> root.eye-on; help-title: "Eye contact"; help-body: "Redirects your gaze toward the lens using face landmarks."; help-cost: "CPU for now, and it turns off frame pipelining."; }
-                                    Cell { icon: @image-url("icons/relight.svg"); label: "Relight"; value: root.relight-on ? "ON" : "OFF"; on <=> root.relight-on; help-title: "Relight"; help-body: "Adds a soft key light on your face. The room is not changed."; help-cost: "CPU for now."; }
-                                    Cell { icon: @image-url("icons/beauty.svg"); label: "Beauty"; value: root.beauty-on ? "ON" : "OFF"; on <=> root.beauty-on; help-title: "Beauty"; help-body: "Skin smoothing, denoise and enhance on the face area."; help-cost: "CPU for now."; }
+                                    Cell { disabled: !root.feat-eye; icon: @image-url("icons/eye.svg"); label: "Eye contact"; value: root.eye-on ? "ON" : "OFF"; on <=> root.eye-on; help-title: "Eye contact"; help-body: "Redirects your gaze toward the lens using face landmarks."; help-cost: "CPU for now, and it turns off frame pipelining."; }
+                                    Cell { disabled: !root.feat-relight; icon: @image-url("icons/relight.svg"); label: "Relight"; value: root.relight-on ? "ON" : "OFF"; on <=> root.relight-on; help-title: "Relight"; help-body: "Adds a soft key light on your face. The room is not changed."; help-cost: "CPU for now."; }
+                                    Cell { disabled: !root.feat-beauty; icon: @image-url("icons/beauty.svg"); label: "Beauty"; value: root.beauty-on ? "ON" : "OFF"; on <=> root.beauty-on; help-title: "Beauty"; help-body: "Skin smoothing, denoise and enhance on the face area."; help-cost: "CPU for now."; }
                                 }
                             }
                         }

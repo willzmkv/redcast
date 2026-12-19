@@ -307,7 +307,14 @@ impl Binding {
                 .into(),
             );
         }
-        ui.set_has_compare(st.engine.features.iter().any(|f| f == "compare"));
+        let has = |f: &str| st.engine.features.iter().any(|x| x == f);
+        ui.set_has_compare(has("compare"));
+        ui.set_feat_bg(has("background"));
+        ui.set_feat_frame(has("auto_frame"));
+        ui.set_feat_eye(has("eye_contact"));
+        ui.set_feat_relight(has("relighting"));
+        ui.set_feat_beauty(has("beauty"));
+        ui.set_feat_lens(has("lens"));
         let status = if !self.connected {
             "Engine offline, reconnecting...".to_string()
         } else if !st.engine.ready {

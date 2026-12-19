@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from nvbroadcast.api import API_VERSION
 
 # Only what this engine really implements; the UI hides the rest (API 6).
-FEATURES = ["lens", "network_camera", "gpu_post", "preview"]
+FEATURES = ["lens", "gpu_post", "preview", "background", "auto_frame", "eye_contact", "relighting", "beauty"]
 MODE_KEYS = ("quality", "balanced", "fast")
 
 

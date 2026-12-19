@@ -88,7 +88,7 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
   "api": 1,
   "engine": { "name": "redcast-engine-py", "version": "1.5.5", "platform": "linux",
               "gpu": { "name": "AMD Radeon RX 7700 XT", "backend": "migraphx", "precision": "fp16", "vram_mb": 3100 },
-              "ready": true, "features": ["lens", "network_camera", "gpu_post", "compare"],
+              "ready": true, "features": ["lens", "network_camera", "gpu_post", "compare", "background", "auto_frame", "eye_contact", "relighting", "beauty"],
               "modes": [ { "key": "quality", "available": true, "reason": "" } ] },       // read-only, one per /video/quality/mode value
   "stream": { "running": true, "fps": 29.7, "latency_ms": 38, "vcam": { "name": "RedCast Camera", "live": true },
               "width": 1280, "height": 720, "cpu_mode": false, "engine_provider": "MIGraphXExecutionProvider" },
@@ -159,6 +159,7 @@ offset size  field
 * `api` is an integer; additive changes (new optional fields, new methods, new events) do not bump it.
   A change in meaning or removal bumps it and the engine can serve `api-1` for one release.
 * The UI sends `hello` first and uses `features[]` to hide controls; it never assumes a method exists.
+* Effects are features too (`background`, `lens`, `auto_frame`, `eye_contact`, `relighting`, `beauty`): the UI shows an effect that is not listed as unavailable ("SOON") instead of offering a switch that does nothing.
 
 ## Appendix A. What the GTK window used, and where each thing goes in API v1
 

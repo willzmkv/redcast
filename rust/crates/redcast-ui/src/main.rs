@@ -105,6 +105,13 @@ fn main() -> Result<(), slint::PlatformError> {
             "".into()
         });
     }
+    if args.iter().any(|a| a == "--disable-effects") {
+        // look of an engine that only has background and lens
+        ui.set_feat_frame(false);
+        ui.set_feat_eye(false);
+        ui.set_feat_relight(false);
+        ui.set_feat_beauty(false);
+    }
     if args.iter().any(|a| a == "--compare") {
         ui.set_compare_on(true);
     }

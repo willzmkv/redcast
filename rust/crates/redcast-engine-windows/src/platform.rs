@@ -137,6 +137,7 @@ impl WinPlatform {
     }
 
     fn note(&mut self, line: String) {
+        eprintln!("[redcastd] {line}");
         if self.log.len() >= 200 {
             self.log.pop_front();
         }
@@ -253,12 +254,9 @@ impl Platform for WinPlatform {
         HelloInfo {
             engine: "redcast-engine-windows".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            features: vec![
-                "preview".into(),
-                "matting".into(),
-                "lens".into(),
-                "gpu_post".into(),
-            ],
+            features: ["preview", "background", "lens", "gpu_post"]
+                .map(String::from)
+                .to_vec(),
             platform: "windows".into(),
         }
     }

@@ -2,7 +2,7 @@
 {"note": "token in hello, state.get, a second hello is refused"}
 {"connect": "a"}
 {"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
-{"conn": "a", "expect": {"id": 1, "result": {"api": 1, "engine": "redcast-mock-engine", "version": "$any", "platform": "$any", "features": ["lens", "network_camera", "gpu_post", "compare"]}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1, "engine": "redcast-mock-engine", "version": "$any", "platform": "$any", "features": ["lens", "network_camera", "gpu_post", "compare", "background", "auto_frame", "eye_contact", "relighting", "beauty"]}}}
 {"conn": "a", "send": {"id": 2, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
 {"conn": "a", "expect": {"id": 2, "error": {"code": "invalid_params"}}}
 {"conn": "a", "send": {"id": 3, "method": "state.get"}}

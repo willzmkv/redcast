@@ -57,9 +57,19 @@ impl Platform for MockPlatform {
         HelloInfo {
             engine: "redcast-mock-engine".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            features: ["lens", "network_camera", "gpu_post", "compare"]
-                .map(String::from)
-                .to_vec(),
+            features: [
+                "lens",
+                "network_camera",
+                "gpu_post",
+                "compare",
+                "background",
+                "auto_frame",
+                "eye_contact",
+                "relighting",
+                "beauty",
+            ]
+            .map(String::from)
+            .to_vec(),
             platform: std::env::consts::OS.into(),
         }
     }

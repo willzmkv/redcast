@@ -5,11 +5,22 @@ use ort::ep;
 use ort::session::{OutputSelector, RunOptions, Session};
 use ort::value::TensorRef;
 use std::path::Path;
+use std::sync::OnceLock;
+
+/// ONNX Runtime allows one environment per process, and a stream can be started many times: create it once.
+static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
+
+fn environment() -> Result<ort::environment::Environment, String> {
+    ENV.get_or_init(|| {
+        ort::init()
+            .build()
+            .map_err(|e| format!("onnx runtime: {e}"))
+    })
+    .clone()
+}
 
 pub struct Matter {
     session: Session,
-    // the environment must outlive the session
-    _env: ort::environment::Environment,
     options: RunOptions<ort::session::HasSelectedOutputs>,
     state: Vec<Vec<f32>>,
     shapes: Vec<Vec<usize>>,
@@ -25,7 +36,7 @@ fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
 impl Matter {
     /// Open the model on the GPU. `error_on_failure` makes a DirectML problem an error instead of a silent CPU run.
     pub fn new(model: &Path, device_id: i32) -> Result<Matter, String> {
-        let env = ort::init().build().map_err(err("onnx runtime"))?;
+        let env = environment()?;
         let session = Session::builder(&env)
             .map_err(err("session"))?
             .with_execution_providers([ep::DirectML::default()
@@ -48,7 +59,6 @@ impl Matter {
         );
         Ok(Matter {
             session,
-            _env: env,
             options,
             state: vec![vec![0.0]; 4],
             shapes: vec![vec![1, 1, 1, 1]; 4],
