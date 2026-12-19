@@ -48,6 +48,30 @@ export global Tips {
     public function hide() { shown = false; }
 }
 
+// TouchArea + help timer. The help opens once per visit (armed again when the pointer leaves),
+// never while pressed, and closes on press or leave. Hand cursor everywhere.
+component HelpArea inherits TouchArea {
+    in property <string> help-title;
+    in property <string> help-body;
+    in property <string> help-cost;
+    callback user-event(PointerEvent);
+    property <bool> armed: true;
+    mouse-cursor: pointer;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) { Tips.hide(); root.armed = false; }
+        root.user-event(e);
+    }
+    changed has-hover => { if (!self.has-hover) { Tips.hide(); root.armed = true; } }
+    Timer {
+        interval: 600ms;
+        running: root.has-hover && root.armed && root.help-title != "";
+        triggered => {
+            root.armed = false;
+            Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height);
+        }
+    }
+}
+
 // ---- value label on the picture: solid white rectangle ----
 component Label inherits Rectangle {
     in property <string> text;
@@ -112,16 +136,11 @@ component Btn inherits Rectangle {
         Text { text: root.text; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; vertical-alignment: center; }
     }
     Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 1px; background: ta.pressed ? transparent : #ffffff12; }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := HelpArea {
         clicked => { root.clicked(); }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Tips.hide(); } }
-        changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
-    }
-    Timer {
-        interval: 650ms;
-        running: ta.has-hover && !ta.pressed && root.help-title != "";
-        triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
+        help-title: root.help-title;
+        help-body: root.help-body;
+        help-cost: root.help-cost;
     }
 }
 
@@ -157,22 +176,19 @@ component Cell inherits Rectangle {
             Text { text: root.value; color: on ? Theme.text : Theme.faint; font-family: Theme.num; font-weight: 500; font-size: 12px; horizontal-alignment: center; }
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := HelpArea {
         clicked => { root.on = !root.on; root.toggled(root.on); }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Tips.hide(); } }
-        changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
-    }
-    Timer {
-        interval: 650ms;
-        running: ta.has-hover && !ta.pressed;
-        triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
+        help-title: root.help-title;
+        help-body: root.help-body;
+        help-cost: root.help-cost;
     }
 }
 
 // ---- segmented control: outlined, selected option is the small raised key ----
 component Seg inherits Rectangle {
     in property <[string]> options;
+    in property <[string]> tips;
+    in property <[string]> costs;
     in-out property <int> current;
     callback picked(int);
     height: 36px;
@@ -188,7 +204,7 @@ component Seg inherits Rectangle {
             border-color: i == root.current ? #ffffff47 : transparent;
             background: i == root.current ? @linear-gradient(180deg, #1e1e1e 0%, #191919 100%) : (a.has-hover ? #ffffff0a : transparent);
             Text { text: opt; color: i == root.current ? #ffffff : Theme.dim; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; horizontal-alignment: center; vertical-alignment: center; }
-            a := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.picked(i); } }
+            a := HelpArea { clicked => { root.current = i; root.picked(i); } help-title: opt; help-body: root.tips[i]; help-cost: root.costs[i]; }
         }
     }
 }
@@ -239,10 +255,11 @@ component Ruler inherits Rectangle {
         Text { x: 7px; y: 31px; text: root.lo; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
         Text { x: (parent.width - self.width) / 2; y: 31px; text: root.mid; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
         Text { x: parent.width - 7px - self.width; y: 31px; text: root.hi; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
-        ta := TouchArea {
-            mouse-cursor: pointer;
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.down) { Tips.hide(); }
+        ta := HelpArea {
+            help-title: root.help-title;
+            help-body: root.help-body;
+            help-cost: root.help-cost;
+            user-event(e) => {
                 if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                     root.value = root.min + (root.max - root.min) * Math.clamp((self.mouse-x - 7px) / (parent.width - 14px), 0, 1);
                     root.changed(root.value);
@@ -254,12 +271,6 @@ component Ruler inherits Rectangle {
                     root.changed(root.value);
                 }
             }
-            changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
-        }
-        Timer {
-            interval: 650ms;
-            running: ta.has-hover && !ta.pressed && root.help-title != "";
-            triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
         }
     }
 }
@@ -267,6 +278,8 @@ component Ruler inherits Rectangle {
 // ---- dropdown: popup drawn INSIDE the window ----
 component Select inherits Rectangle {
     in property <string> caption;
+    in property <string> help-title;
+    in property <string> help-body;
     in property <[string]> options;
     in-out property <int> current;
     in property <bool> open-request: false;
@@ -289,7 +302,7 @@ component Select inherits Rectangle {
         }
         Image { source: @image-url("icons/chevron.svg"); colorize: Theme.dim; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
     }
-    ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
+    ta := HelpArea { clicked => { pop.show(); } help-title: root.help-title; help-body: root.help-body; }
     pop := PopupWindow {
         x: 0;
         y: root.height + 4px;
@@ -326,6 +339,59 @@ component Tab inherits Rectangle {
     Text { text: root.text; color: selected ? Theme.text : (ta.has-hover ? Theme.text : Theme.dim); font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
     Rectangle { y: parent.height - 2px; x: 6px; width: parent.width - 12px; height: 2px; background: Theme.accent; visible: selected; }
     ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component AddCameraDialog inherits Rectangle {
+    callback cancel();
+    callback submit(string) -> string;
+    in-out property <string> error;
+    background: #000000b3;
+    init => { inp.focus(); }
+    TouchArea { clicked => { root.cancel(); } }
+    Rectangle {
+        width: 480px;
+        height: dlg.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 30px;
+        background: #111111;
+        border-width: 1px;
+        border-color: #3c3c3c;
+        border-radius: 4px;
+        TouchArea { }
+        dlg := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: "Add a phone or network camera"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; }
+            Text { text: "Paste the address your camera app shows (http://, https://, rtsp:// or rtsps://). It is only checked here; nothing is sent until you start broadcasting."; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; wrap: word-wrap; }
+            Rectangle {
+                height: 40px;
+                background: #0b0b0b;
+                border-width: 1px;
+                border-radius: Theme.r;
+                border-color: inp.has-focus ? Theme.accent : Theme.line;
+                if inp.text == "": Text { x: 12px; text: "http://192.168.1.20:8080/video"; color: Theme.faint; font-family: Theme.ui; font-size: 14px; vertical-alignment: center; }
+                inp := TextInput {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    height: parent.height;
+                    color: Theme.text;
+                    font-family: Theme.ui;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                    single-line: true;
+                    accepted => { root.error = root.submit(self.text); if (root.error == "") { self.text = ""; } }
+                    edited => { root.error = ""; }
+                }
+            }
+            if root.error != "": Text { text: root.error; color: #ff5a52; font-family: Theme.ui; font-size: 12.5px; wrap: word-wrap; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                Btn { text: "Cancel"; width: 90px; clicked => { root.cancel(); } }
+                Btn { text: "Add"; width: 90px; primary: true; clicked => { root.error = root.submit(inp.text); if (root.error == "") { inp.text = ""; } } }
+            }
+        }
+    }
 }
 
 component SectionTitle inherits Text {
@@ -386,6 +452,17 @@ export component AppWindow inherits Window {
     in-out property <float> vig: -20;
     in-out property <float> sharp: 25;
     in property <string> fps-text: "29.8";
+    in property <image> original;
+    in property <string> rec-time: "00:00";
+    in property <[string]> sources;
+    in-out property <int> source-idx: 0;
+    in-out property <bool> compare-on: false;
+    in-out property <float> compare-x: 0.5;
+    in-out property <bool> dialog-open: false;
+    in-out property <bool> breath: false;
+    callback add-source(string) -> string;
+    Timer { interval: 800ms; running: root.live; triggered => { root.breath = !root.breath; } }
+    changed tab => { Tips.hide(); }
 
     in-out property <bool> demo-lens-popup: false;
 
@@ -408,11 +485,11 @@ export component AppWindow inherits Window {
                         Text { text: "RedCast"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; vertical-alignment: center; }
                     }
                 }
-                Btn { text: "Logitech C922   1280x720 / 30"; y: 7px; height: 34px; help-title: "Camera"; help-body: "The active camera and its mode. Click to switch source."; }
-                Btn { text: "RX 7700 XT   fp16 / 3.1 GB"; y: 7px; height: 34px; help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
+                Btn { text: root.sources[root.source-idx] + "   1280x720 / 30"; y: 7px; height: 34px; clicked => { root.source-idx = Math.mod(root.source-idx + 1, root.sources.length); } help-title: "Camera"; help-body: "The active camera and its mode. Click to switch to the next source."; }
+                Btn { text: "RX 7700 XT   fp16 / 3.1 GB"; y: 7px; height: 34px; clicked => { root.tab = 3; } help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
                 Rectangle { horizontal-stretch: 1; }
-                Rectangle { width: 8px; height: 8px; y: 20px; background: Theme.accent; }
-                Text { text: "RedCast Camera  live"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
+                Rectangle { width: 8px; height: 8px; y: 20px; background: Theme.accent; opacity: root.live ? (root.breath ? 1.0 : 0.35) : 0.35; animate opacity { duration: 800ms; easing: ease-in-out; } }
+                Text { text: root.live ? "RedCast Camera  live" : "RedCast Camera  idle"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
                 Text { text: fps-text + " fps  /  39 ms"; color: Theme.dim; font-family: Theme.num; font-weight: 500; font-size: 13.5px; vertical-alignment: center; }
             }
         }
@@ -423,7 +500,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     background: #000000;
-                    Rectangle {
+                    pic := Rectangle {
                         // keep 16:9 inside the area
                         property <length> pad: 22px;
                         property <length> aw: parent.width - 2 * pad;
@@ -437,6 +514,32 @@ export component AppWindow inherits Window {
                         border-radius: 2px;
                         clip: true;
                         Image { source: root.preview; width: parent.width; height: parent.height; image-fit: contain; }
+                        if root.compare-on: Rectangle {
+                            x: 0px;
+                            y: 0px;
+                            width: pic.width * root.compare-x;
+                            height: pic.height;
+                            clip: true;
+                            Image { source: root.original; x: 0px; y: 0px; width: pic.width; height: pic.height; image-fit: contain; }
+                        }
+                        if root.compare-on: Rectangle { x: pic.width * root.compare-x - 1px; y: 0px; width: 2px; height: pic.height; background: #ffffff; }
+                        if root.compare-on: Rectangle {
+                            x: pic.width * root.compare-x - 16px;
+                            y: (pic.height - 32px) / 2;
+                            width: 32px;
+                            height: 32px;
+                            border-radius: 3px;
+                            background: #111111;
+                            border-width: 1px;
+                            border-color: #ffffff;
+                            Path { x: 6px; y: 11px; width: 8px; height: 10px; viewbox-width: 8; viewbox-height: 10; commands: "M 8 0 L 0 5 L 8 10 Z"; fill: #ffffff; }
+                            Path { x: 18px; y: 11px; width: 8px; height: 10px; viewbox-width: 8; viewbox-height: 10; commands: "M 0 0 L 8 5 L 0 10 Z"; fill: #ffffff; }
+                        }
+                        if root.compare-on: TouchArea {
+                            mouse-cursor: pointer;
+                            pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.compare-x = Math.clamp(self.mouse-x / pic.width, 0.05, 0.95); } }
+                            moved => { if (self.pressed) { root.compare-x = Math.clamp(self.mouse-x / pic.width, 0.05, 0.95); } }
+                        }
                         if root.grid-on: Rectangle {
                             Rectangle { x: parent.width / 3; width: 1px; background: #ffffff66; }
                             Rectangle { x: parent.width * 2 / 3; width: 1px; background: #ffffff66; }
@@ -453,11 +556,13 @@ export component AppWindow inherits Window {
                             height: 22px;
                             spacing: 6px;
                             alignment: start;
-                            if root.live: Label { text: "LIVE"; live: true; }
+                            if root.live: Label { text: "LIVE  " + root.rec-time; live: true; }
                             if root.bg-on: Label { text: root.bg-mode == 0 ? "Background blur" : (root.bg-mode == 1 ? "Background replace" : "Background remove"); }
                             if root.lens-on: Label { text: "Lens: " + (root.lens-look == 1 ? "Webcam wide-angle fix" : (root.lens-look == 2 ? "Phone ultra-wide fix" : (root.lens-look == 3 ? "DSLR portrait" : "Custom"))); }
                         }
                         Label { x: parent.width - 50px - self.width; y: parent.height - 18px - 22px; text: "1280x720 / 30 fps"; }
+                        if root.compare-on: Label { x: 50px; y: parent.height - 18px - 22px; text: "ORIGINAL"; }
+                        if root.compare-on: Label { x: parent.width - 50px - self.width; y: 18px; text: "REDCAST"; }
                         Text { y: parent.height - 24px; width: parent.width; text: "design prototype - synthetic picture, never a camera frame"; color: #ffffffb3; font-size: 11px; horizontal-alignment: center; }
                     }
                 }
@@ -470,10 +575,10 @@ export component AppWindow inherits Window {
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 12px;
-                        Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; options: ["Logitech C922", "Pixel 8 (phone)"]; }
-                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; }
-                        Btn { y: 26px; height: 34px; icon: @image-url("icons/plus.svg"); width: 38px; help-title: "Add a phone or network camera"; help-body: "RedCast connects to a camera app on the phone. Nothing is opened on this PC."; }
-                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right."; help-cost: "Only changes what you see here."; }
+                        Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; options: root.sources; current <=> root.source-idx; help-title: "Source"; help-body: "The camera RedCast reads. Phones and network cameras are added with the + button."; }
+                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; help-title: "Capture size"; help-body: "Size and rate requested from the camera. A lower rate gives every effect more time per frame."; }
+                        Btn { y: 26px; height: 34px; icon: @image-url("icons/plus.svg"); width: 38px; clicked => { Tips.hide(); root.dialog-open = true; } help-title: "Add a phone or network camera"; help-body: "RedCast connects to a camera app on the phone. Nothing is opened on this PC."; }
+                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); active: root.compare-on; clicked => { root.compare-on = !root.compare-on; } help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right. Drag the divider."; help-cost: "Only changes what you see here."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Grid"; icon: @image-url("icons/grid.svg"); active: root.grid-on; clicked => { root.grid-on = !root.grid-on; } help-title: "Grid"; help-body: "Draws rule-of-thirds lines on the preview."; help-cost: "Never sent to the virtual camera."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Mirror"; icon: @image-url("icons/mirror.svg"); active: root.mirror-on; clicked => { root.mirror-on = !root.mirror-on; } help-title: "Mirror"; help-body: "Flips the picture left to right."; help-cost: "Applied to what you broadcast too, so on-screen text reads backwards."; }
                         Rectangle { horizontal-stretch: 1; }
@@ -486,19 +591,32 @@ export component AppWindow inherits Window {
                             width: 64px;
                             height: 64px;
                             y: 11px;
-                            border-radius: 32px;
-                            border-width: 2px;
-                            border-color: #f2f2f2;
-                            background: live-ta.has-hover ? #ffffff0d : transparent;
+                            // ring: breathes red while live (like a REC lamp), white when idle
                             Rectangle {
-                                width: root.live ? 24px : 46px;
+                                border-radius: 32px;
+                                border-width: 2px;
+                                border-color: root.live ? Theme.accent : #f2f2f2;
+                                opacity: root.live ? (root.breath ? 1.0 : 0.4) : 1.0;
+                                background: live-ta.has-hover ? #ffffff0d : transparent;
+                                animate opacity { duration: 800ms; easing: ease-in-out; }
+                                animate border-color { duration: 160ms; }
+                            }
+                            // disc <-> square morph; pressing shrinks it
+                            Rectangle {
+                                width: live-ta.pressed ? (root.live ? 20px : 40px) : (root.live ? 24px : 46px);
                                 height: self.width;
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 border-radius: root.live ? 3px : self.width / 2;
                                 background: Theme.accent;
+                                animate width { duration: 140ms; easing: ease-out; }
+                                animate border-radius { duration: 140ms; easing: ease-out; }
                             }
-                            live-ta := TouchArea { mouse-cursor: pointer; clicked => { root.live = !root.live; } }
+                            live-ta := HelpArea {
+                                clicked => { root.live = !root.live; }
+                                help-title: root.live ? "Stop broadcasting" : "Start broadcasting";
+                                help-body: "Publishes RedCast Camera so Zoom, Meet and OBS can pick it. Stop to release the virtual camera.";
+                            }
                         }
                     }
                 }
@@ -552,11 +670,11 @@ export component AppWindow inherits Window {
                         }
                         Rectangle { height: 8px; }
                         SectionTitle { text: "BACKGROUND"; }
-                        Seg { options: ["Blur", "Replace", "Remove"]; current <=> root.bg-mode; }
+                        Seg { options: ["Blur", "Replace", "Remove"]; tips: ["Softens the room behind you. The matte follows your outline.", "Swaps the room for a picture. Needs a clean matte around hair and shoulders.", "Cuts you out so the background becomes transparent or a flat colour."]; costs: ["", "", ""]; current <=> root.bg-mode; }
                         Ruler { title: "Blur strength"; value <=> root.blur; shown: Math.round(root.blur) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Blur strength"; help-body: "Sets how many pixels the background is softened. Large values are computed at quarter resolution, so they cost less than they look."; }
                         Ruler { title: "Edge softness"; hint: "1-25"; min: 1; max: 25; value <=> root.soft; shown: Math.round(root.soft); lo: "1"; mid: "13"; hi: "25"; help-title: "Edge softness"; help-body: "Feathers the border between you and the background. High values hide matte jitter around hair."; }
                         SectionTitle { text: "QUALITY"; }
-                        Seg { options: ["Quality", "Balanced", "Fast", "Auto"]; current <=> root.quality; }
+                        Seg { options: ["Quality", "Balanced", "Fast", "Auto"]; tips: ["Largest matte engine. Best hair and edges.", "Mid-size engine. A small loss on hair for a clear speed gain.", "Smallest engine. Edges are softer; lowest GPU load.", "Picks the engine from the current GPU load so the camera never drops frames."]; costs: ["About 24 ms per frame at 720p.", "About 15 ms per frame at 720p.", "About 9 ms per frame at 720p.", "Varies; never above Quality."]; current <=> root.quality; }
                     }
                     if root.tab == 1: VerticalLayout {
                         padding: 16px;
@@ -564,7 +682,7 @@ export component AppWindow inherits Window {
                         alignment: start;
                         Text { text: "Lens correction"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; }
                         Text { text: "Look"; color: Theme.dim; font-size: 13px; }
-                        Select { open-request: root.demo-lens-popup; options: ["Off", "Webcam wide-angle fix", "Phone ultra-wide fix", "DSLR portrait (85 mm crop)", "Custom"]; current <=> root.lens-look; }
+                        Select { help-title: "Look"; help-body: "A preset for the four sliders below. Pick Custom to keep your own values."; open-request: root.demo-lens-popup; options: ["Off", "Webcam wide-angle fix", "Phone ultra-wide fix", "DSLR portrait (85 mm crop)", "Custom"]; current <=> root.lens-look; }
                         Ruler { title: "Distortion fix"; hint: "straightens wide-angle edges"; min: -100; max: 100; value <=> root.dist; shown: Theme.fmt2(root.dist / 100); lo: "-1.00"; mid: "0.00"; hi: "1.00"; help-title: "Distortion fix"; help-body: "Pulls the edges of the frame toward the centre so straight lines stay straight. Positive values correct barrel distortion."; }
                         Ruler { title: "Zoom (focal crop)"; hint: "1.0x = native view"; min: 100; max: 250; value <=> root.zoom; shown: Theme.fmt2(root.zoom / 100) + "x"; lo: "1.00x"; mid: "1.75x"; hi: "2.50x"; help-title: "Zoom (focal crop)"; help-body: "A digital crop around the centre, like a longer lens. It is not optics: detail comes from fewer pixels."; }
                         Ruler { title: "Vignette"; hint: "- lifts corners, + darkens"; min: -100; max: 100; value <=> root.vig; shown: Theme.fmt2(root.vig / 100); lo: "-1.00"; mid: "0.00"; hi: "1.00"; help-title: "Vignette"; help-body: "Darkens the corners (+) or lifts them (-)."; }
@@ -584,5 +702,17 @@ export component AppWindow inherits Window {
         title: Tips.title;
         body: Tips.body;
         cost: Tips.cost;
+    }
+    if root.dialog-open: AddCameraDialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        cancel => { root.dialog-open = false; }
+        submit(u) => {
+            let err = root.add-source(u);
+            if (err == "") { root.dialog-open = false; }
+            return err;
+        }
     }
 }

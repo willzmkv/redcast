@@ -3,14 +3,17 @@
 //
 // Usage:
 //   redcast-ui                              run the window
-//   redcast-ui --snapshot out.png [--tab 1] [--popup lens] [--hover x,y]   render once off-screen and exit (for design review)
+//   redcast-ui --snapshot out.png [--tab 1] [--popup lens] [--hover x,y] [--compare] [--dialog]   render once off-screen and exit (for design review)
 //   SLINT_SCALE_FACTOR=1.75 redcast-ui ...  emulate a 175 % display
 slint::include_modules!();
 
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use slint::{Image, ModelRc, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, TimerMode, VecModel};
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A synthetic scene (never a camera frame): room, shelf, window, string lights and a faceless figure.
-fn synthetic_preview(w: u32, h: u32) -> Image {
+/// `soften` = the processed (blurred background) look; false = the sharper original.
+fn synthetic_preview(w: u32, h: u32, soften: bool) -> Image {
     let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
     let px = buf.make_mut_slice();
     let (wf, hf) = (w as f32, h as f32);
@@ -42,7 +45,8 @@ fn synthetic_preview(w: u32, h: u32) -> Image {
                 c = [0x7b, 0x6a, 0x74];
             }
             // soften the background (blur look) by a coarse blend toward the average
-            let soft = |v: u8| ((v as f32) * 0.8 + 52.0 * 0.2) as u8;
+            let k = if soften { 0.2 } else { 0.0 };
+            let soft = |v: u8| ((v as f32) * (1.0 - k) + 52.0 * k) as u8;
             c = [soft(c[0]), soft(c[1]), soft(c[2])];
             // figure
             let cx = 0.497;
@@ -78,7 +82,41 @@ fn arg_value(args: &[String], key: &str) -> Option<String> {
 fn main() -> Result<(), slint::PlatformError> {
     let args: Vec<String> = std::env::args().collect();
     let ui = AppWindow::new()?;
-    ui.set_preview(synthetic_preview(1280, 720));
+    ui.set_preview(synthetic_preview(1280, 720, true));
+    ui.set_original(synthetic_preview(1280, 720, false));
+
+    // Sources. The address typed in the dialog is only validated: it is never stored, printed or shown
+    // (it can carry credentials); the list shows a generic label, like network_camera.label() does.
+    let sources = Rc::new(VecModel::from(vec![SharedString::from("Logitech C922"), SharedString::from("Pixel 8 (phone)")]));
+    ui.set_sources(ModelRc::from(sources.clone()));
+    {
+        let weak = ui.as_weak();
+        let sources = sources.clone();
+        ui.on_add_source(move |url| -> SharedString {
+            let u = url.trim().to_ascii_lowercase();
+            let label = if u.starts_with("rtsp://") || u.starts_with("rtsps://") {
+                "RTSP camera"
+            } else if u.starts_with("http://") || u.starts_with("https://") {
+                "Phone / IP camera"
+            } else {
+                return "Use an address that starts with http://, https://, rtsp:// or rtsps://.".into();
+            };
+            let rest = u.split_once("://").map(|(_, r)| r).unwrap_or("");
+            if rest.is_empty() || rest.starts_with('/') {
+                return "The address has no host.".into();
+            }
+            let n = sources.row_count();
+            sources.push(format!("{label} {}", n - 1).into());
+            weak.unwrap().set_source_idx(n as i32);
+            "".into()
+        });
+    }
+    if args.iter().any(|a| a == "--compare") {
+        ui.set_compare_on(true);
+    }
+    if args.iter().any(|a| a == "--dialog") {
+        ui.set_dialog_open(true);
+    }
 
     if let Some(tab) = arg_value(&args, "--tab").and_then(|t| t.parse::<i32>().ok()) {
         ui.set_tab(tab);
@@ -155,5 +193,17 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
 
+    // broadcast clock for the LIVE label
+    let secs = Rc::new(Cell::new(0u32));
+    let rec_timer = slint::Timer::default();
+    {
+        let weak = ui.as_weak();
+        rec_timer.start(TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
+            let ui = weak.unwrap();
+            secs.set(if ui.get_live() { secs.get() + 1 } else { 0 });
+            let s = secs.get();
+            ui.set_rec_time(format!("{:02}:{:02}", s / 60, s % 60).into());
+        });
+    }
     ui.run()
 }
