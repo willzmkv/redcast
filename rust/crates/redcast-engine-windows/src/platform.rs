@@ -33,9 +33,9 @@ enum Download {
 }
 
 /// One entry per model of `Model::ALL`.
-type Downloads = Arc<Mutex<[Download; 3]>>;
+type Downloads = Arc<Mutex<[Download; 4]>>;
 
-fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 3]> {
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 4]> {
     d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -44,7 +44,7 @@ pub struct WinPlatform {
     capture: Option<Arc<Capture>>,
     processor: Option<Processor>,
     downloads: Downloads,
-    /// the single-frame model chosen in /video/model (IS-Net), fetched when first chosen
+    /// the single-frame model chosen in /video/model (IS-Net, MODNet), fetched when first chosen
     selected: Option<Model>,
     reported_failure: bool,
     image: Option<(String, Arc<Image>)>,
@@ -122,7 +122,12 @@ impl WinPlatform {
             cameras: capture::list_cameras(),
             capture: None,
             processor: None,
-            downloads: Arc::new(Mutex::new([Download::Idle, Download::Idle, Download::Idle])),
+            downloads: Arc::new(Mutex::new([
+                Download::Idle,
+                Download::Idle,
+                Download::Idle,
+                Download::Idle,
+            ])),
             selected: None,
             reported_failure: false,
             image: None,
@@ -175,6 +180,7 @@ impl WinPlatform {
     fn want(&mut self, model_id: &str) {
         self.selected = match model_id {
             "isnet" => Some(Model::IsNet),
+            "modnet" => Some(Model::ModNet),
             _ => None,
         };
         self.start_download();

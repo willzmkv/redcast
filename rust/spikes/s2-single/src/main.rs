@@ -1,4 +1,4 @@
-//! s2-single MODEL.onnx [SIZE FRAMES]: run a single-frame model (square input) on the GPU through DirectML with
+//! s2-single MODEL.onnx [HEIGHT [WIDTH [FRAMES]]]: run a single-frame model on the GPU through DirectML with
 //! synthetic input and time it. Input is generated noise, never a camera frame.
 
 use ort::ep;
@@ -9,8 +9,9 @@ use std::time::Instant;
 fn main() -> ort::Result<()> {
     let a: Vec<String> = std::env::args().collect();
     let model = a.get(1).expect("model path").clone();
-    let size: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1024);
-    let frames: usize = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(30);
+    let h: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1024);
+    let w: usize = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(h);
+    let frames: usize = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(30);
     let env = ort::init().build()?;
     let t0 = Instant::now();
     let mut session = Session::builder(&env)?
@@ -32,7 +33,7 @@ fn main() -> ort::Result<()> {
     }
     let input_name = session.inputs()[0].name().to_string();
     let mut x: u32 = 0x1234_5678;
-    let src: Vec<f32> = (0..3 * size * size)
+    let src: Vec<f32> = (0..3 * h * w)
         .map(|_| {
             x = x.wrapping_mul(1664525).wrapping_add(1013904223);
             (x >> 8) as f32 / (1u32 << 24) as f32
@@ -45,7 +46,7 @@ fn main() -> ort::Result<()> {
     let mut times = Vec::new();
     for i in 0..frames + 3 {
         let t = Instant::now();
-        let out = session.run_with_options(ort::inputs![input_name.as_str() => Tensor::from_array(([1usize, 3, size, size], src.clone()))?], &options)?;
+        let out = session.run_with_options(ort::inputs![input_name.as_str() => Tensor::from_array(([1usize, 3, h, w], src.clone()))?], &options)?;
         let (shape, data) = out[out_name.as_str()].try_extract_tensor::<f32>()?;
         if i == 0 {
             let (mn, mx) = data
@@ -60,7 +61,7 @@ fn main() -> ort::Result<()> {
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let mean = times.iter().sum::<f64>() / times.len() as f64;
     println!(
-        "{size}x{size}: mean {mean:.1} ms  p50 {:.1}  p95 {:.1}  => {:.1} fps",
+        "{w}x{h}: mean {mean:.1} ms  p50 {:.1}  p95 {:.1}  => {:.1} fps",
         times[times.len() / 2],
         times[times.len() * 95 / 100],
         1000.0 / mean

@@ -2,8 +2,9 @@
 //! (DirectML compiles nothing ahead of time), so it is what `prepare` and `engine.ready` describe.
 //!
 //! RobustVideoMatting v1.0.0 (public): MobileNetV3 is small and fast; ResNet50 cuts hair and thin outlines more
-//! precisely and is what the Quality mode uses. Both are fetched on first run. IS-Net, the single-frame model of the
-//! original app (any foreground object), is fetched when it is first chosen. The original's BiRefNet is not offered: it
+//! precisely and is what the Quality mode uses. Both are fetched on first run. IS-Net (the single-frame model of the
+//! original app: any foreground object) and MODNet (a light person matting network, Apache-2.0) are fetched when they
+//! are first chosen. The original's BiRefNet is not offered: it
 //! takes about 3.5 s per matte through DirectML.
 
 use sha2::{Digest, Sha256};
@@ -15,24 +16,47 @@ pub enum Model {
     MobileNet,
     ResNet50,
     IsNet,
+    ModNet,
 }
 
 impl Model {
-    pub const ALL: [Model; 3] = [Model::MobileNet, Model::ResNet50, Model::IsNet];
+    pub const ALL: [Model; 4] = [
+        Model::MobileNet,
+        Model::ResNet50,
+        Model::IsNet,
+        Model::ModNet,
+    ];
 
     /// Single-frame models: no recurrent state, a fixed square input, much slower than RVM.
     pub fn single_frame(self) -> bool {
+        matches!(self, Model::IsNet | Model::ModNet)
+    }
+
+    /// Too slow to run in step with the camera: it gets its own thread and the picture uses its newest matte.
+    pub fn on_worker(self) -> bool {
         matches!(self, Model::IsNet)
     }
 
-    /// Side of the square input of a single-frame model.
-    pub fn input_size(self) -> usize {
-        1024
+    /// Size of the input of a single-frame model for a `w` x `h` frame: IS-Net takes a fixed 1024x1024 square (the
+    /// frame is squeezed); MODNet keeps the shape, with the shortest side at 512 and both sides a multiple of 32.
+    pub fn input_size(self, w: usize, h: usize) -> (usize, usize) {
+        match self {
+            Model::ModNet => {
+                let r = 512.0 / w.min(h) as f32;
+                // like the official MODNet demo: scale to 512 on the short side, then round each side down to 32
+                let round = |v: usize| (((v as f32 * r) / 32.0).floor() as usize).max(1) * 32;
+                (round(w), round(h))
+            }
+            _ => (1024, 1024),
+        }
     }
 
     /// (mean, std) the single-frame model was trained with.
     pub fn normalisation(self) -> ([f32; 3], [f32; 3]) {
-        ([0.5; 3], [1.0; 3])
+        match self {
+            Model::ModNet => ([0.5; 3], [0.5; 3]),
+            _ => ([0.5; 3], [1.0; 3]),
+        }
     }
 
     pub fn file(self) -> &'static str {
@@ -40,11 +64,15 @@ impl Model {
             Model::MobileNet => "rvm_mobilenetv3_fp32.onnx",
             Model::ResNet50 => "rvm_resnet50_fp32.onnx",
             Model::IsNet => "isnet-general-use.onnx",
+            Model::ModNet => "modnet.onnx",
         }
     }
 
     fn url(self) -> String {
         match self {
+            Model::ModNet => {
+                "https://huggingface.co/Xenova/modnet/resolve/main/onnx/model.onnx".to_string()
+            }
             Model::IsNet => format!(
                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/{}",
                 self.file()
@@ -61,6 +89,7 @@ impl Model {
             Model::MobileNet => "88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828",
             Model::ResNet50 => "25db300fcb6ee27f941a1b52c97856e8d1f13c7f35817f81a612f89af0e8a85c",
             Model::IsNet => "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+            Model::ModNet => "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
         }
     }
 
@@ -70,6 +99,7 @@ impl Model {
             Model::MobileNet => "rvm-mobilenetv3",
             Model::ResNet50 => "rvm-resnet50",
             Model::IsNet => "isnet",
+            Model::ModNet => "modnet",
         }
     }
 
@@ -78,6 +108,7 @@ impl Model {
             Model::MobileNet => "Person matting, fast model (15 MB)",
             Model::ResNet50 => "Person matting, detailed model (107 MB)",
             Model::IsNet => "General objects, IS-Net (179 MB)",
+            Model::ModNet => "Person matting, MODNet (26 MB)",
         }
     }
 
@@ -86,6 +117,7 @@ impl Model {
             Model::MobileNet => 15_000_000.0,
             Model::ResNet50 => 107_000_000.0,
             Model::IsNet => 178_648_008.0,
+            Model::ModNet => 25_888_640.0,
         }
     }
 }

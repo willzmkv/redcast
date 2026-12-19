@@ -73,7 +73,7 @@ pub static SETTABLE: &[PathSpec] = &[
     ),
     r(
         "/video/model",
-        Enum(&["rvm", "isnet", "birefnet"]),
+        Enum(&["rvm", "isnet", "birefnet", "modnet"]),
         "video.model",
         "set_model",
     ),

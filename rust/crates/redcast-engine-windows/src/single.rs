@@ -1,8 +1,8 @@
-//! The single-frame matting model of the original app (IS-Net: any foreground object) through
-//! ONNX Runtime + DirectML. They have no recurrent state and a fixed square input, so a frame is squeezed to
-//! 1024x1024, normalised with the model's own mean and deviation, and the matte is scaled back to the frame.
+//! Single-frame matting models (IS-Net: any foreground object; MODNet: a light person network) through ONNX Runtime +
+//! DirectML. They have no recurrent state: a frame is scaled to the model's input size, normalised with the model's
+//! own mean and deviation, and the matte is scaled back to the frame.
 //!
-//! It is slower than RVM (IS-Net about 50 ms on an RX 7700 XT), so it runs on its
+//! IS-Net is slower than RVM (about 50 ms on an RX 7700 XT), so it runs on its
 //! own worker thread: the picture keeps going at the camera rate and is composed with the newest matte that is ready,
 //! which trails the picture by the time one inference takes.
 
@@ -26,20 +26,20 @@ fn taps(dst: usize, dst_len: usize, src_len: usize) -> (usize, usize, f32) {
     (i0, (i0 + 1).min(src_len - 1), f - i0 as f32)
 }
 
-/// An RGBA8 frame squeezed to `size` x `size`, as planar RGB floats `(v / 255 - mean) / std`. One thread per colour.
+/// An RGBA8 frame scaled to `iw` x `ih`, as planar RGB floats `(v / 255 - mean) / std`. One thread per colour.
 pub(crate) fn to_input(
     rgba: &[u8],
     w: usize,
     h: usize,
-    size: usize,
-    mean: [f32; 3],
-    std: [f32; 3],
+    iw: usize,
+    ih: usize,
+    (mean, std): ([f32; 3], [f32; 3]),
     out: &mut [f32],
 ) {
-    let xs: Vec<_> = (0..size).map(|x| taps(x, size, w)).collect();
-    let ys: Vec<_> = (0..size).map(|y| taps(y, size, h)).collect();
+    let xs: Vec<_> = (0..iw).map(|x| taps(x, iw, w)).collect();
+    let ys: Vec<_> = (0..ih).map(|y| taps(y, ih, h)).collect();
     thread::scope(|sc| {
-        for (c, plane) in out.chunks_mut(size * size).enumerate() {
+        for (c, plane) in out.chunks_mut(iw * ih).enumerate() {
             let (xs, ys) = (&xs, &ys);
             sc.spawn(move || {
                 for (y, &(y0, y1, wy)) in ys.iter().enumerate() {
@@ -48,7 +48,7 @@ pub(crate) fn to_input(
                         let top = p(y0, x0) * (1.0 - wx) + p(y0, x1) * wx;
                         let bot = p(y1, x0) * (1.0 - wx) + p(y1, x1) * wx;
                         let v = top * (1.0 - wy) + bot * wy;
-                        plane[y * size + x] = (v / 255.0 - mean[c]) / std[c];
+                        plane[y * iw + x] = (v / 255.0 - mean[c]) / std[c];
                     }
                 }
             });
@@ -56,9 +56,9 @@ pub(crate) fn to_input(
     });
 }
 
-/// A `size` x `size` matte scaled to `w` x `h` (bilinear), in four bands of rows on four threads.
-pub(crate) fn to_frame_size(alpha: &[f32], size: usize, w: usize, h: usize) -> Vec<f32> {
-    let xs: Vec<_> = (0..w).map(|x| taps(x, w, size)).collect();
+/// An `iw` x `ih` matte scaled to `w` x `h` (bilinear), in four bands of rows on four threads.
+pub(crate) fn to_frame_size(alpha: &[f32], iw: usize, ih: usize, w: usize, h: usize) -> Vec<f32> {
+    let xs: Vec<_> = (0..w).map(|x| taps(x, w, iw)).collect();
     let mut out = vec![0.0f32; w * h];
     let rows = h.div_ceil(4).max(1);
     thread::scope(|sc| {
@@ -66,11 +66,11 @@ pub(crate) fn to_frame_size(alpha: &[f32], size: usize, w: usize, h: usize) -> V
             let xs = &xs;
             sc.spawn(move || {
                 for (r, row) in chunk.chunks_mut(w).enumerate() {
-                    let (y0, y1, wy) = taps(band * rows + r, h, size);
+                    let (y0, y1, wy) = taps(band * rows + r, h, ih);
                     for (x, px) in row.iter_mut().enumerate() {
                         let (x0, x1, wx) = xs[x];
-                        let top = alpha[y0 * size + x0] * (1.0 - wx) + alpha[y0 * size + x1] * wx;
-                        let bot = alpha[y1 * size + x0] * (1.0 - wx) + alpha[y1 * size + x1] * wx;
+                        let top = alpha[y0 * iw + x0] * (1.0 - wx) + alpha[y0 * iw + x1] * wx;
+                        let bot = alpha[y1 * iw + x0] * (1.0 - wx) + alpha[y1 * iw + x1] * wx;
                         *px = top * (1.0 - wy) + bot * wy;
                     }
                 }
@@ -165,6 +165,23 @@ pub(crate) fn guided_filter(rgba: &[u8], alpha: &mut [f32], w: usize, h: usize) 
     }
 }
 
+/// The light temporal smoothing the original applies to the matte of a single-frame model: a falling alpha follows
+/// almost at once (2% of the old value), a rising one is smoothed by up to 12% when the scene is still and not at all
+/// when it moves. Enough to calm the model's noise, not enough to leave a trail.
+pub(crate) fn smooth_with_previous(alpha: &mut [f32], prev: &[f32]) {
+    let diff = alpha
+        .iter()
+        .zip(prev)
+        .map(|(a, p)| (a - p).abs())
+        .sum::<f32>()
+        / alpha.len().max(1) as f32;
+    let motion_scale = (1.0 - diff * 8.0).max(0.0);
+    for (a, p) in alpha.iter_mut().zip(prev) {
+        let weight = if *a < *p { 0.02 } else { 0.12 * motion_scale };
+        *a = weight * p + (1.0 - weight) * *a;
+    }
+}
+
 pub struct SingleMatter {
     session: Session,
     input: String,
@@ -172,6 +189,7 @@ pub struct SingleMatter {
     options: RunOptions<HasSelectedOutputs>,
     model: Model,
     buf: Vec<f32>,
+    prev: Option<Vec<f32>>,
 }
 
 impl SingleMatter {
@@ -194,25 +212,33 @@ impl SingleMatter {
         let options = RunOptions::new()
             .map_err(err("run options"))?
             .with_outputs(OutputSelector::no_default().with(output.as_str()));
-        let size = model.input_size();
         Ok(SingleMatter {
             session,
             input,
             output,
             options,
             model,
-            buf: vec![0.0; 3 * size * size],
+            buf: Vec::new(),
+            prev: None,
         })
     }
 
     /// The person (or object) matte of one RGBA frame: `w * h` values in 0..1.
     pub fn matte(&mut self, rgba: &[u8], w: usize, h: usize) -> Result<Vec<f32>, String> {
-        let size = self.model.input_size();
-        let (mean, std) = self.model.normalisation();
-        to_input(rgba, w, h, size, mean, std, &mut self.buf);
+        let (iw, ih) = self.model.input_size(w, h);
+        self.buf.resize(3 * iw * ih, 0.0);
+        to_input(
+            rgba,
+            w,
+            h,
+            iw,
+            ih,
+            self.model.normalisation(),
+            &mut self.buf,
+        );
         let mk = |e: ort::Error| format!("input: {e}");
         let inputs = ort::inputs![
-            self.input.as_str() => TensorRef::from_array_view(([1usize, 3, size, size], &self.buf[..])).map_err(mk)?,
+            self.input.as_str() => TensorRef::from_array_view(([1usize, 3, ih, iw], &self.buf[..])).map_err(mk)?,
         ];
         let out = self
             .session
@@ -221,14 +247,17 @@ impl SingleMatter {
         let (shape, data) = out[self.output.as_str()]
             .try_extract_tensor::<f32>()
             .map_err(err("matte"))?;
-        if data.len() != size * size {
-            return Err(format!(
-                "the matte has shape {shape:?}, expected {size}x{size}"
-            ));
+        if data.len() != iw * ih {
+            return Err(format!("the matte has shape {shape:?}, expected {iw}x{ih}"));
         }
         let mut alpha = data.to_vec();
         to_probability(&mut alpha);
-        Ok(to_frame_size(&alpha, size, w, h))
+        let mut alpha = to_frame_size(&alpha, iw, ih, w, h);
+        if let Some(prev) = self.prev.as_ref().filter(|p| p.len() == alpha.len()) {
+            smooth_with_previous(&mut alpha, prev);
+        }
+        self.prev = Some(alpha.clone());
+        Ok(alpha)
     }
 }
 
@@ -349,7 +378,7 @@ mod tests {
         let (w, h, size) = (40usize, 24usize, 16usize);
         let rgba: Vec<u8> = (0..w * h).flat_map(|_| [255u8, 0, 127, 255]).collect();
         let mut out = vec![0.0f32; 3 * size * size];
-        to_input(&rgba, w, h, size, [0.5; 3], [1.0; 3], &mut out);
+        to_input(&rgba, w, h, size, size, ([0.5; 3], [1.0; 3]), &mut out);
         let plane = size * size;
         assert!(
             out[..plane].iter().all(|v| (v - 0.5).abs() < 1e-5),
@@ -370,8 +399,8 @@ mod tests {
             w,
             h,
             size,
-            [0.485, 0.456, 0.406],
-            [0.229, 0.224, 0.225],
+            size,
+            ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
             &mut out,
         );
         assert!((out[0] - (1.0 - 0.485) / 0.229).abs() < 1e-4);
@@ -384,7 +413,7 @@ mod tests {
         let alpha: Vec<f32> = (0..size * size)
             .map(|i| if i % size < 4 { 1.0 } else { 0.0 })
             .collect();
-        let big = to_frame_size(&alpha, size, 32, 16);
+        let big = to_frame_size(&alpha, size, size, 32, 16);
         assert_eq!(big.len(), 32 * 16);
         assert!(big[2] > 0.99 && big[29] < 0.01);
         assert!(big.iter().all(|v| (0.0..=1.0).contains(v)));
@@ -481,5 +510,30 @@ mod tests {
         let ms = t.elapsed().as_secs_f64() * 1000.0 / 5.0;
         println!("guided filter at 1280x720: {ms:.1} ms");
         assert!(ms < 150.0, "too slow for the worker: {ms:.1} ms");
+    }
+
+    #[test]
+    fn modnet_keeps_the_shape_of_the_frame_in_multiples_of_32() {
+        assert_eq!(Model::ModNet.input_size(1280, 720), (896, 512));
+        assert_eq!(Model::ModNet.input_size(640, 480), (672, 512));
+        assert_eq!(Model::ModNet.input_size(720, 1280), (512, 896));
+        assert_eq!(Model::IsNet.input_size(1280, 720), (1024, 1024));
+    }
+
+    #[test]
+    fn smoothing_calms_a_still_scene_and_lets_motion_and_drops_through() {
+        // still: the new value is pulled a little toward the old one
+        let prev = vec![0.5f32; 100];
+        let mut still = vec![0.52f32; 100];
+        smooth_with_previous(&mut still, &prev);
+        assert!(still[0] < 0.52 && still[0] > 0.5);
+        // a falling alpha follows at once (98% new)
+        let mut falling = vec![0.1f32; 100];
+        smooth_with_previous(&mut falling, &prev);
+        assert!((falling[0] - (0.02 * 0.5 + 0.98 * 0.1)).abs() < 1e-6);
+        // big motion: no smoothing of a rising alpha
+        let mut moving = vec![1.0f32; 100];
+        smooth_with_previous(&mut moving, &vec![0.0f32; 100]);
+        assert!((moving[0] - 1.0).abs() < 1e-6);
     }
 }

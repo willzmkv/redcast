@@ -1329,7 +1329,8 @@
       "values": [
         "rvm",
         "isnet",
-        "birefnet"
+        "birefnet",
+        "modnet"
       ]
     },
     {

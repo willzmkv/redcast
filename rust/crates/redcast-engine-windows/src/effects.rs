@@ -98,6 +98,7 @@ impl Effects {
         // 3.5 s per matte on this GPU.)
         let (model, ratio) = match (st.video.model.as_str(), st.video.quality.mode.as_str()) {
             ("isnet", _) => (Model::IsNet, 1.0),
+            ("modnet", _) => (Model::ModNet, 1.0),
             (_, "ultra") => (Model::ResNet50, 0.5),
             (_, "quality") => (Model::ResNet50, 0.375),
             (_, "fast") => (Model::MobileNet, 0.25),

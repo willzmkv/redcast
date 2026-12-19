@@ -7,7 +7,7 @@ use crate::effects::{self, Effects};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
 use crate::models::{self, Model};
-use crate::single::SingleWorker;
+use crate::single::{SingleMatter, SingleWorker};
 use redcast_server::Frame;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -183,6 +183,8 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut failed: std::collections::HashSet<Model> = std::collections::HashSet::new();
     // the single-frame model that is running, on its own thread
     let mut single: Option<(Model, SingleWorker)> = None;
+    // the single-frame model that runs in step with the camera
+    let mut fast_single: Option<(Model, SingleMatter)> = None;
     let mut gpu: Option<GpuPost> = None;
     let mut gpu_failed = false;
     let mut seen = 0u64;
@@ -210,7 +212,8 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 continue;
             }
-            let (mut alpha, fgr): (Vec<f32>, Option<Vec<u8>>) = if fx.model.single_frame() {
+            let (mut alpha, fgr): (Vec<f32>, Option<Vec<u8>>) = if fx.model.on_worker() {
+                fast_single = None;
                 if single.as_ref().is_none_or(|(m, _)| *m != fx.model) {
                     single = Some((fx.model, SingleWorker::start(fx.model)));
                 }
@@ -234,8 +237,35 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                         continue;
                     }
                 }
+            } else if fx.model.single_frame() {
+                // a single-frame model fast enough to run in step with the camera (MODNet): no lag
+                single = None;
+                if fast_single.as_ref().is_none_or(|(m, _)| *m != fx.model) {
+                    match SingleMatter::new(fx.model) {
+                        Ok(m) => fast_single = Some((fx.model, m)),
+                        Err(e) => {
+                            failed.insert(fx.model);
+                            *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                            continue;
+                        }
+                    }
+                }
+                let t_m = Instant::now();
+                let (_, matter) = fast_single.as_mut().expect("just set");
+                let matte = matter.matte(&frame.rgba, w, h);
+                matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
+                match matte {
+                    Ok(alpha) => (alpha, None),
+                    Err(e) => {
+                        failed.insert(fx.model);
+                        fast_single = None;
+                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                        continue;
+                    }
+                }
             } else {
                 single = None;
+                fast_single = None;
                 if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
                     match Matter::new(&models::path(fx.model), 0) {
                         Ok(m) => {
