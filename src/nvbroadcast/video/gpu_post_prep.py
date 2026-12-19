@@ -32,7 +32,7 @@ from pathlib import Path
 from nvbroadcast.video import amd_ep
 
 # Bump when the prewarm sweep changes shape.
-_SWEEP_VERSION = 1
+_SWEEP_VERSION = 4
 _PROBE_SIZE = 128
 
 
@@ -87,10 +87,41 @@ def build() -> None:
 def _alpha_with_holes(np, size: int):
     a = np.zeros((size, size), np.float32)
     a[size // 8: size - size // 8, size // 4: size - size // 4] = 1.0
-    a[size // 2, size // 2: size // 2 + 3] = 0.1        # tiny interior holes
-    a[size // 3: size // 3 + 2, size // 2] = 0.05
+    a[size // 2: size // 2 + 6, size // 2: size // 2 + 8] = 0.1   # holes the 5x5 close keeps
+    a[size // 3: size // 3 + 7, size // 2 - 20: size // 2 - 13] = 0.05
     a[size // 8, ::7] = 0.5                              # ragged edge
     return a
+
+
+def _frame_sizes() -> list[tuple[int, int]]:
+    """Camera sizes the live pipeline can run at (kernels may specialise on shape)."""
+    from nvbroadcast.video import engine_prep
+
+    sizes = [engine_prep.camera_size_from_config(), (1280, 720), (1920, 1080),
+             (854, 480), (640, 480)]
+    out: list[tuple[int, int]] = []
+    for size in sizes:
+        if size not in out:
+            out.append(size)
+    return out
+
+
+def _speckled_alpha(np, width: int, height: int, seed: int):
+    """A person-shaped matte with realistic speckle holes and ragged edges."""
+    rng = np.random.default_rng(seed)
+    a = np.zeros((height, width), np.float32)
+    a[height // 8:, width // 4: width - width // 4] = 1.0
+    a[:height // 3, width // 3: width - width // 3] = 1.0
+    holes = rng.random((height, width)) < 0.0004
+    a[holes] = 0.0
+    for _ in range(6):                               # small rectangular holes
+        y = int(rng.integers(height // 3, height - 20))
+        x = int(rng.integers(width // 3, width - width // 3))
+        a[y: y + int(rng.integers(6, 12)), x: x + int(rng.integers(7, 16))] = 0.0
+    edge = rng.random((height, width), dtype=np.float32) * 0.6
+    a = np.where((a > 0) & (a < 1), edge, a)
+    a += rng.random((height, width), dtype=np.float32) * 0.02
+    return np.clip(a, 0, 1).astype(np.float32)
 
 
 def sweep() -> int:
@@ -137,6 +168,33 @@ def sweep() -> int:
             fx.intensity = step / 400.0
             fx._composite_fused_gpu(odd, odd_alpha, size - 2, size - 2)
             calls += 1
+
+        # Real camera sizes with speckled mattes: the hole-fill, labelling and
+        # composite kernels are shape-dependent in places, so run them all.
+        for index, (width, height) in enumerate(_frame_sizes()):
+            real_alpha = cp.asarray(_speckled_alpha(np, width, height, index))
+            real_frame = cp.asarray(np.random.randint(
+                0, 255, (height, width, 4), dtype=np.uint8))
+            for dilate, softness in ((3, 5), (0, 1), (7, 13), (15, 25)):
+                fx.update_edge_params(dilate_size=dilate, blur_size=softness)
+                refined = fx._refine_alpha_full_gpu(real_alpha)
+                fx._prev_alpha_gpu = None
+                fx._temporal_smooth_gpu(refined)
+                fx._temporal_smooth_gpu(cp.clip(refined * 0.95, 0, 1))
+                calls += 1
+            fx.update_edge_params(dilate_size=3, blur_size=5)
+            for step in (0, 100, 200, 300, 400):
+                fx.intensity = step / 400.0
+                fx._composite_fused_gpu(real_frame, refined, width, height)
+                calls += 1
+            fx._alpha_is_degenerate(refined)
+            fx._store_final_matte_gpu(refined, width, height, None)
+            fx.latest_final_matte_u8(width, height)
+            fx._blend_cupy_on_device(
+                np.zeros((height, width, 4), np.uint8),
+                np.zeros((height, width, 4), np.uint8),
+                np.zeros((height, width), np.float32))
+        fx.intensity = 0.7
 
         # Remaining pieces: mirror flip, matte download, blend, u8 conversion.
         fx._composite_fused_gpu(frame, alpha, size, size, mirror=True)
