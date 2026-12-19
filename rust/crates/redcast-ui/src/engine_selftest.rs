@@ -126,7 +126,7 @@ pub fn run(ui: AppWindow, cold: bool) -> Result<(), slint::PlatformError> {
         preview: None,
         readonly,
     };
-    binding::start(&ui, opt(false));
+    binding::start(&ui, opt(false), false);
     let (client, rx) = Client::connect(opt(true));
     let mut obs = Observer {
         rx,

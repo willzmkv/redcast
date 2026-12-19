@@ -10,14 +10,28 @@ use std::time::{Duration, Instant};
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let flag = |n: &str| args.iter().any(|a| a == n);
-    let value = |n: &str| args.iter().position(|a| a == n).and_then(|i| args.get(i + 1)).cloned();
-    let path = value("--engine-json").map(PathBuf::from).unwrap_or_else(engine_json::default_path);
-    let seconds: u64 = value("--seconds").and_then(|s| s.parse().ok()).unwrap_or(15);
+    let value = |n: &str| {
+        args.iter()
+            .position(|a| a == n)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    let path = value("--engine-json")
+        .map(PathBuf::from)
+        .unwrap_or_else(engine_json::default_path);
+    let seconds: u64 = value("--seconds")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(15);
 
     let (client, rx) = Client::connect(ConnectOptions {
         target: Target::File(path),
         client_name: "engine_probe".into(),
-        preview: Some(PreviewConfig { max_fps: 30, max_width: 640, format: "jpeg".into(), compare: false }),
+        preview: Some(PreviewConfig {
+            max_fps: 30,
+            max_width: 640,
+            format: "jpeg".into(),
+            compare: false,
+        }),
         readonly: false,
     });
     let mut state = None;
@@ -35,13 +49,33 @@ fn main() {
     loop {
         match rx.recv_timeout(Duration::from_millis(200)) {
             Ok(Event::Connecting { attempt }) => println!("connecting (attempt {attempt})"),
-            Ok(Event::Connected { engine, version, features }) => println!("connected: {engine} {version}, features {features:?}"),
+            Ok(Event::Connected {
+                engine,
+                version,
+                features,
+            }) => println!("connected: {engine} {version}, features {features:?}"),
             Ok(Event::Disconnected { reason }) => println!("disconnected: {reason}"),
             Ok(Event::State(s)) => {
                 if state.is_none() {
-                    println!("gpu: {} ({}, {}), ready: {}, prepare needed: {}", s.engine.gpu.name, s.engine.gpu.backend, s.video.quality.precision, s.engine.ready, s.prepare.needed);
-                    println!("cameras: {:?}", s.cameras.iter().map(|c| (c.id.as_str(), c.label.as_str(), c.kind.as_str())).collect::<Vec<_>>());
-                    println!("mode: {}x{} @ {}, quality {}", s.video.width, s.video.height, s.video.fps, s.video.quality.mode);
+                    println!(
+                        "gpu: {} ({}, {}), ready: {}, prepare needed: {}",
+                        s.engine.gpu.name,
+                        s.engine.gpu.backend,
+                        s.video.quality.precision,
+                        s.engine.ready,
+                        s.prepare.needed
+                    );
+                    println!(
+                        "cameras: {:?}",
+                        s.cameras
+                            .iter()
+                            .map(|c| (c.id.as_str(), c.label.as_str(), c.kind.as_str()))
+                            .collect::<Vec<_>>()
+                    );
+                    println!(
+                        "mode: {}x{} @ {}, quality {}",
+                        s.video.width, s.video.height, s.video.fps, s.video.quality.mode
+                    );
                 }
                 if flag("--start") && !asked_start && s.engine.ready {
                     println!("-> stream.start");
@@ -52,20 +86,34 @@ fn main() {
                     println!("-> background blur + lens preset webcam on");
                     client.set("/video/background/enabled", serde_json::json!(true));
                     client.set("/video/background/blur_intensity", serde_json::json!(0.7));
-                    client.call(Method::LensPreset { name: "webcam".into() });
+                    client.call(Method::LensPreset {
+                        name: "webcam".into(),
+                    });
                     client.set("/video/lens/enabled", serde_json::json!(true));
                     asked_effects = true;
                 }
                 if s.stream.running && sampling_since.is_none() {
-                    println!("stream running after {:.0} s", started.elapsed().as_secs_f32());
+                    println!(
+                        "stream running after {:.0} s",
+                        started.elapsed().as_secs_f32()
+                    );
                     sampling_since = Some(Instant::now());
                     last_report = Instant::now();
                     frames = 0;
                 }
                 state = Some(s);
             }
-            Ok(Event::Reply { method, result, .. }) => println!("{method}: {}", match result { Ok(_) => "ok".to_string(), Err(e) => format!("{:?} {}", e.code, e.message) }),
-            Ok(Event::SetResult { path, result, .. }) => println!("set {path}: {}", if result.is_ok() { "ok" } else { "error" }),
+            Ok(Event::Reply { method, result, .. }) => println!(
+                "{method}: {}",
+                match result {
+                    Ok(_) => "ok".to_string(),
+                    Err(e) => format!("{:?} {}", e.code, e.message),
+                }
+            ),
+            Ok(Event::SetResult { path, result, .. }) => println!(
+                "set {path}: {}",
+                if result.is_ok() { "ok" } else { "error" }
+            ),
             Ok(Event::Toast { key, .. }) => println!("toast: {key}"),
             Ok(Event::PreviewReady) => {
                 if let Some(f) = client.take_preview() {
@@ -75,7 +123,8 @@ fn main() {
                     let step = 4 * 97;
                     let (mut sum, mut n) = (0f64, 0u32);
                     for px in f.rgba.chunks(step) {
-                        sum += 0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64;
+                        sum +=
+                            0.2126 * px[0] as f64 + 0.7152 * px[1] as f64 + 0.0722 * px[2] as f64;
                         n += 1;
                     }
                     let mean = sum / n.max(1) as f64;

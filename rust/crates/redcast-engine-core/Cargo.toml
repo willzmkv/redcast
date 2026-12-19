@@ -1,0 +1,12 @@
+[package]
+name = "redcast-engine-core"
+description = "RedCast engine API v1 semantics (validation, atomic set.many, patches, lens rules) over a Platform that does the real work"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+redcast-proto = { path = "../redcast-proto" }
+redcast-server = { path = "../redcast-server" }
+serde_json.workspace = true

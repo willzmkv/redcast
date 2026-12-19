@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/redcast-proto", "crates/redcast-synth", "crates/redcast-mock-engine", "crates/redcast-client", "crates/redcast-ui", "spikes/s1-dml"]
+members = ["crates/redcast-proto", "crates/redcast-synth", "crates/redcast-mock-engine", "crates/redcast-client", "crates/redcast-ui", "spikes/s1-dml", "crates/redcast-server", "crates/redcast-engine-windows"]
 
 [workspace.package]
 edition = "2021"

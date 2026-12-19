@@ -52,6 +52,25 @@ Workspace `rust/` (all gates green: `cargo fmt --check`, `cargo clippy --workspa
 The contract scripts are data, not Rust: the Python engine must pass the same files (WP-1.4b). Semantics they pin down are in `API.md` 2.1.
 Running the mock for UI work: `cargo run --release -p redcast-mock-engine -- --print-token` (debug builds draw the preview slowly).
 
+### Windows engine, native (`redcast-engine-windows`, binary `redcastd`)
+
+One engine per operating system, each native, none depending on Linux or on the original Python code. The wire side
+(`redcast-server`) and the contract semantics (`redcast-engine-core`) are shared; the engine is only a `Platform`:
+Media Foundation capture, DXGI for the GPU name, settings in `%APPDATA%\RedCast\settings.json` (validated against the
+path table), ONNX Runtime + DirectML for inference (spike S1-win: 43-78 fps, no prepare step).
+
+```
+rust	argeteleaseedcastd.exe                 # engine on 127.0.0.1:43117, writes %LOCALAPPDATA%\RedCast\engine.json
+rust	argeteleaseedcast-ui.exe --engine      # the window (starts the preview by itself; --no-autostart to opt out)
+rust	argeteleaseedcastd.exe --probe-camera  # lists cameras and modes, captures 4 s, prints fps and brightness only
+```
+
+Done and measured on the C922 and the RX 7700 XT: native capture 1280x720 at 28-32 fps, preview about 22 fps to the UI.
+Not done yet on Windows: matting (S1-win proved the model runs), background blur/replace/remove, lens, auto-frame,
+eye contact, relighting, beauty, audio, recording, the virtual camera driver (the hard part: needs its own
+DirectShow/Media Foundation virtual camera), the capture/publish split (`/stream/capturing` vs `/stream/running`),
+GPU load reading. `vcam.live` is always false and the engine says so.
+
 ### Real engine (Python daemon) and the Rust UI
 
 `python -m nvbroadcast.api` runs the app with no window (`api/null_window.py`), the GLib loop on the main thread, and a

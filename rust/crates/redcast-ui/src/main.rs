@@ -671,7 +671,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut mock = None;
     if let Some(opts) = engine_options(&args, &mut mock) {
         ui.set_preview(Image::default());
-        binding::start(&ui, opts);
+        binding::start(&ui, opts, !args.iter().any(|a| a == "--no-autostart"));
     }
     let result = ui.run();
     drop(mock);

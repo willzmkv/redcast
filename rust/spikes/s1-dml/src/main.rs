@@ -24,15 +24,32 @@ fn main() -> ort::Result<()> {
     let env = ort::init().build()?;
     let t0 = Instant::now();
     let mut session = Session::builder(&env)?
-        .with_execution_providers([ep::DirectML::default().with_device_id(0).build().error_on_failure()])?
+        .with_execution_providers([ep::DirectML::default()
+            .with_device_id(0)
+            .build()
+            .error_on_failure()])?
         .with_memory_pattern(false)? // DirectML requirement
         .commit_from_file(&model)?;
     println!(
         "session created in {:.2} s (DirectML with error_on_failure: it did not fall back to CPU)",
         t0.elapsed().as_secs_f32()
     );
-    println!("inputs: {:?}", session.inputs().iter().map(|i| i.name().to_string()).collect::<Vec<_>>());
-    println!("outputs: {:?}", session.outputs().iter().map(|o| o.name().to_string()).collect::<Vec<_>>());
+    println!(
+        "inputs: {:?}",
+        session
+            .inputs()
+            .iter()
+            .map(|i| i.name().to_string())
+            .collect::<Vec<_>>()
+    );
+    println!(
+        "outputs: {:?}",
+        session
+            .outputs()
+            .iter()
+            .map(|o| o.name().to_string())
+            .collect::<Vec<_>>()
+    );
 
     // synthetic picture: deterministic noise in 0..1
     let mut x: u32 = 0x1234_5678;

@@ -36,6 +36,8 @@ struct Binding {
     state: EngineState,
     connected: bool,
     ever_connected: bool,
+    /// the first time the engine is ready the window starts the preview by itself
+    auto_started: bool,
     touched: HashMap<&'static str, Instant>,
     dirty: BTreeSet<&'static str>,
     flush: Timer,
@@ -48,7 +50,7 @@ struct Binding {
 }
 
 /// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
-pub fn start(ui: &AppWindow, mut opts: ConnectOptions) {
+pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
     opts.preview = Some(PreviewConfig {
         max_fps: 30,
         max_width: 1280,
@@ -64,6 +66,7 @@ pub fn start(ui: &AppWindow, mut opts: ConnectOptions) {
             state: EngineState::default(),
             connected: false,
             ever_connected: false,
+            auto_started: !auto_start,
             touched: HashMap::new(),
             dirty: BTreeSet::new(),
             flush: Timer::default(),
@@ -126,6 +129,15 @@ impl Binding {
             Event::State(st) => {
                 self.state = *st;
                 self.apply(&ui);
+                if !self.auto_started
+                    && self.state.engine.ready
+                    && !self.state.stream.running
+                    && !self.state.cameras.is_empty()
+                {
+                    // there is no point in a camera app that waits for a click before showing the camera
+                    self.auto_started = true;
+                    self.client.call(Method::StreamStart);
+                }
             }
             Event::Toast {
                 level: _,

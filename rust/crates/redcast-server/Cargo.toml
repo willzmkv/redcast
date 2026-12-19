@@ -1,0 +1,15 @@
+[package]
+name = "redcast-server"
+description = "RedCast engine API v1 WebSocket server: security rules, fan-out, preview delivery; the engine behind it is a Backend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+redcast-proto = { path = "../redcast-proto" }
+serde.workspace = true
+serde_json.workspace = true
+tungstenite = "0.26"
+getrandom = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
