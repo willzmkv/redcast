@@ -3,7 +3,7 @@
 //
 // Usage:
 //   redcast-ui                              run the window
-//   redcast-ui --snapshot out.png [--tab 1] [--popup lens] [--hover x,y] [--compare] [--dialog]   render once off-screen and exit (for design review)
+//   redcast-ui --snapshot out.png [--tab 1] [--scroll 400] [--popup lens] [--hover x,y] [--compare] [--dialog]   render once off-screen and exit (for design review)
 //   SLINT_SCALE_FACTOR=1.75 redcast-ui ...  emulate a 175 % display
 slint::include_modules!();
 
@@ -119,6 +119,9 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_dialog_open(true);
     }
 
+    if let Some(px) = arg_value(&args, "--scroll").and_then(|t| t.parse::<f32>().ok()) {
+        ui.set_fx_scroll_start(px);
+    }
     if let Some(tab) = arg_value(&args, "--tab").and_then(|t| t.parse::<i32>().ok()) {
         ui.set_tab(tab);
     }
