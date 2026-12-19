@@ -17,8 +17,8 @@ brief each agent and accept or reject what comes back.
 ## 2. Tooling facts (verified 2026-12-20)
 
 * The old `gemini` CLI is dead (Google: "no longer supported, migrate to Antigravity"). The working
-  route is `agy` 1.6.x: `agy -p "<prompt>" --model gemini-helium-xhigh --effort xhigh --mode accept-edits --no-server`
-  in the worktree directory. Headless, prints the answer, edits files in place.
+  route is `agy` 1.6.x: `agy -p "<prompt>" --model gemini-helium-xhigh --mode accept-edits --no-server`
+  in the worktree directory. **Only `agy -p "..." --effort low --no-server` was actually run (it answered in 8 s); `--model`, `--mode accept-edits` and file editing are untested and must be proven on a throw-away worktree before the first real brief.** The model name already carries the effort level, so `--effort` is probably redundant with `-xhigh`.
 * Models seen: `gemini-helium-{low,medium,high,xhigh}`, `gemini-4-neon-*`, `gemini-4-carbon-*`,
   `gemini-4-hydrogen-*`, `claude-opus-5-5-*`, `claude-sonnet-5-5-*`.
 * **Quota is the schedule.** `agy usage` per account shows two buckets: *Gemini* (5-hour and weekly)
@@ -72,7 +72,7 @@ RULES: (section 3 verbatim)
 
 | ID | Deliverable | Acceptance |
 |---|---|---|
-| WP-0.1 | `rust/` workspace, `redcast-proto` (all types of `API.md`, JSON Schema export), `xtask ci` | `cargo xtask ci` green; schema round-trip tests |
+| WP-0.1 | `rust/` workspace, `redcast-proto` (all types of `API.md`, JSON Schema export), `xtask ci`, `xtask check-api-map` | `cargo xtask ci` green; schema round-trip tests; every `self._app.<name>` of the GTK window is in API Appendix A (mapped or marked dropped) |
 | WP-0.2 | `redcast-mock-engine`: serves state, applies `set`, animated synthetic preview, scripted failures (drop, busy, slow) | UI can run against it with no Python |
 | WP-0.3 | Golden corpus generator (`tools/parity`), synthetic only | deterministic bytes; hash recorded |
 | WP-0.4 | CI on GitHub Actions: Linux + Windows, fmt/clippy/test, schema drift check | green on a PR |
@@ -84,7 +84,8 @@ RULES: (section 3 verbatim)
 | WP-1.1 | `redcast-ui` shell: Theme global, main window layout, TopBar, tabs, Preview area, ActionBar | A | 0.1 | screenshot test of `main` matches `design/main.png` within tolerance; resizes 960x600..4K |
 | WP-1.2 | Components: Dropdown (in-window popup, search, keyboard), Segmented, LabeledSlider, QuickTile, Banner, Dialog, Toast | B | 1.1 theme | every component has a `.slint` gallery page; keyboard test; popup stays inside window |
 | WP-1.3 | `redcast-client`: WS client, reconnect/backoff, `EngineState` store with patches, optimistic set + revert, preview decoder (jpeg/bgra) to `slint::Image` | C | 0.1, 0.2 | tests against the mock engine: reconnect, patch ordering, slow-client drop, 30 fps preview at < 15 % of one core |
-| WP-1.4 | Python engine daemon: headless `NVBroadcastApp` (no GTK window), `api/` server implementing API v1, path->setter dispatcher, JPEG preview, `engine.json` | D | 0.1 | contract tests replay the same scripts as the mock engine; all `set` paths map to existing `app.set_*` |
+| WP-1.4a | **Spike, Coordinator only**: boot `NVBroadcastApp` without its window, keep the GLib main loop, marshal WebSocket calls onto it (`idle_add`), stream to the virtual camera. Touches the upstream core, so no implementer works on it blind | Coordinator | 0.1 |
+| WP-1.4b | Python engine daemon: `api/` server implementing API v1 on top of the 1.4a runner, path->setter dispatcher from API Appendix B, JPEG preview, `engine.json` | D | 1.4a | contract tests replay the same scripts as the mock engine; all `set` paths map to existing `app.set_*` |
 | WP-1.5 | Screens: Effects, Lens, Quality/Engine tabs wired to state | A | 1.1-1.3 | each control round-trips through the mock engine |
 | WP-1.6 | Sources dialog + network-camera wizard + Prepare screen | B | 1.2, 1.3 | flows work against mock failure scripts |
 | WP-1.7 | Settings, About (upstream credit), Audio tab, i18n en + pt-BR | Local | 1.5 | no untranslated key; About shows the doczeus notice |

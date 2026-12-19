@@ -106,7 +106,7 @@ small `xtask check-deps`).
 
 | Option | For | Against | Verdict |
 |---|---|---|---|
-| **Slint** | Declarative (QML-like, close to the KamLynk-style layout), popups are drawn **inside** the window (no xdg_popup, which is exactly what WSLg breaks), winit scale factor, Windows+Linux, GPL-3.0 licence option, `@tr()` gettext i18n, Rust-native | Younger ecosystem, wgpu texture import still marked unstable | **chosen** |
+| **Slint** | Declarative (QML-like, close to the KamLynk-style layout), popups are *believed* to be drawn **inside** the window on the winit backend (no xdg_popup, which is exactly what WSLg breaks; **unverified, the first check of S6**), winit scale factor, Windows+Linux, GPL-3.0 licence option, `@tr()` gettext i18n, Rust-native | Younger ecosystem, wgpu texture import still marked unstable | **chosen** |
 | gtk4-rs | Familiar, mature | Same popup/DPI behaviour on WSLg, Linux-first | rejected |
 | iced | Pure Rust, wgpu | Fewer widgets, text input/IME weaker | fallback if Slint blocks |
 | egui | Fast to build | Immediate mode, non-native feel | rejected for the product |
@@ -129,7 +129,7 @@ texture directly (Slint `unstable-wgpu` feature) to avoid the read-back.
   downsample)`. `redcast prepare` builds them; the engine refuses to compile live and
   returns an empty matte (privacy: never show the real background) until ready.
 * Execution providers: **MIGraphX** (AMD, Linux), **DirectML** (Windows, any GPU),
-  CUDA/TensorRT (NVIDIA), CPU last. ROCm EP was removed from ONNX Runtime 1.23; MIGraphX is the AMD path.
+  CUDA/TensorRT (NVIDIA), CPU last. AMD's recommended path is MIGraphX (the ROCm EP is deprecated or removed in recent ONNX Runtime releases: **verify against the pinned version in S1**).
 * **Spike S1 (blocking P2b):** confirm `ort` exposes MIGraphX, or load the AMD
   `onnxruntime_migraphx` library through `load-dynamic` and register the EP by name.
   Fallback: a tiny C ABI shim around the ORT C API.
@@ -245,7 +245,7 @@ A gate failing blocks the switch-over for that module, nothing else.
 | S7 | wgpu compute throughput vs HIP on RDNA3 | micro-bench blur+refine at 720p | P2c |
 | R1 | Quota of the AI accounts is the real schedule limit | see `WORK_PACKAGES.md` | all |
 
-## 8. Licence and attribution (decided, not negotiable)
+## 8. Licence and attribution (required by the GPL while upstream code runs)
 
 * The Python code is ~89 % upstream (NV Broadcast by doczeus, GPL-3.0-or-later). While any
   of it runs, upstream copyright notices stay: `LICENSE`, file headers, the About dialog.

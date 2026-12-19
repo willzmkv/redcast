@@ -14,7 +14,7 @@ tiles that carry state, a split "Compare" view, a preparation screen.
 
 | Problem seen | Cause | Design answer |
 |---|---|---|
-| Dropdowns empty or never opening (WSL) | GTK4 popovers become Wayland popups; WSLg mishandles them | popups drawn **inside** the window (Slint `PopupWindow`), never an OS-level popup |
+| Dropdowns empty or never opening (WSL) | GTK4 popovers become Wayland popups; WSLg mishandles them | popups drawn **inside** the window, never an OS-level popup (Slint `PopupWindow` is expected to do this: **verified first in spike S6**; fallback: our own overlay layer) |
 | Preview small/blurry at 175 % | window scaled by the compositor | render at physical resolution, test 100-200 % |
 | "Confusing organisation" | ~40 controls in one scrolling column, collapsible cards | 4 tabs, one **Quick effects** grid that shows state at a glance, details below |
 | Settings hidden in expanders | cards collapsed by default | state lives on the tile; the detail section is one click away |

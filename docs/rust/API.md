@@ -7,7 +7,7 @@ server validates every incoming message against that schema.
 
 ## 1. Transport and security
 
-* WebSocket, `ws://127.0.0.1:<port>/v1?token=<token>`. Loopback only. `Origin` header must be absent or `null`.
+* WebSocket, `ws://127.0.0.1:<port>/v1`. Loopback only. The token is **never in the URL** (access logs): the client sends it in the first message (`hello.token`) or as the `Sec-WebSocket-Protocol` value `redcast.v1.<token>`. A request with an `Origin` header (browser, `file://` pages, sandboxed iframes send `Origin: null`) is rejected with 403; native clients send none.
 * On start the engine writes `$XDG_RUNTIME_DIR/redcast/engine.json` (`%LOCALAPPDATA%\RedCast\engine.json` on
   Windows) with `{pid, port, token, api: 1}`, mode `0600`. The UI reads it; there is no discovery on the network.
 * Text frames carry JSON. Binary frames carry preview (section 5). One UI client at a time
@@ -55,6 +55,8 @@ Error codes: `invalid_params`, `invalid_value`, `unsupported`, `busy`, `unavaila
 | `engine.cancel_prepare` | - | |
 | `background.image` | `{path}` | set the replace image (path validated, copied into the cache) |
 | `logs.tail` | `{lines}` | redacted log lines for the "Engine" tab |
+| `recording.start` / `recording.stop` | - | start/stop recording to the recordings folder; progress in `/recording` |
+| `config.reload` | - | reload config from disk (profile switch) |
 | `shutdown` | - | stop the daemon |
 
 ## 4. `EngineState` (what the UI renders)
@@ -84,18 +86,20 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
                     "mode": "blur|replace|remove",     // rw
                     "image": "",                       // background.image
                     "blur_intensity": 0.7, "blur_dim": 0.0, "blur_desaturate": 0.0,   // rw 0..1
-                    "edge": { "dilate_size": 3, "blur_size": 5, "sigmoid_strength": 12.0, "sigmoid_midpoint": 0.5 } },
+                    "edge": { "dilate_size": 3, "blur_size": 5, "sigmoid_strength": 14.0, "sigmoid_midpoint": 0.45 } },
     "auto_frame": { "enabled": false, "zoom": 1.5, "mode": "center|stable" },
     "eye_contact": { "enabled": false, "intensity": 0.35, "mode": "natural|gaze_lock" },
     "relighting": { "enabled": false, "intensity": 0.6 },
-    "beauty": { "enabled": false, "preset": "natural", "skin_smooth": 0.0, "denoise": 0.0, "enhance": 0.0, "sharpen": 0.0, "edge_darken": 0.0 },
+    "beauty": { "enabled": false, "preset": "natural", "skin_smooth": 0.5, "denoise": 0.3, "enhance": 0.4, "sharpen": 0.3, "edge_darken": 0.2 },
     "lens": { "enabled": true, "preset": "webcam|phone|portrait|custom|off",
               "distortion": 0.45, "zoom": 1.0, "vignette": -0.2, "sharpen": 0.25 }   // -1..1, 1..2.5, -1..1, 0..1
   },
   "audio": { "mic": "", "speaker": "", "noise_removal": false, "noise_intensity": 1.0,
              "noise_engine": "auto|rnnoise|deepfilter", "speaker_denoise": false,
              "voice_fx": { "enabled": false, "preset": "Studio" }, "level_db": -42.0 },
-  "app": { "language": "en", "autostart": true, "minimize_on_close": true, "check_updates": true }
+  "recording": { "state": "idle|recording|finalizing", "has_audio": false, "last_path": "", "error": "" },
+  "hotkeys": { "enabled": false, "toggle_background": "", "toggle_auto_frame": "", "toggle_eye_contact": "", "toggle_mirror": "", "toggle_mic_noise": "", "status": { "active": false, "error": "" } },
+  "app": { "language": "en", "autostart": true, "minimize_on_close": true, "check_updates": true, "auto_idle": true, "compute_gpu": 0, "compute_focus": "auto" }
 }
 ```
 
@@ -107,7 +111,8 @@ sliders and dropdowns are generated from the same limits the engine enforces).
 ```
 offset size  field
 0      1     kind        1 = jpeg, 2 = bgra8, 3 = i420, 4 = shared-memory handle (native only)
-1      3     reserved
+1      1     stream      0 = processed (virtual camera output), 1 = raw source (compare)
+2      2     reserved (0)
 4      4     width   (u32 LE)
 8      4     height  (u32 LE)
 12     8     timestamp_us (u64 LE, engine clock)
@@ -117,8 +122,8 @@ offset size  field
 
 * The UI asks for `{"method":"preview.configure","params":{"max_fps":30,"max_width":1280,"format":"jpeg"}}`; the engine
   clamps and replies with what it will send. Preview is the **processed** frame (what the
-  virtual camera outputs). `compare` mode additionally sends `kind` frames of the raw
-  source on a second stream id (`stream` byte in the reserved field = 1).
+  virtual camera outputs). `compare` mode additionally sends frames of the raw
+  source with `stream = 1` (byte at offset 1). Like the main preview, **raw frames are only sent while `engine.ready` is true** (they show the real camera).
 * The engine drops frames for a slow client instead of queueing (latest-wins, depth 1).
 * While engines are not ready the engine sends **no** frames (never the raw camera). The UI shows its placeholder.
 * Preview frames are never persisted by either side.
@@ -128,3 +133,123 @@ offset size  field
 * `api` is an integer; additive changes (new optional fields, new methods, new events) do not bump it.
   A change in meaning or removal bumps it and the engine can serve `api-1` for one release.
 * The UI sends `hello` first and uses `features[]` to hide controls; it never assumes a method exists.
+
+## Appendix A. What the GTK window used, and where each thing goes in API v1
+
+Source: every `self._app.<name>` in `src/nvbroadcast/ui/window.py` (98 distinct names, 243 uses; counted 2026-12-20).
+"v1" = part of this contract. "dropped" = not in the first Rust UI (the capability stays in the Python engine). "internal" = the window
+reached into engine internals; the API replaces it with state or a verb, so the UI never needs it.
+
+### A.1 Video and effects (all become `set` on a path, table B)
+| GTK call | v1 |
+|---|---|
+| `set_bg_removal`, `set_bg_mode`, `set_bg_image`, `set_blur_intensity`, `set_blur_dim`, `set_blur_desaturate` | `/video/background/{enabled,mode,blur_intensity,blur_dim,blur_desaturate}`; `background.image` verb |
+| `set_edge_param(param, value)`, `set_edge_refine` | `/video/background/edge/{dilate_size,blur_size,sigmoid_strength,sigmoid_midpoint}`, `/video/background/edge_refine` |
+| `set_ema_weight`, `set_skip_interval` | `/video/advanced/{ema_weight,skip_interval}` (runtime only, not persisted, advertised only when `features` has `advanced`) |
+| `set_autoframe`, `set_autoframe_zoom`, `set_autoframe_mode` | `/video/auto_frame/{enabled,zoom,mode}` |
+| `set_eye_contact`, `_intensity`, `_mode`, `eye_contact_status` | `/video/eye_contact/{enabled,intensity,mode}`; read-only `/video/eye_contact/status` |
+| `set_relighting`, `set_relighting_intensity` | `/video/relighting/{enabled,intensity}` |
+| `set_beautify`, `set_beautify_param(param, value)` | `/video/beauty/{enabled,preset,skin_smooth,denoise,enhance,sharpen,edge_darken}` |
+| `set_lens`, `set_lens_param`, `set_lens_preset` | `/video/lens/{enabled,distortion,zoom,vignette,sharpen}`, `lens.preset` verb |
+| `set_mirror` (and the private `_mirror`) | `/video/mirror` |
+| `set_model`, `set_quality`, `set_precision` | `/video/model`, `/video/quality/preset`, `/video/quality/precision` |
+| `set_resolution(w, h)`, `set_fps`, `set_output_format`, `set_vcam_device` | `/video/{width,height}` (one `set.many`), `/video/fps`, `/video/output_format`, `/video/vcam_device` |
+| `switch_camera`, `start_pipeline`, `stop_pipeline`, `_streaming`, `_video_pipeline` | `camera.select`, `stream.start`, `stream.stop`, read-only `/stream/running` |
+| `_video_effects`, `_autoframe`, `_beautifier`, `_eye_contact`, `_relighter`, `_update_pipeline_mode` (profile restore poked these directly) | internal: a profile is a `set.many` |
+
+### A.2 Modes, compute and engine
+| GTK call | v1 |
+|---|---|
+| `apply_mode_key`, `set_auto_mode_enabled`, `set_compute_focus`, `set_compute_gpu`, `_mode_compute_focus`, `_pending_compute_focus`, `_pending_auto_mode_gpu` | `/video/quality/mode` (`quality`, `balanced`, `fast`, `auto`) and `/app/{compute_focus,compute_gpu}`; pending values are not exposed (the engine applies and reports the result) |
+| `_mode_availability_snapshot`, `_mode_capabilities_snapshot`, `_mode_availability_workers`, `_mode_availability_closed`, `_refresh_mode_availability_async`, `_resume_mode_availability`, `_amd_gpu_inference` | internal: replaced by read-only `/engine/modes` (`[{key, available, reason}]`) and `/engine/gpu` |
+| `perf_monitor`, `_audio_pipeline` (level meter) | `/stats/*` and `/audio/level_db` |
+| `dependency_installer` (12 uses), `_on_setup_closed`, setup wizard | **dropped**: the Python runtime installer is not part of the new app. First start is `engine.prepare` (models, engines, kernels); packaging installs dependencies |
+| `restore_current_config` | `config.reload` verb; profile apply = `set.many` |
+| `quit` | `shutdown` |
+| `config` (83 reads) | replaced by `state.get`; the UI never reads engine config objects |
+
+### A.3 Audio
+| GTK call | v1 |
+|---|---|
+| `list_microphones`, `set_microphone`, `set_speaker_device` | read-only `/audio/devices` (`inputs[]`, `outputs[]`), `/audio/{mic,speaker}` |
+| `set_noise_removal`, `set_noise_intensity`, `set_noise_engine`, `set_speaker_denoise` | `/audio/{noise_removal,noise_intensity,noise_engine,speaker_denoise}` |
+| `set_voice_fx_enabled`, `_use_gpu`, `_preset`, `set_voice_fx_param` | `/audio/voice_fx/{enabled,use_gpu,preset,bass_boost,treble,warmth,compression,gate_threshold,gain}` |
+| `set_auto_idle` | `/app/auto_idle` |
+
+### A.4 Recording, hotkeys, meetings
+| GTK call | v1 |
+|---|---|
+| `start_recording`, `stop_recording`, `is_recording`, `recording_finalizing`, `recording_has_audio`, `recording_start_error`, `last_recording_path` | verbs `recording.start`, `recording.stop`; state `/recording` = `{state: idle|recording|finalizing, has_audio, last_path, error}` |
+| `set_hotkeys_enabled`, `set_hotkey_binding`, `configure_global_hotkeys`, `_hotkey_active`, `_hotkey_display`, `_hotkey_manager`, `_hotkey_status` | `/hotkeys/{enabled,toggle_background,toggle_auto_frame,toggle_eye_contact,toggle_mirror,toggle_mic_noise}` plus read-only `/hotkeys/status` (`active`, per-binding `display`, `error`); the engine owns global hotkeys |
+| `start_meeting`, `stop_meeting_async`, `meeting_active`, `meeting_finalizing`, `meeting_audio_capture_present`, `meeting_audio_route_warning`, `load_meeting_file` | **dropped in the first Rust UI** (meetings/transcription are P3); `features` omits `meetings` so the UI hides them |
+| `_window` | internal |
+
+Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._app.<name>` in the GTK window and fails if a name is neither in this appendix nor marked dropped.
+
+## Appendix B. Settable paths: API path -> `config.toml` key -> engine setter
+
+`set` validates against the range/enum in `redcast-proto`, calls the setter, and the engine persists the config key (when one is listed).
+`-` = runtime only. Types: b bool, i int, f float, s string, e enum.
+
+| Path | Type / range | config.toml key | Setter |
+|---|---|---|---|
+| `/video/camera` | s (device id) | `video.camera_device` | `switch_camera` |
+| `/video/width`, `/video/height` | i (one `set.many`) | `video.width`, `video.height` | `set_resolution` |
+| `/video/fps` | i 5-60 | `video.fps` | `set_fps` |
+| `/video/mirror` | b | `video.mirror` | `set_mirror` |
+| `/video/output_format` | e YUY2... | `video.output_format` | `set_output_format` |
+| `/video/vcam_device` | s | `video.vcam_device` | `set_vcam_device` |
+| `/video/model` | e | `video.model` | `set_model` |
+| `/video/quality/mode` | e quality, balanced, fast, auto | `mode_key` (= `vulkan_<mode>`), `auto_mode` | `apply_mode_key`, `set_auto_mode_enabled` |
+| `/video/quality/preset` | e | `video.quality_preset` | `set_quality` |
+| `/video/quality/precision` | e fp16, fp32 | `video.ai_precision` | `set_precision` |
+| `/video/background/enabled` | b | `video.background_removal` | `set_bg_removal` |
+| `/video/background/mode` | e blur, replace, remove | `video.background_mode` | `set_bg_mode` |
+| `/video/background/blur_intensity` | f 0-1 | `video.blur_intensity` | `set_blur_intensity` |
+| `/video/background/blur_dim` | f 0-1 | `video.blur_dim` | `set_blur_dim` |
+| `/video/background/blur_desaturate` | f 0-1 | `video.blur_desaturate` | `set_blur_desaturate` |
+| `/video/background/edge/dilate_size` | i 0-15 | `video.edge.dilate_size` | `set_edge_param("dilate_size")` |
+| `/video/background/edge/blur_size` | i 1-25 | `video.edge.blur_size` | `set_edge_param("blur_size")` |
+| `/video/background/edge/sigmoid_strength` | f | `video.edge.sigmoid_strength` | `set_edge_param(...)` |
+| `/video/background/edge/sigmoid_midpoint` | f | `video.edge.sigmoid_midpoint` | `set_edge_param(...)` |
+| `/video/background/edge_refine` | b | `premium_edge_refine` | `set_edge_refine` |
+| `/video/auto_frame/enabled` | b | `video.auto_frame` | `set_autoframe` |
+| `/video/auto_frame/zoom` | f 1-3 | `video.auto_frame_zoom` | `set_autoframe_zoom` |
+| `/video/auto_frame/mode` | e center, stable | `video.auto_frame_mode` | `set_autoframe_mode` |
+| `/video/eye_contact/enabled` | b | `video.eye_contact` | `set_eye_contact` |
+| `/video/eye_contact/intensity` | f 0-1 | `video.eye_contact_intensity` | `set_eye_contact_intensity` |
+| `/video/eye_contact/mode` | e natural, gaze_lock | `video.eye_contact_mode` | `set_eye_contact_mode` |
+| `/video/relighting/enabled` | b | `video.relighting` | `set_relighting` |
+| `/video/relighting/intensity` | f 0-1 | `video.relighting_intensity` | `set_relighting_intensity` |
+| `/video/beauty/enabled` | b | `video.beauty.enabled` | `set_beautify` |
+| `/video/beauty/{skin_smooth,denoise,enhance,sharpen,edge_darken}` | f 0-1 | `video.beauty.<name>` | `set_beautify_param(name)` |
+| `/video/beauty/preset` | e natural, broadcast, glamour, custom | `video.beauty.preset` | `set_beautify_param("preset")` via preset table |
+| `/video/lens/enabled` | b | `video.lens_enabled` | `set_lens` |
+| `/video/lens/distortion` | f -1..1 | `video.lens_distortion` | `set_lens_param("distortion")` |
+| `/video/lens/zoom` | f 1-2.5 | `video.lens_zoom` | `set_lens_param("zoom")` |
+| `/video/lens/vignette` | f -1..1 | `video.lens_vignette` | `set_lens_param("vignette")` |
+| `/video/lens/sharpen` | f 0-1 | `video.lens_sharpen` | `set_lens_param("sharpen")` |
+| `/video/advanced/ema_weight` | f 0-0.5 | - | `set_ema_weight` |
+| `/video/advanced/skip_interval` | i | - | `set_skip_interval` |
+| `/audio/mic`, `/audio/speaker` | s | `audio.mic_device`, `audio.speaker_device` | `set_microphone`, `set_speaker_device` |
+| `/audio/noise_removal` | b | `audio.noise_removal` | `set_noise_removal` |
+| `/audio/noise_intensity` | f 0-1 | `audio.noise_intensity` | `set_noise_intensity` |
+| `/audio/noise_engine` | e auto, rnnoise, deepfilter | `audio.noise_engine` | `set_noise_engine` |
+| `/audio/speaker_denoise` | b | `audio.speaker_denoise` | `set_speaker_denoise` |
+| `/audio/voice_fx/enabled` | b | `audio.voice_fx_enabled` | `set_voice_fx_enabled` |
+| `/audio/voice_fx/use_gpu` | b | `audio.voice_fx_use_gpu` | `set_voice_fx_use_gpu` |
+| `/audio/voice_fx/preset` | s | `audio.voice_fx_preset` | `set_voice_fx_preset` |
+| `/audio/voice_fx/{bass_boost,treble,warmth,compression,gate_threshold,gain}` | f | `audio.voice_fx_<name>` | `set_voice_fx_param(name)` |
+| `/hotkeys/enabled` | b | `hotkeys.enabled` | `set_hotkeys_enabled` |
+| `/hotkeys/{toggle_background,toggle_auto_frame,toggle_eye_contact,toggle_mirror,toggle_mic_noise}` | s (accelerator) | `hotkeys.<name>` | `set_hotkey_binding(name)` |
+| `/app/compute_gpu` | i | `compute_gpu` | `set_compute_gpu` |
+| `/app/compute_focus` | e auto, gpu, cpu | `compute_focus` | `set_compute_focus` |
+| `/app/auto_idle` | b | `auto_idle` | `set_auto_idle` |
+| `/app/autostart` | b | `auto_start` | config only |
+| `/app/minimize_on_close` | b | `minimize_on_close` | config only |
+| `/app/check_updates` | b | `check_for_updates` | config only |
+| `/app/language` | e en, pt-BR | `language` (new key, default from locale) | config only |
+
+Notes: the example in section 4 is illustrative; **this table is normative** for names and ranges. `redcast-proto` is generated from it,
+and a test replays every row against the Python engine to prove the setter exists and the key is persisted. Defaults come from
+`core/config.py` (for example `edge.sigmoid_strength` 14.0, `edge.sigmoid_midpoint` 0.45, `beauty.skin_smooth` 0.5), not from the example.
