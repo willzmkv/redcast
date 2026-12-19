@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 const QUALITY: [&str; 4] = ["quality", "balanced", "fast", "auto"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
-const SLIDERS: [&str; 5] = ["blur", "dist", "zoom", "vig", "sharp"];
+const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
 /// After the user touched a control, engine echoes for it are ignored this long (no fight while dragging).
 const TOUCH_GRACE: Duration = Duration::from_millis(700);
 
@@ -82,6 +82,24 @@ pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
     ui.set_has_compare(false);
     ui.set_demo(false);
     ui.on_ui_changed(|name| with(|b| b.ui_changed(name.as_str())));
+    ui.on_pick_image(|| {
+        // the dialog blocks, so it runs off the window thread; the engine call goes back through the event loop
+        std::thread::spawn(|| {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title("Background picture")
+                .add_filter("Pictures", &["png", "jpg", "jpeg", "webp"])
+                .pick_file()
+            else {
+                return;
+            };
+            let path = path.to_string_lossy().into_owned();
+            let _ = slint::invoke_from_event_loop(move || {
+                with(|b| {
+                    b.client.call(Method::BackgroundImage { path });
+                })
+            });
+        });
+    });
     ui.on_add_source(|_| {
         "Adding cameras from this window is not available with this engine yet.".into()
     });
@@ -227,6 +245,13 @@ impl Binding {
         put!("beauty-on", ui.set_beauty_on(v.beauty.enabled));
         put!("mirror-on", ui.set_mirror_on(v.mirror));
         put!("blur", ui.set_blur((bg.blur_intensity * 100.0) as f32));
+        let picture = std::path::Path::new(&bg.image)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        ui.set_bg_image_name(picture.into());
+        put!("dim", ui.set_dim_level((bg.blur_dim * 100.0) as f32));
+        put!("desat", ui.set_desat((bg.blur_desaturate * 100.0) as f32));
         put!("soft", ui.set_soft(bg.edge.blur_size as f32));
         put!("dist", ui.set_dist((v.lens.distortion * 100.0) as f32));
         put!("zoom", ui.set_zoom((v.lens.zoom * 100.0) as f32));
@@ -380,6 +405,14 @@ impl Binding {
                 "/video/background/blur_intensity",
                 ui.get_blur() as f64 / 100.0,
             ),
+            "dim" => (
+                "/video/background/blur_dim",
+                ui.get_dim_level() as f64 / 100.0,
+            ),
+            "desat" => (
+                "/video/background/blur_desaturate",
+                ui.get_desat() as f64 / 100.0,
+            ),
             "soft" => (
                 "/video/background/edge/blur_size",
                 ui.get_soft().round() as f64,
@@ -396,6 +429,8 @@ impl Binding {
         let v = &self.state.video;
         Some(match name {
             "blur" => v.background.blur_intensity,
+            "dim" => v.background.blur_dim,
+            "desat" => v.background.blur_desaturate,
             "soft" => v.background.edge.blur_size as f64,
             "dist" => v.lens.distortion,
             "zoom" => v.lens.zoom,
@@ -524,7 +559,7 @@ impl Binding {
     }
 }
 
-const ALL: [&str; 19] = [
+const ALL: [&str; 21] = [
     "live",
     "bg-on",
     "bg-mode",
@@ -537,6 +572,8 @@ const ALL: [&str; 19] = [
     "beauty-on",
     "mirror-on",
     "blur",
+    "dim",
+    "desat",
     "soft",
     "dist",
     "zoom",

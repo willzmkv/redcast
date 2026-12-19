@@ -451,6 +451,8 @@ export component AppWindow inherits Window {
     in-out property <int> lens-look: 1;
     in-out property <float> blur: 70;
     in-out property <float> soft: 9;
+    in-out property <float> dim-level: 0;
+    in-out property <float> desat: 0;
     in-out property <float> dist: 45;
     in-out property <float> zoom: 100;
     in-out property <float> vig: -20;
@@ -465,6 +467,8 @@ export component AppWindow inherits Window {
     in-out property <bool> dialog-open: false;
     in-out property <bool> breath: false;
     callback add-source(string) -> string;
+    callback pick-image();
+    in-out property <string> bg-image-name: "";
     // every user-driven change of an engine setting; the Rust binding maps the name to an API call
     callback ui-changed(string);
     // filled from the engine state when connected
@@ -497,6 +501,8 @@ export component AppWindow inherits Window {
     changed mirror-on => { root.ui-changed("mirror-on"); }
     changed blur => { root.ui-changed("blur"); }
     changed soft => { root.ui-changed("soft"); }
+    changed dim-level => { root.ui-changed("dim"); }
+    changed desat => { root.ui-changed("desat"); }
     changed dist => { root.ui-changed("dist"); }
     changed zoom => { root.ui-changed("zoom"); }
     changed vig => { root.ui-changed("vig"); }
@@ -716,6 +722,14 @@ export component AppWindow inherits Window {
                         SectionTitle { text: "BACKGROUND"; }
                         Seg { options: ["Blur", "Replace", "Remove"]; tips: ["Softens the room behind you. The matte follows your outline.", "Swaps the room for a picture. Needs a clean matte around hair and shoulders.", "Cuts you out so the background becomes transparent or a flat colour."]; costs: ["", "", ""]; current <=> root.bg-mode; }
                         Ruler { title: "Blur strength"; value <=> root.blur; shown: Math.round(root.blur) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Blur strength"; help-body: "Sets how many pixels the background is softened. Large values are computed at quarter resolution, so they cost less than they look."; }
+                        if root.bg-mode == 1: HorizontalLayout {
+                            spacing: 10px;
+                            Btn { height: 34px; text: "Choose picture..."; clicked => { root.pick-image(); } help-title: "Background picture"; help-body: "Pick a PNG, JPG or WebP. It is scaled to cover the frame and centred, never stretched."; help-cost: "Free: the picture is kept on the GPU."; }
+                            Text { text: root.bg-image-name == "" ? "No picture yet: the room is replaced by flat grey" : root.bg-image-name; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; vertical-alignment: center; overflow: elide; }
+                        }
+                        if root.bg-mode == 2: Text { text: "A flat green screen: key it out in OBS (Chroma Key) or the program that receives the camera."; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; wrap: word-wrap; }
+                        if root.bg-mode == 0: Ruler { title: "Dim"; hint: "darken the blur"; value <=> root.dim-level; shown: Math.round(root.dim-level) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Dim"; help-body: "Darkens the blurred room so you stand out. 100% takes 60% of its light away."; help-cost: "Free: applied in the same pass as the blur."; }
+                        if root.bg-mode == 0: Ruler { title: "Desaturate"; hint: "grey out the blur"; value <=> root.desat; shown: Math.round(root.desat) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Desaturate"; help-body: "Pulls the colours of the blurred room toward grey, like a portrait mode. 100% is black and white."; help-cost: "Free: applied in the same pass as the blur."; }
                         Ruler { title: "Edge softness"; hint: "1-25"; min: 1; max: 25; value <=> root.soft; shown: Math.round(root.soft); lo: "1"; mid: "13"; hi: "25"; help-title: "Edge softness"; help-body: "Feathers the border between you and the background. High values hide matte jitter around hair."; }
                         SectionTitle { text: "QUALITY"; }
                         Seg { options: ["Quality", "Balanced", "Fast", "Auto"]; tips: ["Largest matte engine. Best hair and edges.", "Mid-size engine. A small loss on hair for a clear speed gain.", "Smallest engine. Edges are softer; lowest GPU load.", "Picks the engine from the current GPU load so the camera never drops frames."]; costs: ["About 24 ms per frame at 720p.", "About 15 ms per frame at 720p.", "About 9 ms per frame at 720p.", "Varies; never above Quality."]; current <=> root.quality; }
