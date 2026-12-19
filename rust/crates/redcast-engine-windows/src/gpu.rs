@@ -175,6 +175,10 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
       }
     } else if (P.b.x == 1u) {
       bg = unpack(image[i]);
+    } else if (P.b.x == 2u) {
+      bg = vec3<f32>(0.0, 255.0, 0.0);          // Remove: a green screen
+    } else if (P.b.x == 3u) {
+      bg = vec3<f32>(128.0);                    // Replace with no picture yet: flat grey
     }
     let person = select(fg, unpack(fgimg[i]), P.e.z > 0.5);
     rgb = clamp(round(person * a + bg * (1.0 - a)), vec3<f32>(0.0), vec3<f32>(255.0));
@@ -462,6 +466,7 @@ impl GpuPost {
         let mode = match (fx.mode, image.is_some()) {
             (Mode::Blur, _) => 0u32,
             (Mode::Replace, true) => 1,
+            (Mode::Replace, false) => 3,
             _ => 2,
         };
         let no_matte = alpha.is_none();
@@ -491,7 +496,7 @@ impl GpuPost {
             mid,
             s0,
             1.0 / (s1 - s0).max(1e-6),
-            1.0 - fx.dim * 0.8,
+            1.0 - fx.dim * effects::DIM_SCALE,
             fx.desaturate,
             fg.is_some() as u32 as f32,
             sharp as u32 as f32,
@@ -732,6 +737,32 @@ mod tests {
             let (max, mean) = diff(&c, &g);
             println!("blur {blur}: max diff {max}, mean diff {mean:.3}");
             assert!(max <= 3 && mean < 0.2, "blur {blur}: GPU and CPU differ");
+        }
+    }
+
+    #[test]
+    fn the_gpu_matches_the_cpu_for_replace_without_a_picture_and_for_dimmed_blur() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (320u32, 180u32);
+        let (frame, alpha) = (scene(w, h), blob(w, h));
+        let plain = effects_for(Mode::Replace, false);
+        let mut dimmed = effects_for(Mode::Blur, false);
+        dimmed.dim = 0.7;
+        dimmed.desaturate = 0.5;
+        for (name, fx) in [("replace, no picture", plain), ("blur, dim 0.7", dimmed)] {
+            let (c, g) = (
+                cpu(&frame, &alpha, &fx),
+                gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs"),
+            );
+            let (max, mean) = diff(&c, &g);
+            println!("{name}: max diff {max}, mean diff {mean:.3}");
+            assert!(max <= 3 && mean < 0.2, "{name}: GPU and CPU differ");
         }
     }
 

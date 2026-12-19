@@ -323,6 +323,15 @@ fn blurred_background(
     (out, sw, sh)
 }
 
+/// How dark the strongest Dim makes the blurred background (the original app darkens by `dim * 0.6`).
+pub(crate) const DIM_SCALE: f32 = 0.6;
+
+/// The colour of the Remove mode: a flat green screen, to be keyed out in the next program (OBS and the like).
+pub(crate) const GREEN_SCREEN: [f32; 3] = [0.0, 255.0, 0.0];
+
+/// The flat grey shown by Replace while no picture is chosen.
+pub(crate) const NO_PICTURE_GREY: f32 = 128.0;
+
 /// Blur strength at which the blurred background is fully in: below it the sharp room fades into the blur.
 pub(crate) const SOFT_START: f32 = 0.10;
 
@@ -334,7 +343,7 @@ pub(crate) fn soft_start(blur: f32) -> f32 {
 /// Dim and desaturate a background colour (the `dim` and `desaturate` settings).
 fn grade(c: [f32; 3], fx: &Effects) -> [f32; 3] {
     let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let keep = 1.0 - fx.dim * 0.8;
+    let keep = 1.0 - fx.dim * DIM_SCALE;
     c.map(|v| (v + (luma - v) * fx.desaturate) * keep)
 }
 
@@ -375,7 +384,10 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
         Image(Vec<u8>),
         /// blur strength 0: the room as it is (still dimmed and desaturated if asked)
         Sharp,
-        Black,
+        /// Remove: the green screen
+        Green,
+        /// Replace with no picture chosen yet
+        Grey,
     }
     let bg = match (fx.mode, &fx.image) {
         (Mode::Blur, _) if fx.blur <= 0.0 => Bg::Sharp,
@@ -384,7 +396,8 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
             Bg::Blur(b, sw, sh)
         }
         (Mode::Replace, Some(img)) => Bg::Image(cover(img, w, h)),
-        _ => Bg::Black,
+        (Mode::Replace, None) => Bg::Grey,
+        _ => Bg::Green,
     };
     // bilinear column indices for the small blurred background
     let cols: Vec<(usize, usize, f32)> = match &bg {
@@ -456,7 +469,8 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
                     ],
                     fx,
                 ),
-                Bg::Black => [0.0; 3],
+                Bg::Green => GREEN_SCREEN,
+                Bg::Grey => [NO_PICTURE_GREY; 3],
             };
             for (k, b) in bgc.iter().enumerate() {
                 out[o + k] = (fg[o + k] as f32 * a + b * (1.0 - a))
@@ -580,14 +594,14 @@ mod tests {
     }
 
     #[test]
-    fn remove_makes_the_background_black_and_keeps_the_person() {
+    fn remove_makes_the_background_a_green_screen_and_keeps_the_person() {
         let f = frame(16, 16, |_, _| [200, 100, 50]);
         let alpha: Vec<f32> = (0..256)
             .map(|i| if i % 16 < 8 { 1.0 } else { 0.0 })
             .collect();
         let out = compose(&f, &alpha, &fx(Mode::Remove));
         assert_eq!(&out.rgba[0..3], &[200, 100, 50]);
-        assert_eq!(&out.rgba[(15 * 4)..(15 * 4 + 3)], &[0, 0, 0]);
+        assert_eq!(&out.rgba[(15 * 4)..(15 * 4 + 3)], &[0, 255, 0]);
     }
 
     #[test]
@@ -702,11 +716,11 @@ mod tests {
         }
         let alpha = vec![0.5; (w * h) as usize];
         let out = compose_with(&f, &fg, &alpha, &fx(Mode::Remove));
-        // Remove: 0.5 * person + 0.5 * black; with the person's own colour, no blue is left
-        assert_eq!(&out.rgba[..3], &[110, 0, 0]);
+        // Remove: 0.5 * person + 0.5 * green screen; with the person's own colour, no blue is left
+        assert_eq!(&out.rgba[..3], &[110, 128, 0]);
         // with the mixed camera colour the blue would still show
         let mixed = compose(&f, &alpha, &fx(Mode::Remove));
-        assert_eq!(&mixed.rgba[..3], &[65, 0, 60]);
+        assert_eq!(&mixed.rgba[..3], &[65, 128, 60]);
     }
 
     #[test]
