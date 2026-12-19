@@ -32,7 +32,7 @@ const SKINS = {
     risk: 'Uses vertical space for the strip; needs a collapsed form under 700 px height. Line colours must not be the only status carrier (labels and shapes back them up).' } },
   canon: { name: 'Canon', tag: 'Chosen: the standard, with physical controls', notes: {
     thesis: 'What an expert already expects from a webcam-effects tool, in the language of a camera viewfinder: flat graphite panels, solid white value labels, corner brackets, tick rulers, a ring record button. One red accent.',
-    sig: 'Depth only on buttons (a light top edge and a dark under-edge). Sliders are rulers with a white index. The picture sits in viewfinder brackets with an optional thirds grid. Help appears after a short pause and says what really changes.',
+    sig: 'Hairline-outlined rectangles with 2-4 px softening, status as plain text, depth only as a whisper on buttons. Sliders are exposure-style scales (index marker above, ticks, numbers below). The picture sits in viewfinder brackets with an optional thirds grid. Help appears after a short pause and says what really changes.',
     palette: 'Graphite #0e0f11 to #2a2d32, red #e5484d. Type: Geist, Geist Mono for numbers.',
     risk: 'Flat white labels are loud next to the picture; keep them small. Rulers need a larger hit area than their drawn height.' } },
 };
@@ -237,7 +237,7 @@ function bar() {
    <button class="btn ghost" data-act="mirror" aria-pressed="${S.mirror}" title="Mirror (M)">${ic('mirror')}Mirror</button>
    <div class="go"><div class="golabel"><b>${S.live ? 'Broadcasting' : 'Not broadcasting'}</b>${S.live ? 'to RedCast Camera' : 'Start to publish RedCast Camera'}</div><button class="golive ${S.live ? 'on' : ''}" data-act="live" aria-label="${S.live ? 'Stop broadcast' : 'Start broadcast'}" title="Space"><i></i></button></div></div>`;
 }
-const slider = (id, label, hint, min, max, val, fmt) => `<div class="sl"><div class="lbl"><label for="${id}">${label}</label><span class="hint">${hint || ''}</span></div><div class="srow"><span class="rng" style="--pn:${(val - min) / (max - min)}"><input type="range" id="${id}" data-bind="${id}" min="${min}" max="${max}" value="${val}" style="--p:${(val - min) / (max - min) * 100}%"></span><output id="${id}-o">${fmt(val)}</output></div></div>`;
+const slider = (id, label, hint, min, max, val, fmt) => `<div class="sl"><div class="lbl"><label for="${id}">${label}</label><span class="hint">${hint || ''}</span></div><div class="srow"><span class="rng" style="--pn:${(val - min) / (max - min)}"><input type="range" id="${id}" data-bind="${id}" min="${min}" max="${max}" value="${val}" style="--p:${(val - min) / (max - min) * 100}%"><span class="rl" aria-hidden="true"><i>${fmt(min)}</i><i>${fmt(Math.round((min + max) / 2))}</i><i>${fmt(max)}</i></span></span><output id="${id}-o">${fmt(val)}</output></div></div>`;
 const seg = (id, opts, val) => `<div class="seg" role="radiogroup" aria-label="${id}">${opts.map(([v, l]) => `<button role="radio" aria-checked="${v === val}" data-act="seg" data-id="${id}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const tile = (k, line, title, name, sub, on) => `<button class="tile" aria-pressed="${on}" data-act="tile" data-k="${k}" data-line="${line}"><span class="t">${title}<span class="sw ${on ? 'on' : ''}"></span></span><span class="n">${name}</span><span class="s">${sub}</span></button>`;
 function banners() {

@@ -135,27 +135,29 @@ touch gestures.
 Owner picked **Canon** from the interactive lab (`design/lab`, direction 4) and asked for two refinements, both specified here.
 The lab is the visual source of truth; when this text and the lab disagree, the lab wins and this text gets fixed.
 
-### 10.1 Camera-viewfinder language (revised the same day: the first, heavier "hardware" pass was rejected)
+### 10.1 Professional camera-UI language (third revision, 2026-12-20)
 
-Owner feedback: depth was asked for **buttons only**; gradients, lamps, metal knobs and shutter rings were too much and read as
-generated. Reference supplied by the owner: a flat camera-UI sheet (solid white value labels, corner brackets, tick rulers, flat ring
-record buttons). Everything below is flat unless stated.
+History: pass 1 was too "hardware" (gradients, lamps, metal), pass 2 still used large curves (pills, round knobs, round switches).
+Owner direction: rectangles with only a **slight softening**, professional like a camera maker's UI (Sony-style restraint), not a copy
+of anyone's layout. This is the spec; the lab (`design/lab`, Canon) is the visual truth.
 
 | Element | Recipe |
 |---|---|
-| Panels, tiles, readouts, inputs, preview frame | flat fills (`#101114`, `#17181b`, `#1f2024`), 1 px hairline borders. No inner shadows, no gradients |
-| **Buttons only** (Source, Size, Compare, Grid, Mirror, add-camera, dialog buttons, clickable chips) | vertical fill `#2b2d33 -> #25272c`, 1 px edge `#0d0e10`, 1 px top highlight `white @ 8 %`, 1 px soft under-shadow `black @ 45 %`. Pressed: fill `#1c1e22` and a 2 px inner top shadow. Nothing more |
-| Segmented control | flat channel with a faint inner shadow; the **selected option is the same small raised button** (the part the owner liked) |
-| Value labels (preview overlays: LIVE, Background blur, Lens, size/fps) | solid white `#f3f4f6`, dark text, 5 px radius, bold; LIVE is solid red with white text |
-| Preview | viewfinder **corner brackets** (rounded, 2 px, white at 85 %, 30 px legs, 14 px inset) and an optional **rule-of-thirds grid** (Grid button, preview only, never sent to the virtual camera) |
-| Sliders | **rulers**: major tick every 10 %, minor every 2 %, ticks red up to the value and grey after, a white **index triangle** under the value. No knob, no track |
-| Broadcast button | flat ring (3 px white) with a red disc inside; live = red rounded square inside (stop). No gradient, no metal, no glow |
-| Compare divider | 2 px white line with a flat rounded grip (10 x 34 px) |
-| Tiles | flat key with the original toggle switch; on = accent border and 9 % accent tint |
+| Radius | **4 px** panels/popups/cards, **3 px** buttons, tiles, inputs, segments, **2 px** labels, switches, status marks, pills, **5 px** dialogs. Nothing larger. Status marks are 8 px squares. No circles used as controls |
+| Lines | hairline outlines: 1 px `white @ 22 %` on interactive cells; hover raises it to 34-40 %; focus ring 2 px accent |
+| Fills | flat `#0c0d0f` ground, `#131416` panels, `#1a1b1e` raised. The only gradient is the 4 % vertical fill on buttons |
+| Buttons | outlined rectangle, fill `#25272b -> #212327`, 1 px top highlight `white @ 7 %`; pressed = `#17181b` with a 1 px inner top shadow; a pressed toggle (Compare, Grid, Mirror) gets an accent outline |
+| Segmented control | outlined rectangle; the selected option is the same small raised button |
+| Tiles | outlined cell, transparent; on = accent outline + 8 % accent tint; rectangular switch (30 x 16, 2 px radius) |
+| Readouts in the top bar | plain text separated by hairlines, **no box**; only pressable things (camera, GPU) are boxed |
+| Value labels on the picture | solid white `#f3f4f6`, dark bold text, 2 px radius; LIVE is solid red |
+| Preview | thin corner brackets (1.5 px, 26 px legs, 14 px inset, 3 px radius); optional thirds grid (preview only, never sent to the virtual camera) |
+| Sliders | an **exposure-style scale**: index marker (accent triangle) above, major tick every 10 %, minor every 2 %, three numbers below (min, middle, max) in monospace. Hit area 46 px |
+| Record key | 76 x 52 outlined rectangle (2 px white, 4 px radius); idle = red disc symbol, live = red stop square. Symbols may be round; controls are not |
+| Compare divider | 2 px white line with a small rectangular grip (10 x 30, 2 px radius) |
 
-Rules: **no glows, no radial or conic gradients, no lamps, no metal**; the only gradient anywhere is the 4 % button fill above.
-Slint recipe: a `Rectangle` per button with a 1 px highlight `Rectangle` on top and a `drop-shadow` of 1 px; the ruler is a `Path`/row of
-`Rectangle`s generated from the slider range; hit area of a ruler is 34 px tall even though the ticks are 14 px.
+Rules: no glows, no radial or conic gradients, no lamps, no metal, no pills, no circular buttons; one accent (red) used for state, never decoration.
+Slint recipe: `Rectangle` with `border-radius`, `border-width: 1px`; the scale is a row of `Rectangle`s generated from the slider range.
 
 ### 10.2 Help on hover and focus (what really changes)
 

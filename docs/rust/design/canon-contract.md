@@ -1,12 +1,12 @@
 ## Direction contract
 
-THESIS: A webcam-effects tool in the language of a camera viewfinder: flat graphite panels, solid white value labels, corner brackets, tick rulers, a flat ring record button, and depth only on buttons. It refuses effects for their own sake (glows, gradients, lamps, metal) and the costume of a themed world.
+THESIS: A webcam-effects tool with the restraint of a professional camera maker's UI: hairline-outlined rectangles with 2-4 px softening, status as plain text, solid white value labels, exposure-style scales, viewfinder brackets. It refuses curves (pills, circles, round knobs), effects for their own sake (glows, gradients, lamps, metal) and the costume of a themed world.
 
-OWN-WORLD: Graphite #0e0f11 to #2a2d32, red #e5484d, live red #f0382c. Only buttons are raised (1px light top edge, dark under-edge). Everything else is flat. Type: Geist, Geist Mono for numbers. Radius 10/7. No glows, no radial or conic gradients.
+OWN-WORLD: Graphite #0e0f11 to #2a2d32, red #e5484d, live red #f0382c. Only buttons carry a whisper of depth (1px top highlight). Everything else is flat and hairline-outlined. Type: Geist, Geist Mono for numbers. Radius 4/3/2. No glows, no radial or conic gradients, no pills.
 
 STORY: The user opens it, sees themselves with the effects on, checks the result with Compare, goes live with one press, and can hover any control for a moment to learn what it really changes and what it costs.
 
-FIRST VIEWPORT: Top bar (status readouts recessed, source and GPU as raised keys). Preview at the left with viewfinder corner brackets and white value labels. Under it the action bar: Source and Size keys, add-phone key, Compare and Mirror keys, Grid and Mirror keys, and the ring record button at the far right. Right column 372 px: tabs, six quick-effect tiles with switches, background mode segments, ruler sliders with a white index triangle, quality segments, four readouts.
+FIRST VIEWPORT: Top bar (status readouts recessed, source and GPU as raised keys). Preview at the left with viewfinder corner brackets and white value labels. Under it the action bar: Source and Size keys, add-phone key, Compare and Mirror keys, Grid and Mirror keys, and the rectangular record key at the far right. Right column 372 px: tabs, six quick-effect tiles with switches, background mode segments, scale sliders with an accent index marker and numbers, quality segments, four readouts.
 
 FORM: Chosen from the decision hand as the category standard (canon, kind: canon), position 4 of 4 presented in the lab. seed: f85525d5d4b6e5e9.
 
