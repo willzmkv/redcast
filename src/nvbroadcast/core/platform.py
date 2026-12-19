@@ -529,6 +529,10 @@ def get_gst_camera_caps(
             f"video/x-raw,width={width},height={height},"
             f"framerate={fps}/1"
         )
+    from nvbroadcast.video import network_camera
+    if network_camera.is_network_device(device):
+        # Phone / IP camera: decoded and rescaled to the configured size.
+        return network_camera.gst_source(device, width, height, fps)
     if device == "bridge:stdin":
         # MJPEG frames relayed over loopback by video/camera_bridge (WSL2 webcam).
         return (

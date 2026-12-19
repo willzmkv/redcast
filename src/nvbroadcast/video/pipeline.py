@@ -84,6 +84,7 @@ class VideoPipeline:
         self._capture_candidate_index = 0
         self._capture_retry_pending = False
         self._capture_started = False
+        self._net_retry_count = 0
         self._capture_generation = 0
         self._capture_error_reported_generation = None
         self._capture_cache_key: tuple[str, int, int, int] | None = None
@@ -353,6 +354,7 @@ class VideoPipeline:
         if self._capture_started:
             return
         self._capture_started = True
+        self._net_retry_count = 0
         key = self._capture_cache_key
         if key is None:
             return
@@ -742,6 +744,7 @@ class VideoPipeline:
         bus = self._pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect("message::error", self._on_error, generation)
+        bus.connect("message::eos", self._on_eos, generation)
 
         if vcam_enabled and IS_MACOS:
             self._setup_macos_virtual_camera()
@@ -834,6 +837,7 @@ class VideoPipeline:
         bus = self._pipeline.get_bus()
         bus.add_signal_watch()
         bus.connect("message::error", self._on_error, generation)
+        bus.connect("message::eos", self._on_eos, generation)
 
         if vcam_enabled:
             if IS_MACOS:
@@ -2300,6 +2304,8 @@ class VideoPipeline:
         ):
             return
         err, debug = msg.parse_error()
+        if self._retry_network_source():
+            return
         camera_source = (
             self._pipeline.get_by_name("camera_source")
             if self._pipeline is not None else None
@@ -2332,9 +2338,9 @@ class VideoPipeline:
         if self._capture_retry_pending:
             return
 
-        print(f"[RedCast] Capture error: {err.message}")
+        print(f"[RedCast] Capture error: {self._redact_source(err.message)}")
         if debug:
-            print(f"[RedCast] Debug: {debug}")
+            print(f"[RedCast] Debug: {self._redact_source(debug)}")
 
         # GPU-path capture failures (e.g. caps negotiation) fall back to the
         # legacy BGRA pipeline instead of leaving the camera dead.
@@ -2345,7 +2351,49 @@ class VideoPipeline:
             GLib.idle_add(self._queue_rebuild)
             return
 
-        self._fail_capture(err.message)
+        self._fail_capture(self._redact_source(err.message))
+
+    def _redact_source(self, text: str) -> str:
+        """Hide a network camera's address (it can carry credentials)."""
+        from nvbroadcast.video import network_camera
+        if network_camera.is_network_device(self._source_device):
+            try:
+                url = network_camera.url_from_device(self._source_device)
+                text = str(text).replace(url, network_camera.redact(url))
+            except ValueError:
+                pass
+        return text
+
+    _NET_MAX_RETRIES = 30
+
+    def _retry_network_source(self) -> bool:
+        """Reconnect a dropped phone / IP camera instead of ending the capture."""
+        from nvbroadcast.video import network_camera
+        if not network_camera.is_network_device(self._source_device):
+            return False
+        if self._capture_retry_pending or not self._running:
+            return False
+        self._net_retry_count += 1
+        if self._net_retry_count > self._NET_MAX_RETRIES:
+            return False
+        delay = min(2 * self._net_retry_count, 10)
+        print("[RedCast] Network camera "
+              f"{network_camera.redact(self._source_device)} unavailable; "
+              f"retry {self._net_retry_count}/{self._NET_MAX_RETRIES} in {delay}s",
+              flush=True)
+        GLib.timeout_add_seconds(
+            delay, self._network_retry_tick, self._capture_generation)
+        return True
+
+    def _network_retry_tick(self, generation: int) -> bool:
+        if generation == self._capture_generation and self._running:
+            self._queue_rebuild()
+        return False
+
+    def _on_eos(self, bus, msg, generation=None):
+        if generation is not None and generation != self._capture_generation:
+            return
+        self._retry_network_source()
 
     def _on_vcam_error(self, bus, msg):
         err, debug = msg.parse_error()

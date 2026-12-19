@@ -31,6 +31,7 @@ from nvbroadcast.core.constants import (
 from nvbroadcast.core import startup_trace
 from nvbroadcast.core.gpu import apply_cuda_blocking_sync
 from nvbroadcast.core.config import load_config, save_config
+from nvbroadcast.video.network_camera import label as camera_label
 from nvbroadcast.core.updates import (
     fetch_latest_release,
     is_newer_version,
@@ -1400,7 +1401,8 @@ class NVBroadcastApp(Adw.Application):
             return False
         if resolved_camera != camera_device:
             print(
-                f"[RedCast] Camera changed: {camera_device} -> {resolved_camera}",
+                "[RedCast] Camera changed: "
+                f"{camera_label(camera_device)} -> {camera_label(resolved_camera)}",
                 flush=True,
             )
             camera_device = resolved_camera
@@ -1489,7 +1491,8 @@ class NVBroadcastApp(Adw.Application):
             self._video_pipeline.prepare_recording_codecs()
 
             w, h = self.config.video.width, self.config.video.height
-            status = f"Streaming: {camera_device} {w}x{h}@{self.config.video.fps}fps"
+            status = (f"Streaming: {camera_label(camera_device)} "
+                      f"{w}x{h}@{self.config.video.fps}fps")
             if (
                 self._vcam_available
                 and self._video_pipeline.virtual_camera_active
@@ -3548,7 +3551,7 @@ class NVBroadcastApp(Adw.Application):
             self.start_pipeline(device, self.config.video.output_format)
         elif self._window:
             self._window.set_status(
-                f"Camera: {device} {self.config.video.width}x"
+                f"Camera: {camera_label(device)} {self.config.video.width}x"
                 f"{self.config.video.height}@{self.config.video.fps}fps"
             )
 

@@ -17,6 +17,7 @@ from nvbroadcast.core.constants import (
     VIRTUAL_CAM_LABEL,
 )
 from nvbroadcast.core.platform import IS_MACOS, running_in_flatpak
+from nvbroadcast.video import network_camera
 
 _MJPEG_FORMATS = {"MJPG", "JPEG"}
 _RAW_FORMATS = {
@@ -477,6 +478,23 @@ def _parse_v4l2_format_modes(output: str) -> list[dict]:
 BRIDGE_DEVICE = "bridge:stdin"
 
 
+def saved_network_cameras() -> list[dict[str, str]]:
+    """Phone / IP cameras the user added, as camera-list entries."""
+    try:
+        from nvbroadcast.core.config import load_config
+        entries = load_config().video.network_cameras
+    except Exception:
+        return []
+    cameras = []
+    for entry in entries:
+        parsed = network_camera.decode_saved(entry)
+        if parsed is not None:
+            name, url = parsed
+            cameras.append({"name": f"{name} (network)",
+                            "device": network_camera.device_for(url)})
+    return cameras
+
+
 def camera_bridge_mode() -> tuple[int, int, int] | None:
     """Parse REDCAST_CAMERA_BRIDGE='WxH@FPS' (MJPEG frames on stdin), else None.
 
@@ -500,6 +518,8 @@ def list_camera_format_modes(device: str = "/dev/video0") -> list[dict]:
     if device == BRIDGE_DEVICE and (bridge := camera_bridge_mode()):
         return [{"format": "MJPG", "width": bridge[0], "height": bridge[1],
                  "fps": [bridge[2]]}]
+    if network_camera.is_network_device(device):
+        return network_camera.format_modes()
 
     try:
         result = subprocess.run(
@@ -729,6 +749,12 @@ def is_usable_camera_device(device: str, name: str = "") -> bool:
         return bool(device or name) and not _is_virtual_camera_name(name)
     if device == BRIDGE_DEVICE:
         return camera_bridge_mode() is not None
+    if network_camera.is_network_device(device):
+        try:
+            network_camera.url_from_device(device)
+        except ValueError:
+            return False
+        return True
     if not device.startswith("/dev/video"):
         return False
     if _is_virtual_camera_name(name):
@@ -795,6 +821,7 @@ def list_camera_devices() -> list[dict[str, str]]:
     cameras = []
     if camera_bridge_mode():
         cameras.append({"device": BRIDGE_DEVICE, "name": "Host webcam (bridge)"})
+    cameras.extend(saved_network_cameras())
     try:
         result = subprocess.run(
             ["v4l2-ctl", "--list-devices"],

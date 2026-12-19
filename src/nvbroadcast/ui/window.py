@@ -910,6 +910,13 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._camera_refresh_btn.add_css_class("flat")
         self._camera_refresh_btn.connect("clicked", self._on_camera_refresh_clicked)
         camera_row.append(self._camera_refresh_btn)
+        self._camera_add_btn = Gtk.Button(
+            icon_name="list-add-symbolic",
+            tooltip_text="Add a phone or network camera",
+        )
+        self._camera_add_btn.add_css_class("flat")
+        self._camera_add_btn.connect("clicked", self._on_camera_add_clicked)
+        camera_row.append(self._camera_add_btn)
         input_card.append(camera_row)
 
         # Query camera capabilities
@@ -3386,6 +3393,10 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
     def _on_camera_refresh_unmapped(self, *_args) -> None:
         self._camera_refresh_mapped = False
         self.stop_camera_refresh()
+
+    def _on_camera_add_clicked(self, _button) -> None:
+        from nvbroadcast.ui.network_camera_dialog import NetworkCameraDialog
+        NetworkCameraDialog(self, self._app).present()
 
     def _on_camera_refresh_clicked(self, _button) -> None:
         self._cancel_camera_refresh_timer()

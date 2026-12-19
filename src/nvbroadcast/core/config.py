@@ -40,6 +40,8 @@ class BeautyConfig:
 @dataclass
 class VideoConfig:
     camera_device: str = "/dev/video0"
+    # Phone / IP cameras: "name<TAB>url" entries (see video/network_camera.py)
+    network_cameras: list = field(default_factory=list)
     vcam_device: str = VIRTUAL_CAM_DEVICE
     width: int = 1280
     height: int = 720
@@ -230,6 +232,7 @@ def build_default_config(existing: AppConfig | None = None) -> AppConfig:
     default.auto_mode = existing.auto_mode
     default.ui_card_expanded = dict(existing.ui_card_expanded)
     default.video.vcam_device = existing.video.vcam_device
+    default.video.network_cameras = list(existing.video.network_cameras)
     default.hotkeys = HotkeyConfig(
         **{
             key: getattr(existing.hotkeys, key)
@@ -265,6 +268,11 @@ def _config_from_toml(data: dict) -> AppConfig:
                 continue
             if hasattr(config.video, k):
                 setattr(config.video, k, v)
+        saved = config.video.network_cameras
+        config.video.network_cameras = [
+            entry for entry in (saved if isinstance(saved, list) else [])
+            if isinstance(entry, str) and len(entry) <= 700
+        ][:32]
         if config.video.auto_frame_mode not in ("center", "stable"):
             config.video.auto_frame_mode = "center"
         if config.video.eye_contact_mode not in ("natural", "gaze_lock"):
@@ -423,6 +431,8 @@ def _config_to_toml(config: AppConfig) -> str:
         "",
         "[video]",
         f'camera_device = "{v.camera_device}"',
+        "network_cameras = [" + ", ".join(
+            _toml_string(entry) for entry in v.network_cameras) + "]",
         f'vcam_device = "{v.vcam_device}"',
         f"width = {v.width}",
         f"height = {v.height}",
