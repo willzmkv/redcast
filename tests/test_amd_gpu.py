@@ -33,6 +33,7 @@ def test_rocminfo_gpu_parsing(monkeypatch):
 
 
 def test_wsl_fallback_uses_rocminfo_when_no_drm_sysfs(monkeypatch):
+    amd_gpu._detect_amd_gpus_cached.cache_clear()
     monkeypatch.setattr(amd_gpu, "_sysfs_cards", lambda: [])
     monkeypatch.setattr(amd_gpu, "_rocminfo_gpus",
                         lambda: [{"name": "AMD Radeon RX 7700 XT", "gfx": "gfx1101", "mb": 12272}])
@@ -51,3 +52,13 @@ def test_sysfs_stats_are_read(tmp_path):
     (dev / "hwmon" / "hwmon3" / "temp1_input").write_text("61000\n")
     gpu = amd_gpu.AmdGpu(0, "x", 12288, "gfx1101", "amdgpu", str(tmp_path))
     assert amd_gpu.read_amd_stats(gpu) == (37, 2048, 12288, 61)
+
+
+def test_detection_runs_once(monkeypatch):
+    amd_gpu._detect_amd_gpus_cached.cache_clear()
+    calls = []
+    monkeypatch.setattr(amd_gpu, "_detect_amd_gpus", lambda: calls.append(1) or [])
+    amd_gpu.detect_amd_gpus()
+    amd_gpu.detect_amd_gpus()
+    assert len(calls) == 1
+    amd_gpu._detect_amd_gpus_cached.cache_clear()

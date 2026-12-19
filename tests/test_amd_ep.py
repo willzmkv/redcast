@@ -1,3 +1,5 @@
+import pytest
+
 from nvbroadcast.video import amd_ep
 
 
@@ -52,3 +54,29 @@ def test_fp16_flag_reaches_provider_options(monkeypatch, tmp_path):
     f32 = amd_ep.migraphx_providers("/m/isnet.onnx", "fp32")[0][1]
     assert f16["migraphx_fp16_enable"] == 1 and f32["migraphx_fp16_enable"] == 0
     assert f16["migraphx_model_cache_dir"] != f32["migraphx_model_cache_dir"]
+
+
+def test_inference_policy_follows_mode_not_compositor(monkeypatch):
+    pytest.importorskip("cv2")
+    from nvbroadcast.video import effects
+
+    monkeypatch.setattr(amd_ep, "gpu_inference_available", lambda: True)
+    assert effects._resolve_cpu_inference("cpu") is True       # CPU modes stay CPU
+    assert effects._resolve_cpu_inference("vulkan") is False   # AMD GPU modes: GPU
+    monkeypatch.setattr(amd_ep, "gpu_inference_available", lambda: False)
+    assert effects._resolve_cpu_inference("vulkan") is True    # no ROCm: CPU + Vulkan blend
+    assert effects._resolve_cpu_inference("cupy") is False
+
+
+def test_negative_verdict_expires_but_positive_does_not(tmp_path):
+    import json
+    import time
+
+    path = tmp_path / "v.json"
+    amd_ep._write_verdict(path, "k", False)
+    assert amd_ep._read_verdict(path, "k") is False
+    path.write_text(json.dumps({"key": "k", "ok": False, "ts": time.time() - 7200}))
+    assert amd_ep._read_verdict(path, "k") is None             # retried after TTL
+    path.write_text(json.dumps({"key": "k", "ok": True, "ts": 0}))
+    assert amd_ep._read_verdict(path, "k") is True
+    assert amd_ep._read_verdict(path, "other-key") is None

@@ -44,7 +44,8 @@ _MODEL_CHILD_CODE = (
     "i = s.get_inputs()[0]\n"
     "shape = [d if isinstance(d, int) else 1 for d in i.shape]\n"
     "s.run(None, {i.name: np.zeros(shape, np.float32)})\n"
-    "print('REDCAST_MIGRAPHX_OK')\n"
+    "print('REDCAST_MIGRAPHX_OK', flush=True)\n"
+    "import os; os._exit(0)\n"
 )
 _CHILD_CODE = (
     "import numpy as np, onnxruntime as ort\n"
@@ -54,7 +55,8 @@ _CHILD_CODE = (
     "providers=['MIGraphXExecutionProvider'])\n"
     "assert s.get_providers()[0] == 'MIGraphXExecutionProvider'\n"
     "s.run(None, {'input': np.zeros((1, 4), np.float32)})\n"
-    "print('REDCAST_MIGRAPHX_OK')\n"
+    "print('REDCAST_MIGRAPHX_OK', flush=True)\n"
+    "import os; os._exit(0)\n"
 )
 
 
@@ -103,6 +105,44 @@ def gpu_inference_available() -> bool:
     return migraphx_usable()[0]
 
 
+_NEGATIVE_TTL_S = 3600.0   # a failed probe is retried after an hour
+
+
+def _read_verdict(path: Path, key: str) -> bool | None:
+    """Cached verdict for ``key``; failures expire so a transient error heals."""
+    import time
+
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if cached.get("key") != key:
+        return None
+    if cached.get("ok"):
+        return True
+    if time.time() - float(cached.get("ts", 0)) > _NEGATIVE_TTL_S:
+        return None
+    return False
+
+
+def _write_verdict(path: Path, key: str, ok: bool, detail: str = "") -> None:
+    import time
+
+    try:
+        path.write_text(json.dumps({"key": key, "ok": ok, "detail": detail,
+                                    "ts": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def warm_probe_async() -> None:
+    """Resolve the AMD GPU verdict in the background at app start."""
+    import threading
+
+    threading.Thread(target=gpu_inference_available, daemon=True,
+                     name="redcast-amd-probe").start()
+
+
 def migraphx_usable() -> tuple[bool, str]:
     """True when MIGraphX EP can run a tiny graph; verdict cached on disk."""
     try:
@@ -116,12 +156,9 @@ def migraphx_usable() -> tuple[bool, str]:
         return False, "nenhuma GPU ROCm detectada"
     key = f"{ort.__version__}|{gfx}"
     verdict_file = _cache_dir() / "probe.json"
-    try:
-        cached = json.loads(verdict_file.read_text(encoding="utf-8"))
-        if cached.get("key") == key:
-            return bool(cached["ok"]), str(cached.get("detail", ""))
-    except (OSError, ValueError, KeyError):
-        pass
+    known = _read_verdict(verdict_file, key)
+    if known is not None:
+        return known, "cache"
     try:
         done = subprocess.run(
             [sys.executable, "-c", _CHILD_CODE], env=child_env(gfx),
@@ -130,25 +167,20 @@ def migraphx_usable() -> tuple[bool, str]:
         ok = "REDCAST_MIGRAPHX_OK" in done.stdout
         detail = "ok" if ok else f"código {done.returncode}: {done.stderr.strip()[-200:]}"
     except subprocess.TimeoutExpired:
-        ok, detail = False, "timeout na sonda"
-    try:
-        verdict_file.write_text(json.dumps({"key": key, "ok": ok, "detail": detail}),
-                                encoding="utf-8")
-    except OSError:
-        pass
+        return False, "timeout na sonda"        # not cached: retried next start
+    _write_verdict(verdict_file, key, ok, detail)
     return ok, detail
 
 
 def _model_usable(model_path: str, cache: Path, gfx: str, precision: str) -> bool:
     """Run the real model once in a child; a hard abort only kills the child."""
     verdict_file = cache / f"probe-{precision}.json"
-    stamp = f"{Path(model_path).stat().st_size}|{gfx}|{precision}"
-    try:
-        cached = json.loads(verdict_file.read_text(encoding="utf-8"))
-        if cached.get("key") == stamp:
-            return bool(cached["ok"])
-    except (OSError, ValueError, KeyError):
-        pass
+    import onnxruntime as ort
+
+    stamp = f"{Path(model_path).stat().st_size}|{gfx}|{precision}|{ort.__version__}"
+    known = _read_verdict(verdict_file, stamp)
+    if known is not None:
+        return known
     try:
         done = subprocess.run(
             [sys.executable, "-c", _MODEL_CHILD_CODE, str(model_path), str(cache), precision],
@@ -157,11 +189,8 @@ def _model_usable(model_path: str, cache: Path, gfx: str, precision: str) -> boo
         )
         ok = "REDCAST_MIGRAPHX_OK" in done.stdout
     except subprocess.TimeoutExpired:
-        ok = False
-    try:
-        verdict_file.write_text(json.dumps({"key": stamp, "ok": ok}), encoding="utf-8")
-    except OSError:
-        pass
+        return False                            # not cached: retried next start
+    _write_verdict(verdict_file, stamp, ok)
     return ok
 
 

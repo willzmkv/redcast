@@ -9,6 +9,7 @@ utilisation is unavailable.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -90,7 +91,17 @@ def _sysfs_cards() -> list[Path]:
     return cards
 
 
+@functools.lru_cache(maxsize=1)
+def _detect_amd_gpus_cached() -> tuple[AmdGpu, ...]:
+    return tuple(_detect_amd_gpus())
+
+
 def detect_amd_gpus() -> list[AmdGpu]:
+    """AMD GPUs; hardware does not change at runtime, so rocminfo runs once."""
+    return list(_detect_amd_gpus_cached())
+
+
+def _detect_amd_gpus() -> list[AmdGpu]:
     """AMD GPUs, discrete first (largest VRAM), as used for the GPU selector."""
     roc = _rocminfo_gpus()
     gpus: list[AmdGpu] = []

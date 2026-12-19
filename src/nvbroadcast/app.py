@@ -148,6 +148,13 @@ class NVBroadcastApp(Adw.Application):
             application_id=APP_ID,
             flags=Gio.ApplicationFlags.FLAGS_NONE,
         )
+        # Resolve the AMD GPU verdict in the background while the window builds,
+        # so the first-run wizard does not wait on the probe on the UI thread.
+        try:
+            from nvbroadcast.video.amd_ep import warm_probe_async
+            warm_probe_async()
+        except Exception:
+            pass
         self.add_main_option(
             "minimized", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
             "Start hidden in the system tray (show the window if unavailable)", None,
@@ -529,7 +536,7 @@ class NVBroadcastApp(Adw.Application):
 
         # Apply profile
         self.config.auto_mode = False
-        self.config.compute_focus = "cpu" if compositing in ("cpu", "vulkan") else "gpu"
+        self.config.compute_focus = "cpu" if compositing == "cpu" else "gpu"
         self._pending_auto_mode_gpu = None
         self._pending_compute_focus = None
         self._pending_auto_start_gpu = None
@@ -1987,6 +1994,11 @@ class NVBroadcastApp(Adw.Application):
                     continue
             modes.append(mode_key)
 
+        if self._amd_gpu_inference() and any(m in _VULKAN_AUTO_MODES for m in modes):
+            # The GPU runs the network: Auto steps down through the AMD GPU
+            # modes only and never into the CPU modes.
+            modes = [m for m in modes if m not in _CPU_AUTO_MODES]
+
         focus = self._compute_focus()
         if focus == "cpu":
             cpu_modes = [mode for mode in _CPU_AUTO_MODES if mode in modes]
@@ -2000,17 +2012,21 @@ class NVBroadcastApp(Adw.Application):
     def _vulkan_modes_usable(self) -> bool:
         """RedCast: Vulkan modes join the auto ladder only on a Vulkan GPU."""
         snapshot = getattr(self, "_mode_capabilities_snapshot", None)
+        caps = None
         if (
             isinstance(snapshot, tuple) and len(snapshot) == 2
             and isinstance(snapshot[1], dict) and "has_vulkan" in snapshot[1]
         ):
-            return bool(snapshot[1]["has_vulkan"] or snapshot[1].get("has_amd_inference"))
-        try:
-            from nvbroadcast.core.config import detect_system_capabilities
-            caps = detect_system_capabilities(self.config.compute_gpu, probe_cuda=False)
-            return bool(caps.get("has_vulkan") or caps.get("has_amd_inference"))
-        except Exception:
-            return False
+            caps = snapshot[1]
+        else:
+            try:
+                from nvbroadcast.core.config import detect_system_capabilities
+                caps = detect_system_capabilities(self.config.compute_gpu, probe_cuda=False)
+            except Exception:
+                return False
+        if caps.get("has_nvidia"):
+            return False   # NVIDIA machines keep the CUDA ladder; no AMD modes
+        return bool(caps.get("has_vulkan") or caps.get("has_amd_inference"))
 
     def _preferred_auto_mode(self) -> str:
         """Pick the best stable starting mode for the current hardware."""
@@ -2340,6 +2356,9 @@ class NVBroadcastApp(Adw.Application):
             or self._pending_start is not None
             or self._pipeline_teardown is not None
             or not self._any_video_effects_active()
+            # A GPU engine still compiling (or a backend swap in flight) makes
+            # FPS look low for a reason a lower mode would not fix.
+            or self._video_effects.engine_preparing()
         ):
             self._auto_tune_low_streak = 0
             self._auto_tune_high_streak = 0

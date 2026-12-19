@@ -160,6 +160,19 @@ def _cpu_intra_op_threads() -> int | None:
     return min(requested, cpus)
 
 
+def _resolve_cpu_inference(compositing: str) -> bool:
+    """Whether neural inference runs on the CPU for a compositing mode.
+
+    "cpu" modes are strictly CPU. "vulkan" (RedCast AMD GPU modes) run inference
+    on the GPU when MIGraphX is usable and on the CPU otherwise; the compositor
+    choice never decides the inference device.
+    """
+    if compositing == "vulkan":
+        from nvbroadcast.video import amd_ep
+        return not amd_ep.gpu_inference_available()
+    return compositing == "cpu"
+
+
 def _create_session(model_path: str, gpu_index: int,
                     use_tensorrt: bool = False,
                     cpu_only: bool = False,
@@ -728,9 +741,11 @@ class _RVMBackend:
                 use_tensorrt=False,
                 cpu_only=self._cpu_only,
             )
-            if self.session.get_providers()[0] == "CPUExecutionProvider":
-                # AMD: run RVM on the GPU via MIGraphX (static-shape copies are
-                # compiled in the background; the CPU session covers the gap).
+            if (not self._cpu_only
+                    and self.session.get_providers()[0] == "CPUExecutionProvider"):
+                # AMD GPU modes only: run RVM through MIGraphX (static-shape
+                # copies; the CPU session covers the first compile). CPU modes
+                # (cpu_only) must never touch the GPU.
                 from nvbroadcast.video import amd_rvm
                 if amd_rvm.rvm_gpu_enabled():
                     self.session = amd_rvm.MigraphxRvmSession(
@@ -1313,6 +1328,9 @@ class _RVMBackend:
             print("[RedCast] RVM recurrent states reset", flush=True)
 
     def cleanup(self):
+        closer = getattr(self.session, "close", None)
+        if callable(closer):
+            closer()        # AMD engine wrapper: stop starting new builds
         self._release_active_session()
         self._r1 = self._r2 = self._r3 = self._r4 = None
         self._state_input_shape = None
@@ -1438,7 +1456,8 @@ class _SingleFrameBackend:
             except Exception as exc:
                 if infer_size == requested_size and not self._cpu_fallback_active:
                     message = str(exc).lower()
-                    if any(token in message for token in ("memory", "cuda", "cudnn", "bfcarena", "allocate")):
+                    if any(token in message for token in ("memory", "cuda", "cudnn", "bfcarena", "allocate",
+                                                     "hip", "migraphx", "rocm")):
                         self._fallback_to_cpu(exc)
                         outputs = self.session.run(None, {input_name: blob})
                         self._input_size_current = infer_size
@@ -1827,7 +1846,7 @@ class VideoEffects:
         # CPU processing modes must govern inference as well as compositing.
         # Keeping this separate from the concrete ORT session lets a live mode
         # change build and warm the replacement before swapping it in.
-        self._cpu_inference = compositing in ("cpu", "vulkan")  # RedCast: vulkan keeps CPU inference
+        self._cpu_inference = _resolve_cpu_inference(compositing)
         self._edge_config = edge_config
         self._use_tensorrt = False   # Zeus/Killer mode
         self._use_fused_kernel = False  # DocZeus/Killer mode
@@ -2202,6 +2221,16 @@ class VideoEffects:
         """Desaturate the blurred background (0 = full color, 1 = gray)."""
         self._blur_desaturate = max(0.0, min(1.0, value))
 
+    def engine_preparing(self) -> bool:
+        """True while a backend swap or an AMD GPU engine compile is in flight."""
+        if self._engine_reload_in_progress:
+            return True
+        try:
+            from nvbroadcast.video import amd_rvm
+            return amd_rvm.engines_building()
+        except Exception:
+            return False
+
     def set_precision(self, precision: str):
         """Set AMD MIGraphX precision (fp32/fp16); rebuilds heavy-model sessions."""
         from nvbroadcast.video import amd_ep
@@ -2404,6 +2433,12 @@ class VideoEffects:
                             backend.infer(warm_frame, warm_frame.shape[1], warm_frame.shape[0])
                         except Exception as warm_error:
                             raise RuntimeError(f"backend warmup failed: {warm_error}") from warm_error
+                        waiter = getattr(getattr(backend, "session", None),
+                                         "wait_gpu_ready", None)
+                        if callable(waiter):
+                            # AMD: keep serving the previous backend until the new
+                            # GPU engine exists; never swap in a degraded picture.
+                            waiter(cancel=lambda: generation != self._engine_reload_generation)
                         if isinstance(backend, _RVMBackend):
                             msg = backend._session_description()
 
@@ -3782,7 +3817,11 @@ class VideoEffects:
         self._pipe_prev2 = (
             (stage1[0], matte_future, width, height) if matte_future is not None else None)
         if stage2 is None or (stage2[2], stage2[3]) != (width, height):
-            return frame  # warm-up or size change: pass the frame through untouched
+            # Warm-up or size change: nothing is composited yet. Never show the
+            # real background (privacy); a black frame lasts ~2 frames.
+            blank = np.zeros_like(frame)
+            blank[:, :, 3] = 255
+            return blank
         out_frame, out_matte, out_w, out_h = stage2
         try:
             prepared = out_matte.result()
@@ -4836,9 +4875,10 @@ class VideoEffects:
             # resets happen during normal use and must not repeat failed attempts.
             self._temporal_gpu_kernels = {}
             self._temporal_gpu_failed_devices = set()
-            # "vulkan" (RedCast) accelerates compositing only: inference stays on
-            # the ONNX CPU provider, exactly like the "cpu" mode.
-            self._cpu_inference = self._compositing in ("cpu", "vulkan")
+            # RedCast: the inference device follows the mode's policy, not the
+            # compositor ("cpu" modes are strictly CPU; "vulkan" modes use the AMD
+            # GPU for inference when ROCm/MIGraphX is usable).
+            self._cpu_inference = _resolve_cpu_inference(self._compositing)
             self._pipeline_enabled = (
                 self._compositing == "vulkan"
                 and os.environ.get("REDCAST_PIPELINE", "1") != "0"

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from nvbroadcast.video import amd_ep, amd_rvm
 
@@ -19,6 +20,18 @@ class _FakeSession:
         return []
 
 
+@pytest.fixture(autouse=True)
+def _clean_state():
+    for store in (amd_rvm._registry, amd_rvm._failed):
+        store.clear()
+    amd_rvm._building.clear()
+    amd_rvm._prewarmed.clear()
+    yield
+    for store in (amd_rvm._registry, amd_rvm._failed):
+        store.clear()
+    amd_rvm._building.clear()
+
+
 def _inputs(h=360, w=640, ratio=0.25):
     z = np.zeros((1, 1, 1, 1), np.float32)
     return {"src": np.zeros((1, 3, h, w), np.float32), "r1i": z, "r2i": z,
@@ -34,32 +47,89 @@ def _wrapper(monkeypatch):
     return wrapper, cpu, started
 
 
+def _ready(wrapper, session, shapes, key=(360, 640, 0.25)):
+    amd_rvm._registry[wrapper._engine_key(key)] = (session, shapes)
+
+
 def test_unknown_size_runs_on_cpu_and_starts_one_build(monkeypatch):
     wrapper, cpu, started = _wrapper(monkeypatch)
     assert wrapper.run(["pha"], _inputs()) == ["cpu"]
     assert wrapper.get_providers()[0] == "CPUExecutionProvider"
     wrapper.run(["pha"], _inputs())
-    assert len({tuple(k) for k in started}) <= 1
+    assert started == [(360, 640, 0.25)]
 
 
 def test_ready_size_runs_on_gpu_with_state_shapes_fixed(monkeypatch):
     wrapper, cpu, _ = _wrapper(monkeypatch)
     gpu = _FakeSession("gpu")
     shapes = [[1, 16, 90, 160], [1, 20, 45, 80], [1, 40, 23, 40], [1, 64, 12, 20]]
-    wrapper._ready[(360, 640, 0.25)] = (gpu, shapes)
+    _ready(wrapper, gpu, shapes)
     assert wrapper.run(["pha"], _inputs()) == ["gpu"]
     assert wrapper.get_providers()[0] == "MIGraphXExecutionProvider"
     assert list(gpu.last_feeds["r1i"].shape) == shapes[0]
     assert "downsample_ratio" not in gpu.last_feeds
 
 
-def test_gpu_failure_falls_back_to_cpu(monkeypatch):
+def test_new_wrapper_reuses_ready_engine(monkeypatch):
+    """Changing quality builds a new backend; it must not lose ready engines."""
+    first, _, _ = _wrapper(monkeypatch)
+    _ready(first, _FakeSession("gpu"), [[1, 1, 1, 1]] * 4)
+    second, _, started = _wrapper(monkeypatch)
+    assert second.gpu_ready() is False          # nothing run yet
+    assert second.run(["pha"], _inputs()) == ["gpu"]
+    assert second.gpu_ready() is True and started == []
+
+
+def test_gpu_failure_falls_back_to_full_rate_cpu(monkeypatch):
     wrapper, cpu, _ = _wrapper(monkeypatch)
 
     class _Boom(_FakeSession):
         def run(self, names, feeds):
             raise RuntimeError("boom")
 
-    wrapper._ready[(360, 640, 0.25)] = (_Boom("gpu"), [[1, 1, 1, 1]] * 4)
+    _ready(wrapper, _Boom("gpu"), [[1, 1, 1, 1]] * 4)
     assert wrapper.run(["pha"], _inputs()) == ["cpu"]
-    assert (360, 640, 0.25) in wrapper._failed
+    calls = []
+    real = cpu.run
+    cpu.run = lambda names, feeds: (calls.append(1), real(names, feeds))[1]
+    for _ in range(5):
+        wrapper.run(["pha"], _inputs())
+    assert len(calls) == 5                      # failed engine: no throttling
+
+
+def test_cpu_fallback_is_throttled_only_while_compiling(monkeypatch):
+    wrapper, cpu, _ = _wrapper(monkeypatch)
+    amd_rvm._building.add(wrapper._engine_key((360, 640, 0.25)))
+    calls = []
+    real = cpu.run
+    cpu.run = lambda names, feeds: (calls.append(1), real(names, feeds))[1]
+    for _ in range(8):
+        assert wrapper.run(["pha"], _inputs()) == ["cpu"]
+    assert len(calls) == 3  # frames 1, 4 and 8 hit the CPU, the rest reuse the matte
+
+
+def test_wait_gpu_ready_reports_ready_failed_and_cancel(monkeypatch):
+    wrapper, _, _ = _wrapper(monkeypatch)
+    wrapper.run(["pha"], _inputs())
+    assert wrapper.wait_gpu_ready(cancel=lambda: True, timeout=1) is False
+    amd_rvm._failed[wrapper._engine_key((360, 640, 0.25))] = "x"
+    assert wrapper.wait_gpu_ready(timeout=1) is False
+    amd_rvm._failed.clear()
+    _ready(wrapper, _FakeSession("gpu"), [[1, 1, 1, 1]] * 4)
+    assert wrapper.wait_gpu_ready(timeout=1) is True
+
+
+def test_closed_wrapper_does_not_start_builds(monkeypatch):
+    wrapper, _, started = _wrapper(monkeypatch)
+    wrapper.close()
+    wrapper.run(["pha"], _inputs())
+    assert started == []
+
+
+def test_cache_path_includes_model_runtime_and_gpu(monkeypatch, tmp_path):
+    monkeypatch.setattr(amd_ep, "_cache_dir", lambda: tmp_path)
+    a = amd_rvm.cache_path("/m/rvm_mobilenetv3_fp32.onnx", 360, 640, 0.5, "fp16", "gfx1101")
+    b = amd_rvm.cache_path("/m/rvm_resnet50_fp32.onnx", 360, 640, 0.5, "fp16", "gfx1101")
+    c = amd_rvm.cache_path("/m/rvm_resnet50_fp32.onnx", 360, 640, 0.5, "fp16", "gfx1030")
+    assert len({a, b, c}) == 3
+    assert "gfx1101" in str(a) and "fp16" in str(a)
