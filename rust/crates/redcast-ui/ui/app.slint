@@ -462,6 +462,37 @@ export component AppWindow inherits Window {
     in-out property <bool> dialog-open: false;
     in-out property <bool> breath: false;
     callback add-source(string) -> string;
+    // every user-driven change of an engine setting; the Rust binding maps the name to an API call
+    callback ui-changed(string);
+    // filled from the engine state when connected
+    in property <string> engine-status: "";
+    in property <string> gpu-text: "RX 7700 XT   fp16 / 3.1 GB";
+    in property <string> mode-text: "1280x720 / 30";
+    in property <string> toast-text: "";
+    in property <bool> has-compare: true;
+    // standalone prototype mode (synthetic picture and caption); false when bound to an engine
+    in property <bool> demo: true;
+    in property <[string]> sizes: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"];
+    in-out property <int> size-idx: 0;
+    changed live => { root.ui-changed("live"); }
+    changed bg-on => { root.ui-changed("bg-on"); }
+    changed bg-mode => { root.ui-changed("bg-mode"); }
+    changed quality => { root.ui-changed("quality"); }
+    changed lens-on => { root.ui-changed("lens-on"); }
+    changed lens-look => { root.ui-changed("lens-look"); }
+    changed frame-on => { root.ui-changed("frame-on"); }
+    changed eye-on => { root.ui-changed("eye-on"); }
+    changed relight-on => { root.ui-changed("relight-on"); }
+    changed beauty-on => { root.ui-changed("beauty-on"); }
+    changed mirror-on => { root.ui-changed("mirror-on"); }
+    changed blur => { root.ui-changed("blur"); }
+    changed soft => { root.ui-changed("soft"); }
+    changed dist => { root.ui-changed("dist"); }
+    changed zoom => { root.ui-changed("zoom"); }
+    changed vig => { root.ui-changed("vig"); }
+    changed sharp => { root.ui-changed("sharp"); }
+    changed source-idx => { root.ui-changed("source-idx"); }
+    changed size-idx => { root.ui-changed("size-idx"); }
     Timer { interval: 800ms; running: root.live; triggered => { root.breath = !root.breath; } }
     changed tab => { Tips.hide(); }
 
@@ -487,11 +518,11 @@ export component AppWindow inherits Window {
                         Text { text: "RedCast"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; vertical-alignment: center; }
                     }
                 }
-                Btn { text: root.sources[root.source-idx] + "   1280x720 / 30"; y: 7px; height: 34px; clicked => { root.source-idx = Math.mod(root.source-idx + 1, root.sources.length); } help-title: "Camera"; help-body: "The active camera and its mode. Click to switch to the next source."; }
-                Btn { text: "RX 7700 XT   fp16 / 3.1 GB"; y: 7px; height: 34px; clicked => { root.tab = 3; } help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
+                Btn { text: root.sources[root.source-idx] + "   " + root.mode-text; y: 7px; height: 34px; clicked => { root.source-idx = Math.mod(root.source-idx + 1, root.sources.length); } help-title: "Camera"; help-body: "The active camera and its mode. Click to switch to the next source."; }
+                Btn { text: root.gpu-text; y: 7px; height: 34px; clicked => { root.tab = 3; } help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
                 Rectangle { horizontal-stretch: 1; }
                 Rectangle { width: 8px; height: 8px; y: 20px; background: Theme.accent; opacity: root.live ? (root.breath ? 1.0 : 0.35) : 0.35; animate opacity { duration: 800ms; easing: ease-in-out; } }
-                Text { text: root.live ? "RedCast Camera  live" : "RedCast Camera  idle"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
+                Text { text: root.engine-status != "" ? root.engine-status : (root.live ? "RedCast Camera  live" : "RedCast Camera  idle"); color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
                 Text { text: fps-text + " fps  /  39 ms"; color: Theme.dim; font-family: Theme.num; font-weight: 500; font-size: 13.5px; vertical-alignment: center; }
             }
         }
@@ -562,10 +593,11 @@ export component AppWindow inherits Window {
                             if root.bg-on: Label { text: root.bg-mode == 0 ? "Background blur" : (root.bg-mode == 1 ? "Background replace" : "Background remove"); }
                             if root.lens-on: Label { text: "Lens: " + (root.lens-look == 1 ? "Webcam wide-angle fix" : (root.lens-look == 2 ? "Phone ultra-wide fix" : (root.lens-look == 3 ? "DSLR portrait" : "Custom"))); }
                         }
-                        Label { x: parent.width - 50px - self.width; y: parent.height - 18px - 22px; text: "1280x720 / 30 fps"; }
+                        Label { x: parent.width - 50px - self.width; y: parent.height - 18px - 22px; text: root.mode-text + " fps"; }
+                        if root.toast-text != "": Label { x: (parent.width - self.width) / 2; y: parent.height - 70px; text: root.toast-text; }
                         if root.compare-on: Label { x: 50px; y: parent.height - 18px - 22px; text: "ORIGINAL"; }
                         if root.compare-on: Label { x: parent.width - 50px - self.width; y: 18px; text: "REDCAST"; }
-                        Text { y: parent.height - 24px; width: parent.width; text: "design prototype - synthetic picture, never a camera frame"; color: #ffffffb3; font-size: 11px; horizontal-alignment: center; }
+                        if root.demo: Text { y: parent.height - 24px; width: parent.width; text: "design prototype - synthetic picture, never a camera frame"; color: #ffffffb3; font-size: 11px; horizontal-alignment: center; }
                     }
                 }
                 // ---- action bar ----
@@ -578,9 +610,9 @@ export component AppWindow inherits Window {
                         padding-right: 16px;
                         spacing: 12px;
                         Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; open-up: true; open-request: root.demo-source-popup; options: root.sources; current <=> root.source-idx; help-title: "Source"; help-body: "The camera RedCast reads. Phones and network cameras are added with the + button."; }
-                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; open-up: true; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; help-title: "Capture size"; help-body: "Size and rate requested from the camera. A lower rate gives every effect more time per frame."; }
+                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; open-up: true; options: root.sizes; current <=> root.size-idx; help-title: "Capture size"; help-body: "Size and rate requested from the camera. A lower rate gives every effect more time per frame."; }
                         Btn { y: 26px; height: 34px; icon: @image-url("icons/plus.svg"); width: 38px; clicked => { Tips.hide(); root.dialog-open = true; } help-title: "Add a phone or network camera"; help-body: "RedCast connects to a camera app on the phone. Nothing is opened on this PC."; }
-                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); active: root.compare-on; clicked => { root.compare-on = !root.compare-on; } help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right. Drag the divider."; help-cost: "Only changes what you see here."; }
+                        if root.has-compare: Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); active: root.compare-on; clicked => { root.compare-on = !root.compare-on; } help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right. Drag the divider."; help-cost: "Only changes what you see here."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Grid"; icon: @image-url("icons/grid.svg"); active: root.grid-on; clicked => { root.grid-on = !root.grid-on; } help-title: "Grid"; help-body: "Draws rule-of-thirds lines on the preview."; help-cost: "Never sent to the virtual camera."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Mirror"; icon: @image-url("icons/mirror.svg"); active: root.mirror-on; clicked => { root.mirror-on = !root.mirror-on; } help-title: "Mirror"; help-body: "Flips the picture left to right."; help-cost: "Applied to what you broadcast too, so on-screen text reads backwards."; }
                         Rectangle { horizontal-stretch: 1; }

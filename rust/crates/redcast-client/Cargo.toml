@@ -1,0 +1,18 @@
+[package]
+name = "redcast-client"
+description = "Client for the RedCast engine API v1: reconnecting WebSocket, typed state with patches, preview decoding"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+redcast-proto = { path = "../redcast-proto" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tungstenite = "0.26"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+
+[dev-dependencies]
+redcast-mock-engine = { path = "../redcast-mock-engine" }

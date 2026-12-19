@@ -10,6 +10,9 @@ slint::include_modules!();
 use slint::{
     Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, TimerMode, VecModel,
 };
+mod binding;
+mod engine_selftest;
+
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -29,6 +32,41 @@ fn arg_value(args: &[String], key: &str) -> Option<String> {
     args.iter()
         .position(|a| a == key)
         .and_then(|i| args.get(i + 1).cloned())
+}
+
+/// `--mock` starts the in-process mock engine; `--engine [engine.json]` connects to a running engine.
+fn engine_options(
+    args: &[String],
+    keep: &mut Option<redcast_mock_engine::server::Running>,
+) -> Option<redcast_client::ConnectOptions> {
+    use redcast_client::{engine_json, ConnectOptions, Target};
+    let target = if args.iter().any(|a| a == "--mock") {
+        let running = redcast_mock_engine::server::start(redcast_mock_engine::server::Options {
+            token: Some("mock-token".into()),
+            ..Default::default()
+        })
+        .expect("mock engine starts");
+        let target = Target::Fixed {
+            port: running.port,
+            token: redcast_proto::msg::Secret("mock-token".into()),
+        };
+        *keep = Some(running);
+        target
+    } else {
+        let i = args.iter().position(|a| a == "--engine")?;
+        let path = args
+            .get(i + 1)
+            .filter(|p| !p.starts_with("--"))
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(engine_json::default_path);
+        Target::File(path)
+    };
+    Some(ConnectOptions {
+        target,
+        client_name: "redcast-ui".into(),
+        preview: None,
+        readonly: false,
+    })
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -76,6 +114,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(tab) = arg_value(&args, "--tab").and_then(|t| t.parse::<i32>().ok()) {
         ui.set_tab(tab);
+    }
+
+    if args.iter().any(|a| a == "--selftest-engine") {
+        return engine_selftest::run(ui, args.iter().any(|a| a == "cold"));
     }
 
     // --selftest: drive the real window with pointer and key events and check the state after each action.
@@ -626,5 +668,12 @@ fn main() -> Result<(), slint::PlatformError> {
             },
         );
     }
-    ui.run()
+    let mut mock = None;
+    if let Some(opts) = engine_options(&args, &mut mock) {
+        ui.set_preview(Image::default());
+        binding::start(&ui, opts);
+    }
+    let result = ui.run();
+    drop(mock);
+    result
 }

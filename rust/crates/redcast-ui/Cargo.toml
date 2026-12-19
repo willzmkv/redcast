@@ -12,6 +12,10 @@ path = "src/main.rs"
 
 [dependencies]
 redcast-synth = { path = "../redcast-synth" }
+redcast-client = { path = "../redcast-client" }
+redcast-proto = { path = "../redcast-proto" }
+redcast-mock-engine = { path = "../redcast-mock-engine" }
+serde_json.workspace = true
 slint = { version = "1.19", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "compat-1-2"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 

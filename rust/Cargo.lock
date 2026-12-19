@@ -3443,6 +3443,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "redcast-client"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "redcast-mock-engine",
+ "redcast-proto",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tungstenite",
+]
+
+[[package]]
 name = "redcast-mock-engine"
 version = "0.1.0"
 dependencies = [
@@ -3474,7 +3487,11 @@ name = "redcast-ui"
 version = "0.1.0"
 dependencies = [
  "image",
+ "redcast-client",
+ "redcast-mock-engine",
+ "redcast-proto",
  "redcast-synth",
+ "serde_json",
  "slint",
  "slint-build",
 ]

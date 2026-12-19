@@ -1,0 +1,536 @@
+//! Binds the Slint window to a RedCast engine through `redcast-client`.
+//!
+//! Engine -> UI: every `State` event is written into the window's properties (units converted: the UI uses
+//! 0-100 style sliders, the API 0-1 and so on).
+//! UI -> engine: the window reports a user change with `ui-changed(name)`; the change is compared with the last
+//! known engine state and, when different, sent as an API call. Sliders are coalesced (latest value, 60 ms).
+//! A rejected call reverts the controls to the engine's state and shows its message.
+
+use crate::AppWindow;
+use redcast_client::{Client, ConnectOptions, Event};
+use redcast_proto::msg::{Method, PreviewConfig, SetItem};
+use redcast_proto::state::EngineState;
+use serde_json::{json, Value};
+use slint::{
+    ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
+    VecModel, Weak,
+};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
+use std::time::{Duration, Instant};
+
+const QUALITY: [&str; 4] = ["quality", "balanced", "fast", "auto"];
+const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
+const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
+const SLIDERS: [&str; 5] = ["blur", "dist", "zoom", "vig", "sharp"];
+/// After the user touched a control, engine echoes for it are ignored this long (no fight while dragging).
+const TOUCH_GRACE: Duration = Duration::from_millis(700);
+
+thread_local! {
+    static BINDING: RefCell<Option<Binding>> = const { RefCell::new(None) };
+}
+
+struct Binding {
+    ui: Weak<AppWindow>,
+    client: Client,
+    state: EngineState,
+    connected: bool,
+    ever_connected: bool,
+    touched: HashMap<&'static str, Instant>,
+    dirty: BTreeSet<&'static str>,
+    flush: Timer,
+    toast: Timer,
+    reapply: Timer,
+    camera_ids: Vec<String>,
+    camera_labels: Vec<String>,
+    sizes: Vec<(i64, i64, i64)>,
+    size_labels: Vec<String>,
+}
+
+/// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
+pub fn start(ui: &AppWindow, mut opts: ConnectOptions) {
+    opts.preview = Some(PreviewConfig {
+        max_fps: 30,
+        max_width: 1280,
+        format: "jpeg".into(),
+        compare: false,
+    });
+    let (client, rx) = Client::connect(opts);
+    let weak = ui.as_weak();
+    BINDING.with(|b| {
+        *b.borrow_mut() = Some(Binding {
+            ui: weak.clone(),
+            client,
+            state: EngineState::default(),
+            connected: false,
+            ever_connected: false,
+            touched: HashMap::new(),
+            dirty: BTreeSet::new(),
+            flush: Timer::default(),
+            toast: Timer::default(),
+            reapply: Timer::default(),
+            camera_ids: vec![],
+            camera_labels: vec![],
+            sizes: vec![],
+            size_labels: vec![],
+        });
+    });
+    ui.set_engine_status("Connecting to the engine...".into());
+    ui.set_has_compare(false);
+    ui.set_demo(false);
+    ui.on_ui_changed(|name| with(|b| b.ui_changed(name.as_str())));
+    ui.on_add_source(|_| {
+        "Adding cameras from this window is not available with this engine yet.".into()
+    });
+    // events come from the client thread; apply them on the UI thread
+    std::thread::spawn(move || {
+        for ev in rx {
+            if slint::invoke_from_event_loop(move || with(|b| b.on_event(ev))).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn with(f: impl FnOnce(&mut Binding)) {
+    BINDING.with(|b| {
+        // busy means we are inside apply(): a change reported from there is our own echo, drop it
+        if let Ok(mut g) = b.try_borrow_mut() {
+            if let Some(b) = g.as_mut() {
+                f(b);
+            }
+        }
+    });
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.006
+}
+
+impl Binding {
+    fn recent(&self, name: &str) -> bool {
+        self.touched
+            .get(name)
+            .is_some_and(|t| t.elapsed() < TOUCH_GRACE)
+    }
+
+    fn on_event(&mut self, ev: Event) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        match ev {
+            Event::Connecting { .. } => {}
+            Event::Connected { features, .. } => {
+                self.connected = true;
+                self.ever_connected = true;
+                ui.set_has_compare(features.iter().any(|f| f == "compare"));
+            }
+            Event::State(st) => {
+                self.state = *st;
+                self.apply(&ui);
+            }
+            Event::Toast {
+                level: _,
+                key,
+                args,
+            } => self.show_toast(&ui, &toast_text(&key, &args)),
+            Event::SetResult { result, .. } | Event::Reply { result, .. } => {
+                if let Err(e) = result {
+                    self.show_toast(&ui, &e.message);
+                    self.touched.clear();
+                    self.apply(&ui); // revert to what the engine really has
+                }
+            }
+            Event::PreviewReady => {
+                if let Some(f) = self.client.take_preview() {
+                    let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                        &f.rgba, f.width, f.height,
+                    );
+                    ui.set_preview(Image::from_rgba8(buf));
+                }
+            }
+            Event::Disconnected { reason } => {
+                self.connected = false;
+                ui.set_engine_status(if self.ever_connected {
+                    "Engine offline, reconnecting...".into()
+                } else {
+                    SharedString::from(format!("Waiting for the engine ({reason})"))
+                });
+            }
+        }
+    }
+
+    fn show_toast(&mut self, ui: &AppWindow, text: &str) {
+        ui.set_toast_text(text.into());
+        let weak = self.ui.clone();
+        self.toast
+            .start(TimerMode::SingleShot, Duration::from_secs(5), move || {
+                if let Some(u) = weak.upgrade() {
+                    u.set_toast_text("".into());
+                }
+            });
+    }
+
+    /// Engine state -> window properties.
+    fn apply(&mut self, ui: &AppWindow) {
+        let st = &self.state;
+        let v = &st.video;
+        let bg = &v.background;
+        let mut skipped = false;
+        macro_rules! put {
+            ($name:literal, $set:expr) => {
+                if self.recent($name) {
+                    skipped = true;
+                } else {
+                    $set;
+                }
+            };
+        }
+        put!("live", ui.set_live(st.stream.running));
+        put!("bg-on", ui.set_bg_on(bg.enabled));
+        put!(
+            "bg-mode",
+            ui.set_bg_mode(BG_MODES.iter().position(|m| *m == bg.mode).unwrap_or(0) as i32)
+        );
+        put!(
+            "quality",
+            ui.set_quality(
+                QUALITY
+                    .iter()
+                    .position(|m| *m == v.quality.mode)
+                    .unwrap_or(0) as i32
+            )
+        );
+        put!("lens-on", ui.set_lens_on(v.lens.enabled));
+        put!(
+            "lens-look",
+            ui.set_lens_look(
+                LENS_LOOKS
+                    .iter()
+                    .position(|m| *m == v.lens.preset)
+                    .unwrap_or(4) as i32
+            )
+        );
+        put!("frame-on", ui.set_frame_on(v.auto_frame.enabled));
+        put!("eye-on", ui.set_eye_on(v.eye_contact.enabled));
+        put!("relight-on", ui.set_relight_on(v.relighting.enabled));
+        put!("beauty-on", ui.set_beauty_on(v.beauty.enabled));
+        put!("mirror-on", ui.set_mirror_on(v.mirror));
+        put!("blur", ui.set_blur((bg.blur_intensity * 100.0) as f32));
+        put!("soft", ui.set_soft(bg.edge.blur_size as f32));
+        put!("dist", ui.set_dist((v.lens.distortion * 100.0) as f32));
+        put!("zoom", ui.set_zoom((v.lens.zoom * 100.0) as f32));
+        put!("vig", ui.set_vig((v.lens.vignette * 100.0) as f32));
+        put!("sharp", ui.set_sharp((v.lens.sharpen * 100.0) as f32));
+
+        // cameras
+        let ids: Vec<String> = st.cameras.iter().map(|c| c.id.clone()).collect();
+        let labels: Vec<String> = st.cameras.iter().map(|c| c.label.clone()).collect();
+        if labels != self.camera_labels {
+            ui.set_sources(ModelRc::new(VecModel::from(
+                labels
+                    .iter()
+                    .map(|l| SharedString::from(l.as_str()))
+                    .collect::<Vec<_>>(),
+            )));
+            self.camera_labels = labels;
+        }
+        self.camera_ids = ids;
+        if self.recent("source-idx") {
+            skipped = true;
+        } else {
+            ui.set_source_idx(
+                self.camera_ids
+                    .iter()
+                    .position(|i| *i == v.camera)
+                    .unwrap_or(0) as i32,
+            );
+        }
+        // sizes of the selected camera: one entry per mode and fps
+        let mut sizes = vec![];
+        let mut size_labels = vec![];
+        if let Some(cam) = st.cameras.iter().find(|c| c.id == v.camera) {
+            for m in &cam.modes {
+                for fps in &m.fps {
+                    sizes.push((m.w, m.h, *fps));
+                    size_labels.push(format!("{}p / {} fps", m.h, fps));
+                }
+            }
+        }
+        if size_labels != self.size_labels {
+            ui.set_sizes(ModelRc::new(VecModel::from(
+                size_labels
+                    .iter()
+                    .map(|l| SharedString::from(l.as_str()))
+                    .collect::<Vec<_>>(),
+            )));
+            self.size_labels = size_labels;
+        }
+        self.sizes = sizes;
+        if self.recent("size-idx") {
+            skipped = true;
+        } else {
+            if let Some(i) = self
+                .sizes
+                .iter()
+                .position(|s| *s == (v.width, v.height, v.fps))
+            {
+                ui.set_size_idx(i as i32);
+            }
+        }
+
+        ui.set_mode_text(format!("{}x{} / {}", v.width, v.height, v.fps).into());
+        ui.set_fps_text(format!("{:.1}", st.stream.fps).into());
+        if !st.engine.gpu.name.is_empty() {
+            let gb = if st.engine.gpu.vram_mb > 0 {
+                format!(" / {:.1} GB", st.engine.gpu.vram_mb as f64 / 1024.0)
+            } else {
+                String::new()
+            };
+            ui.set_gpu_text(
+                format!(
+                    "{}   {}{}",
+                    st.engine.gpu.name.replace("AMD Radeon ", ""),
+                    v.quality.precision,
+                    gb
+                )
+                .into(),
+            );
+        }
+        ui.set_has_compare(st.engine.features.iter().any(|f| f == "compare"));
+        let status = if !self.connected {
+            "Engine offline, reconnecting...".to_string()
+        } else if !st.engine.ready {
+            format!(
+                "Preparing engines {}%",
+                (st.prepare.progress * 100.0).round() as i64
+            )
+        } else {
+            String::new()
+        };
+        ui.set_engine_status(status.into());
+        if skipped {
+            // some echoes were ignored while the user was touching them: look again once that is over
+            self.reapply.start(
+                TimerMode::SingleShot,
+                TOUCH_GRACE + Duration::from_millis(50),
+                || {
+                    with(|b| {
+                        if let Some(ui) = b.ui.upgrade() {
+                            b.apply(&ui);
+                        }
+                    })
+                },
+            );
+        }
+    }
+
+    /// The window changed `name` because of the user (or an echo of our own `apply`, which compares equal and sends nothing).
+    fn ui_changed(&mut self, name: &str) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let Some(name) = ALL.iter().copied().find(|n| *n == name) else {
+            return;
+        };
+        if SLIDERS.contains(&name) || name == "soft" {
+            if self.slider_value(&ui, name).is_some_and(|(_, want)| {
+                self.state_slider(name)
+                    .is_some_and(|have| close(want, have))
+            }) {
+                return;
+            }
+            self.touched.insert(name, Instant::now());
+            self.dirty.insert(name);
+            if !self.flush.running() {
+                self.flush
+                    .start(TimerMode::SingleShot, Duration::from_millis(60), || {
+                        with(|b| b.flush_sliders())
+                    });
+            }
+            return;
+        }
+        if let Some(calls) = self.plan(name, &ui) {
+            self.touched.insert(name, Instant::now());
+            for c in calls {
+                self.client.call(c);
+            }
+        }
+    }
+
+    /// (api path, value in API units) of a slider as the window shows it.
+    fn slider_value(&self, ui: &AppWindow, name: &str) -> Option<(&'static str, f64)> {
+        Some(match name {
+            "blur" => (
+                "/video/background/blur_intensity",
+                ui.get_blur() as f64 / 100.0,
+            ),
+            "soft" => (
+                "/video/background/edge/blur_size",
+                ui.get_soft().round() as f64,
+            ),
+            "dist" => ("/video/lens/distortion", ui.get_dist() as f64 / 100.0),
+            "zoom" => ("/video/lens/zoom", ui.get_zoom() as f64 / 100.0),
+            "vig" => ("/video/lens/vignette", ui.get_vig() as f64 / 100.0),
+            "sharp" => ("/video/lens/sharpen", ui.get_sharp() as f64 / 100.0),
+            _ => return None,
+        })
+    }
+
+    fn state_slider(&self, name: &str) -> Option<f64> {
+        let v = &self.state.video;
+        Some(match name {
+            "blur" => v.background.blur_intensity,
+            "soft" => v.background.edge.blur_size as f64,
+            "dist" => v.lens.distortion,
+            "zoom" => v.lens.zoom,
+            "vig" => v.lens.vignette,
+            "sharp" => v.lens.sharpen,
+            _ => return None,
+        })
+    }
+
+    fn flush_sliders(&mut self) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        for name in std::mem::take(&mut self.dirty) {
+            let Some((path, value)) = self.slider_value(&ui, name) else {
+                continue;
+            };
+            if self
+                .state_slider(name)
+                .is_some_and(|have| close(value, have))
+            {
+                continue;
+            }
+            self.touched.insert(name, Instant::now());
+            let json = if name == "soft" {
+                json!(value as i64)
+            } else {
+                json!(value)
+            };
+            self.client.set(path, json);
+        }
+    }
+
+    /// API calls that make the engine match the window for a discrete control, or `None` when it already does.
+    fn plan(&self, name: &str, ui: &AppWindow) -> Option<Vec<Method>> {
+        let v = &self.state.video;
+        let set = |path: &str, value: Value| {
+            Method::Set(SetItem {
+                path: path.to_string(),
+                value,
+            })
+        };
+        let toggle = |path: &str, want: bool, have: bool| {
+            (want != have).then(|| vec![set(path, json!(want))])
+        };
+        match name {
+            "live" => {
+                let want = ui.get_live();
+                (want != self.state.stream.running).then(|| {
+                    vec![if want {
+                        Method::StreamStart
+                    } else {
+                        Method::StreamStop
+                    }]
+                })
+            }
+            "bg-on" => toggle(
+                "/video/background/enabled",
+                ui.get_bg_on(),
+                v.background.enabled,
+            ),
+            "lens-on" => toggle("/video/lens/enabled", ui.get_lens_on(), v.lens.enabled),
+            "frame-on" => toggle(
+                "/video/auto_frame/enabled",
+                ui.get_frame_on(),
+                v.auto_frame.enabled,
+            ),
+            "eye-on" => toggle(
+                "/video/eye_contact/enabled",
+                ui.get_eye_on(),
+                v.eye_contact.enabled,
+            ),
+            "relight-on" => toggle(
+                "/video/relighting/enabled",
+                ui.get_relight_on(),
+                v.relighting.enabled,
+            ),
+            "beauty-on" => toggle(
+                "/video/beauty/enabled",
+                ui.get_beauty_on(),
+                v.beauty.enabled,
+            ),
+            "mirror-on" => toggle("/video/mirror", ui.get_mirror_on(), v.mirror),
+            "bg-mode" => {
+                let want = *BG_MODES.get(ui.get_bg_mode() as usize)?;
+                (want != v.background.mode)
+                    .then(|| vec![set("/video/background/mode", json!(want))])
+            }
+            "quality" => {
+                let want = *QUALITY.get(ui.get_quality() as usize)?;
+                (want != v.quality.mode).then(|| vec![set("/video/quality/mode", json!(want))])
+            }
+            "lens-look" => {
+                let want = *LENS_LOOKS.get(ui.get_lens_look() as usize)?;
+                // "custom" is what editing a slider produces; it is not something to ask for
+                (want != "custom" && want != v.lens.preset).then(|| {
+                    vec![Method::LensPreset {
+                        name: want.to_string(),
+                    }]
+                })
+            }
+            "source-idx" => {
+                let id = self.camera_ids.get(ui.get_source_idx() as usize)?;
+                (*id != v.camera).then(|| vec![Method::CameraSelect { device: id.clone() }])
+            }
+            "size-idx" => {
+                let (w, h, fps) = *self.sizes.get(ui.get_size_idx() as usize)?;
+                let mut calls = vec![];
+                if (w, h) != (v.width, v.height) {
+                    calls.push(Method::SetMany(vec![
+                        SetItem {
+                            path: "/video/width".into(),
+                            value: json!(w),
+                        },
+                        SetItem {
+                            path: "/video/height".into(),
+                            value: json!(h),
+                        },
+                    ]));
+                }
+                if fps != v.fps {
+                    calls.push(set("/video/fps", json!(fps)));
+                }
+                (!calls.is_empty()).then_some(calls)
+            }
+            _ => None,
+        }
+    }
+}
+
+const ALL: [&str; 19] = [
+    "live",
+    "bg-on",
+    "bg-mode",
+    "quality",
+    "lens-on",
+    "lens-look",
+    "frame-on",
+    "eye-on",
+    "relight-on",
+    "beauty-on",
+    "mirror-on",
+    "blur",
+    "soft",
+    "dist",
+    "zoom",
+    "vig",
+    "sharp",
+    "source-idx",
+    "size-idx",
+];
+
+fn toast_text(key: &str, args: &Value) -> String {
+    let n = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0);
+    match key {
+        "camera.reconnecting" => format!("Camera lost, reconnecting ({} of {})", n("n"), n("of")),
+        other => other.to_string(),
+    }
+}
