@@ -30,8 +30,8 @@ _pulse_source_module_id: int | None = None
 
 VIRTUAL_MIC_SINK_NAME = "nvbroadcast_sink"
 VIRTUAL_MIC_SOURCE_NAME = "nvbroadcast_mic"
-VIRTUAL_MIC_DESCRIPTION = "nvbroadcast"
-VIRTUAL_MIC_INPUT_DESCRIPTION = "nvbroadcast input"
+VIRTUAL_MIC_DESCRIPTION = "RedCast"
+VIRTUAL_MIC_INPUT_DESCRIPTION = "RedCast input"
 _FLATPAK_PULSE_SOCKET = "/run/flatpak/pulse/native"
 
 
@@ -194,13 +194,13 @@ def _create_pulse_virtual_mic(should_continue: Callable[[], bool]) -> bool:
         ]
     )
     if sink.returncode != 0:
-        print(f"[NV Broadcast] Failed to create Pulse virtual sink: {sink.stderr.strip()}")
+        print(f"[RedCast] Failed to create Pulse virtual sink: {sink.stderr.strip()}")
         return False
 
     try:
         _pulse_sink_module_id = int(sink.stdout.strip())
     except ValueError:
-        print("[NV Broadcast] Pulse sink module returned an invalid id")
+        print("[RedCast] Pulse sink module returned an invalid id")
         return False
 
     if not should_continue():
@@ -218,7 +218,7 @@ def _create_pulse_virtual_mic(should_continue: Callable[[], bool]) -> bool:
         ]
     )
     if source.returncode != 0:
-        print(f"[NV Broadcast] Failed to create Pulse virtual source: {source.stderr.strip()}")
+        print(f"[RedCast] Failed to create Pulse virtual source: {source.stderr.strip()}")
         if should_continue():
             _destroy_pulse_virtual_mic()
         return False
@@ -226,13 +226,13 @@ def _create_pulse_virtual_mic(should_continue: Callable[[], bool]) -> bool:
     try:
         _pulse_source_module_id = int(source.stdout.strip())
     except ValueError:
-        print("[NV Broadcast] Pulse source module returned an invalid id")
+        print("[RedCast] Pulse source module returned an invalid id")
         if should_continue():
             _destroy_pulse_virtual_mic()
         return False
 
     time.sleep(0.1)
-    print("[NV Broadcast] Virtual microphone created (pulse)")
+    print("[RedCast] Virtual microphone created (pulse)")
     return True
 
 
@@ -278,15 +278,15 @@ def _create_pw_loopback_virtual_mic() -> bool:
         time.sleep(0.1)
         if _pw_loopback_process.poll() is not None:
             _pw_loopback_process = None
-            print("[NV Broadcast] Failed to create pw-loopback virtual microphone")
+            print("[RedCast] Failed to create pw-loopback virtual microphone")
             return False
-        print("[NV Broadcast] Virtual microphone created (pw-loopback)")
+        print("[RedCast] Virtual microphone created (pw-loopback)")
         return True
     except FileNotFoundError:
-        print("[NV Broadcast] pw-loopback not found. Install pipewire.")
+        print("[RedCast] pw-loopback not found. Install pipewire.")
         return False
     except Exception as e:
-        print(f"[NV Broadcast] Failed to create pw-loopback virtual mic: {e}")
+        print(f"[RedCast] Failed to create pw-loopback virtual mic: {e}")
         return False
 
 
@@ -297,7 +297,7 @@ def create_virtual_mic(*, should_continue: Callable[[], bool] = lambda: True) ->
         return _create_pulse_virtual_mic(should_continue)
     if backend == "pw-loopback":
         return _create_pw_loopback_virtual_mic()
-    print("[NV Broadcast] No supported virtual mic backend found")
+    print("[RedCast] No supported virtual mic backend found")
     return False
 
 
@@ -309,7 +309,7 @@ def destroy_virtual_mic():
         sink_ids, source_ids = _list_pulse_virtual_modules()
         if _pulse_sink_module_id is not None or _pulse_source_module_id is not None or sink_ids or source_ids:
             _destroy_pulse_virtual_mic()
-            print("[NV Broadcast] Virtual microphone removed")
+            print("[RedCast] Virtual microphone removed")
             return
 
     # If we created Pulse modules in this process, unload them directly.
@@ -320,7 +320,7 @@ def destroy_virtual_mic():
             _pw_loopback_process.send_signal(signal.SIGTERM)
             _pw_loopback_process.wait(timeout=5)
         _pw_loopback_process = None
-        print("[NV Broadcast] Virtual microphone removed")
+        print("[RedCast] Virtual microphone removed")
 
 
 def is_virtual_mic_active() -> bool:

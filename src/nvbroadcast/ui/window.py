@@ -3,7 +3,7 @@
 # Licensed under GPL-3.0-or-later - see LICENSE file
 # Original author: doczeus | AI Powered
 #
-"""Main window - NVIDIA Broadcast layout."""
+"""Main window - RedCast layout."""
 
 import threading
 import weakref
@@ -22,7 +22,7 @@ from nvbroadcast.audio.virtual_mic import flatpak_pulse_socket_requires_reopen
 from nvbroadcast.contributors import app_credit_sections
 from nvbroadcast.core.constants import APP_ID, APP_NAME, APP_SUBTITLE, VIRTUAL_CAM_DEVICE
 from nvbroadcast.core.config import save_config
-from nvbroadcast.core.gpu import detect_gpus, select_compute_gpu
+from nvbroadcast.core.gpu import detect_compute_gpus, select_compute_gpu
 from nvbroadcast.ui.video_preview import VideoPreview
 from nvbroadcast.ui.controls import (
     EffectToggle,
@@ -347,7 +347,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
 
         # Quit button
         quit_btn = Gtk.Button(icon_name="application-exit-symbolic",
-                              tooltip_text="Quit NVIDIA Broadcast")
+                              tooltip_text="Quit RedCast")
         quit_btn.connect("clicked", lambda _: self._app.quit())
         header.pack_end(quit_btn)
 
@@ -980,7 +980,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._compute_focus_selector = DeviceSelector("Compute")
         self._compute_focus_selector.set_devices([
             {"name": "Auto - adapt CPU/GPU/FPS", "device": "auto"},
-            {"name": "GPU Focused - prefer CUDA/GPU modes", "device": "gpu"},
+            {"name": "GPU Focused - prefer GPU modes", "device": "gpu"},
             {"name": "CPU Focused - avoid GPU workload", "device": "cpu"},
         ])
         self._compute_focus_selector.connect("device-changed", self._on_compute_focus_changed)
@@ -1004,8 +1004,8 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         proc_card.append(self._profile_selector)
 
         # GPU selector
-        from nvbroadcast.core.gpu import detect_gpus
-        gpus = detect_gpus()
+        from nvbroadcast.core.gpu import detect_compute_gpus
+        gpus = detect_compute_gpus()
         if len(gpus) > 1:
             self._gpu_selector = DeviceSelector("GPU")
             gpu_devices = [
@@ -1823,9 +1823,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             "zeus": "Zeus: fast GPU mode with TensorRT and edge refine",
             "killer": "Killer: fastest GPU mode, softer edges under motion",
             "cuda_perf": "CUDA Fast: fused compositor with fresher 480p replace matting",
-            "vulkan_quality": "Vulkan High Quality: GPU compositing on AMD/Intel, full-quality matting on the CPU",
-            "vulkan_balanced": "Vulkan Balanced: GPU compositing with lighter CPU load (recommended for Radeon laptops)",
-            "vulkan_fast": "Vulkan Fast: GPU compositing, lowest CPU load",
+            "vulkan_quality": "AMD GPU High Quality: neural matting on the GPU (ROCm) at full quality; Vulkan compositing when available",
+            "vulkan_balanced": "AMD GPU Balanced: GPU matting with a lighter load (recommended for Radeon laptops)",
+            "vulkan_fast": "AMD GPU Fast: GPU matting, lowest load",
             "cpu_quality": "CPU High Quality: most compatible, highest CPU cost",
             "cpu_light": "CPU Fast: reduced CPU cost with lower quality",
             "cpu_low": "CPU Low End: fallback mode for weaker systems",
@@ -1843,9 +1843,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             ("zeus", "Zeus - Fast GPU Mode"),
             ("killer", "Killer - Fastest GPU Mode"),
             ("cuda_perf", "CUDA - Fast"),
-            ("vulkan_quality", "Vulkan GPU - High Quality"),
-            ("vulkan_balanced", "Vulkan GPU - Balanced"),
-            ("vulkan_fast", "Vulkan GPU - Fast"),
+            ("vulkan_quality", "AMD GPU - High Quality"),
+            ("vulkan_balanced", "AMD GPU - Balanced"),
+            ("vulkan_fast", "AMD GPU - Fast"),
             ("cpu_quality", "CPU - High Quality"),
             ("cpu_light", "CPU - Fast"),
             ("cpu_low", "CPU - Low End"),
@@ -2562,7 +2562,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             if selected_device != saved:
                 self._app.set_microphone(selected_device)
         except Exception as e:
-            print(f"[NV Broadcast] Mic enumeration failed: {e}")
+            print(f"[RedCast] Mic enumeration failed: {e}")
 
     def _on_mic_changed(self, selector, device):
         if getattr(self._app, "_restoring", False):
@@ -2582,7 +2582,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
                         self._speaker_selector.set_selected_index(i)
                         break
         except Exception as e:
-            print(f"[NV Broadcast] Speaker enumeration failed: {e}")
+            print(f"[RedCast] Speaker enumeration failed: {e}")
 
     def _on_speaker_changed(self, selector, device):
         if getattr(self._app, "_restoring", False):
@@ -3181,7 +3181,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
                     break
         self._set_profile_name(config.current_profile or "Default")
         self._app._update_pipeline_mode()
-        print(f"[NV Broadcast] Profile applied: bg={v.background_removal}, eye={v.eye_contact}, relight={v.relighting}, beauty={v.beauty.enabled}")
+        print(f"[RedCast] Profile applied: bg={v.background_removal}, eye={v.eye_contact}, relight={v.relighting}, beauty={v.beauty.enabled}")
 
     def _on_noise_toggled(self, t, active):
         if getattr(self._app, "_restoring", False):
@@ -3265,7 +3265,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             try:
                 snapshot = _probe_camera_refresh(requested_mode)
             except Exception as exc:
-                print(f"[NV Broadcast] Camera enumeration failed: {exc}")
+                print(f"[RedCast] Camera enumeration failed: {exc}")
                 snapshot = _CameraRefreshSnapshot((), (), requested_mode)
 
             window = window_ref()
@@ -3403,7 +3403,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             self._camera_refresh_mapped = False
 
     def _update_gpu_info(self):
-        gpus = detect_gpus()
+        gpus = detect_compute_gpus()
         if gpus:
             compute = select_compute_gpu(gpus, self._app.config.compute_gpu)
             lines = [
@@ -3413,7 +3413,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             ]
             self._gpu_label.set_text("\n".join(lines))
         else:
-            self._gpu_label.set_text("No NVIDIA GPUs detected")
+            self._gpu_label.set_text("No GPUs detected")
         self._compact_gpu_label.set_text(self._gpu_label.get_text())
 
     def restore_settings(self, config):

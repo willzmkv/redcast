@@ -356,7 +356,7 @@ class AudioPipeline:
                 in_peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
                 out_peak = float(np.max(np.abs(processed))) if len(processed) else 0.0
                 print(
-                    "[NVIDIA Broadcast Audio Debug] "
+                    "[RedCast Audio Debug] "
                     f"in_frames={len(audio)} out_frames={len(processed)} "
                     f"in_rms={in_rms:.6f} out_rms={out_rms:.6f} "
                     f"in_peak={in_peak:.6f} out_peak={out_peak:.6f} "
@@ -519,7 +519,7 @@ class AudioPipeline:
                 chunk_rms = float(np.sqrt(np.mean(np.square(audio))))
                 chunk_peak = float(np.max(np.abs(audio)))
                 print(
-                    "[NVIDIA Broadcast Audio Debug] "
+                    "[RedCast Audio Debug] "
                     f"worker_push_flow={flow} chunk_rms={chunk_rms:.6f} chunk_peak={chunk_peak:.6f}",
                     flush=True,
                 )
@@ -928,15 +928,15 @@ class AudioPipeline:
             if pipeline.set_state(target) == Gst.StateChangeReturn.FAILURE:
                 return
             self._audio_idle = idle
-            print(f"[NV Broadcast] Mic capture "
+            print(f"[RedCast] Mic capture "
                   f"{'idled (power save)' if idle else 'resumed'}", flush=True)
         except Exception as e:
-            print(f"[NV Broadcast] Mic power save toggle failed: {e}", flush=True)
+            print(f"[RedCast] Mic power save toggle failed: {e}", flush=True)
 
     def start(self):
         self.microphone_reselection_required = self.uses_pulse_transport and self._mic_device.isdigit()
         if self.microphone_reselection_required:
-            print("[NV Broadcast] Select the microphone again to replace its saved Pulse ID", flush=True)
+            print("[RedCast] Select the microphone again to replace its saved Pulse ID", flush=True)
             return
         if self.uses_helper_process:
             # The running helper owns Pulse recovery. Do not race it for
@@ -1027,6 +1027,6 @@ class AudioPipeline:
 
     def _on_error(self, bus, msg):
         err, debug = msg.parse_error()
-        print(f"[NVIDIA Broadcast Audio] Error: {err.message}")
+        print(f"[RedCast Audio] Error: {err.message}")
         if debug:
-            print(f"[NVIDIA Broadcast Audio] Debug: {debug}")
+            print(f"[RedCast Audio] Debug: {debug}")

@@ -3,7 +3,7 @@
 # Licensed under GPL-3.0-or-later - see LICENSE file
 # Original author: doczeus | AI Powered
 #
-"""System tray icon for NV Broadcast.
+"""System tray icon for RedCast.
 
 Shows a persistent tray icon when the app is minimized.
 Supports AyatanaAppIndicator3 (Ubuntu/GNOME) with fallback to
@@ -73,7 +73,7 @@ class TrayIcon:
         menu = Gtk3.Menu()
 
         # Show/Hide
-        show_item = Gtk3.MenuItem(label="Show NV Broadcast")
+        show_item = Gtk3.MenuItem(label="Show RedCast")
         show_item.connect("activate", self._on_show)
         menu.append(show_item)
 

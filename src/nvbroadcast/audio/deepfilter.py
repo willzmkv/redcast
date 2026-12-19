@@ -102,7 +102,7 @@ def _prepare_cuda_compatible(model_path: Path) -> Path:
                 return patched_path
         except (OSError, ValueError):
             pass
-        print("[NV Broadcast] Cached DeepFilterNet graph failed verification; "
+        print("[RedCast] Cached DeepFilterNet graph failed verification; "
               "regenerating", flush=True)
     import onnx
     from onnx import helper
@@ -222,11 +222,11 @@ class DeepFilterDenoiser:
             self._initialized = True
             active = self.session.get_providers()[0]
             device = "GPU" if "CUDA" in active else "CPU"
-            print(f"[NV Broadcast] Audio denoiser initialized "
+            print(f"[RedCast] Audio denoiser initialized "
                   f"(DeepFilterNet3 on {device})", flush=True)
             return True
         except Exception as e:
-            print(f"[NV Broadcast] DeepFilterNet init failed: {e}", flush=True)
+            print(f"[RedCast] DeepFilterNet init failed: {e}", flush=True)
             self.session = None
             return False
 

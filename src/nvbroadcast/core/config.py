@@ -364,20 +364,20 @@ def load_config() -> AppConfig:
         # backup on the following saves.
         if not backup.exists():
             return AppConfig()
-        print("[NV Broadcast] Config file missing; trying backup", flush=True)
+        print("[RedCast] Config file missing; trying backup", flush=True)
     else:
         try:
             return _load_from_toml(CONFIG_FILE)
         except Exception as e:
-            print(f"[NV Broadcast] Config file unreadable ({e}); "
+            print(f"[RedCast] Config file unreadable ({e}); "
                   f"trying backup", flush=True)
     try:
         if backup.exists():
             config = _load_from_toml(backup)
-            print("[NV Broadcast] Restored settings from config backup", flush=True)
+            print("[RedCast] Restored settings from config backup", flush=True)
             return config
     except Exception as e:
-        print(f"[NV Broadcast] Config backup also unreadable ({e})", flush=True)
+        print(f"[RedCast] Config backup also unreadable ({e})", flush=True)
     return AppConfig()
 
 
@@ -730,6 +730,16 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
             caps["gpu_name"] = gpu.name
             caps["gpu_vram_mb"] = gpu.memory_total_mb
             caps["has_nvidia"] = True
+        else:
+            try:
+                from nvbroadcast.core.amd_gpu import detect_amd_gpus
+                amd = detect_amd_gpus()
+                if amd:
+                    pick = next((g for g in amd if g.index == device_id), amd[0])
+                    caps["gpu_name"] = pick.name
+                    caps["gpu_vram_mb"] = pick.memory_total_mb
+            except Exception:
+                pass
 
     # GStreamer GL
     try:

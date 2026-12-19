@@ -167,7 +167,7 @@ class SniTray:
         try:
             self._setup()
         except Exception as e:
-            print(f"[NV Broadcast] SNI tray unavailable: {e}", flush=True)
+            print(f"[RedCast] SNI tray unavailable: {e}", flush=True)
 
     # ─── Setup ───────────────────────────────────────────────────────────
 
@@ -212,12 +212,12 @@ class SniTray:
                 GLib.Variant("(s)", (conn.get_unique_name(),)),
                 None, Gio.DBusCallFlags.NONE, 2000, None)
             if not self._active:
-                print("[NV Broadcast] SNI tray icon registered", flush=True)
+                print("[RedCast] SNI tray icon registered", flush=True)
             self._active = True
         except Exception as e:
             self._active = False
             if owner:  # A watcher exists but rejected us — worth logging
-                print(f"[NV Broadcast] SNI watcher registration failed: {e}",
+                print(f"[RedCast] SNI watcher registration failed: {e}",
                       flush=True)
 
     def _on_watcher_vanished(self, conn, name):
@@ -238,7 +238,7 @@ class SniTray:
         if prop == "Id":
             return GLib.Variant("s", "nvbroadcast")
         if prop == "Title":
-            return GLib.Variant("s", "NV Broadcast")
+            return GLib.Variant("s", "RedCast")
         if prop == "Status":
             return GLib.Variant("s", "Active")
         if prop == "IconName":
@@ -247,7 +247,7 @@ class SniTray:
             return GLib.Variant("a(iiay)", self._pixmaps)
         if prop == "ToolTip":
             return GLib.Variant("(sa(iiay)ss)",
-                                ("", [], "NV Broadcast", self._status_text))
+                                ("", [], "RedCast", self._status_text))
         if prop == "ItemIsMenu":
             return GLib.Variant("b", False)
         if prop == "Menu":
@@ -276,8 +276,8 @@ class SniTray:
         visible = bool(win and win.get_visible())
         streaming = bool(getattr(self._app, "_streaming", False))
         return [
-            (_ID_SHOW, {"label": GLib.Variant("s", "Hide NV Broadcast" if visible
-                                              else "Show NV Broadcast")}),
+            (_ID_SHOW, {"label": GLib.Variant("s", "Hide RedCast" if visible
+                                              else "Show RedCast")}),
             (_ID_BROADCAST, {"label": GLib.Variant(
                 "s", "Stop Broadcast" if streaming else "Start Broadcast")}),
             (_ID_STATUS, {"label": GLib.Variant("s", f"Status: {self._status_text}"),

@@ -15,7 +15,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw, GObject, GLib
 
 from nvbroadcast.core.config import detect_system_capabilities
-from nvbroadcast.core.gpu import detect_gpus
+from nvbroadcast.core.gpu import detect_compute_gpus
 
 
 # Unified modes: each combines compositing + performance
@@ -63,7 +63,7 @@ SETUP_MODES = [
     {
         "key": "vulkan_quality",
         "label": "Vulkan GPU (AMD / Intel) - High Quality",
-        "description": "RedCast: compositing on the GPU through Vulkan; inference on the CPU. Works on Radeon and integrated graphics without CUDA.",
+        "description": "RedCast: neural matting on the AMD GPU through ROCm and compositing through Vulkan. Works on Radeon and integrated graphics without CUDA.",
         "compositing": "vulkan",
         "profile": "max_quality",
         "needs_cupy": False,
@@ -124,13 +124,13 @@ class SetupWizard(Adw.Window):
         super().__init__(
             transient_for=parent,
             modal=True,
-            title="NVIDIA Broadcast - Setup",
+            title="RedCast - Setup",
             default_width=580,
             default_height=580,
         )
 
         self._app = app
-        self._gpus = detect_gpus()
+        self._gpus = detect_compute_gpus()
         configured_gpu = max(0, int(app.config.compute_gpu))
         detected_gpu_indexes = {gpu.index for gpu in self._gpus}
         self._selected_gpu = (
@@ -327,7 +327,7 @@ class SetupWizard(Adw.Window):
             reason = " [needs a Vulkan GPU]"
         elif needs_gpu and not caps["has_nvidia"]:
             available = False
-            reason = " [needs NVIDIA GPU]"
+            reason = " [needs NVIDIA GPU (CUDA)]"
         elif mode["min_vram"] > caps["gpu_vram_mb"]:
             available = False
             reason = f" [needs {mode['min_vram']}MB VRAM]"

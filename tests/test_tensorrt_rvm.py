@@ -395,7 +395,7 @@ class TensorrtRvmTests(unittest.TestCase):
         self.assertTrue(backend._trt_disabled)
         self.assertIsNone(backend._trt_session_shape)
         print_mock.assert_called_once_with(
-            "[NV Broadcast] TensorRT session demoted to CUDA at runtime", flush=True
+            "[RedCast] TensorRT session demoted to CUDA at runtime", flush=True
         )
 
     def test_sync_runtime_provider_state_reports_cpu_fallback_once(self):
@@ -484,7 +484,7 @@ class TensorrtRvmTests(unittest.TestCase):
             call.args[0] for call in print_mock.call_args_list if "inference" in call.args[0]
         ]
         self.assertEqual(
-            inference_logs, ["[NV Broadcast] RVM is using CPU inference after GPU fallback"]
+            inference_logs, ["[RedCast] RVM is using CPU inference after GPU fallback"]
         )
 
     def test_expand_broadcast_error_is_treated_as_shape_transition(self):
@@ -677,7 +677,7 @@ class TensorrtRvmTests(unittest.TestCase):
             call.args[0] for call in print_mock.call_args_list if "inference" in call.args[0]
         ]
         self.assertEqual(inference_logs, [
-            "[NV Broadcast] CUDA recovery is using CPU inference "
+            "[RedCast] CUDA recovery is using CPU inference "
             "after the original runtime failure (CUDA error)"
         ])
 

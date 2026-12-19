@@ -225,7 +225,7 @@ class GpuFramePath:
                 path._width = 0  # force reconfigure on first real frame
             return path
         except Exception as e:
-            print(f"[NV Broadcast] GPU frame path unavailable: {e}", flush=True)
+            print(f"[RedCast] GPU frame path unavailable: {e}", flush=True)
             return None
 
     @staticmethod

@@ -453,7 +453,7 @@ class GnomeSettingsBackendTests(unittest.TestCase):
         self.assertEqual(len(self.root.paths), 3)
         background = HOTKEY_ACTIONS[0]
         values = self.children[self.backend.path_for(background)].values
-        self.assertEqual(values["name"], "NV Broadcast: Background")
+        self.assertEqual(values["name"], "RedCast: Background")
         self.assertEqual(
             values["command"],
             f"/usr/bin/gapplication action {APP_ID} toggle-background",

@@ -153,7 +153,7 @@ class AudioServiceTests(unittest.TestCase):
             rc = service.main(["--state-b64", state])
 
         self.assertEqual(rc, 1)
-        stderr.write.assert_any_call("[NV Broadcast] Audio helper could not build capture: Missing source plugin")
+        stderr.write.assert_any_call("[RedCast] Audio helper could not build capture: Missing source plugin")
 
 
 if __name__ == "__main__":

@@ -132,10 +132,10 @@ class FaceBeautifier:
             landmarker = get_shared_landmarker()
             self._initialized = landmarker.ready
             if self._initialized:
-                print("[NV Broadcast] Face beautifier initialized")
+                print("[RedCast] Face beautifier initialized")
             return self._initialized
         except Exception as e:
-            print(f"[NV Broadcast] Face beautifier init failed: {e}")
+            print(f"[RedCast] Face beautifier init failed: {e}")
             return False
 
     def set_compositing(self, backend: str):
@@ -322,7 +322,7 @@ class FaceBeautifier:
                 )
         except Exception as e:
             if self._frame_counter <= 2:
-                print(f"[NV Broadcast] GPU beautify failed, using CPU: {e}")
+                print(f"[RedCast] GPU beautify failed, using CPU: {e}")
             self._compositing = "cpu"
             # Fallback to CPU path
             if apply_enhance and self._enhance > 0 and self._face_mask is not None:

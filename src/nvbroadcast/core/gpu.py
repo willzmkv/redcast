@@ -164,8 +164,32 @@ def _detect_gpus_with_cuda_driver() -> list[GpuInfo]:
 
 
 def detect_gpus() -> list[GpuInfo]:
-    """Detect NVIDIA GPUs without requiring host executables in sandboxes."""
+    """Detect NVIDIA GPUs without requiring host executables in sandboxes.
+
+    NVIDIA-only on purpose: callers use a non-empty result as "CUDA available".
+    """
     return _detect_gpus_with_nvidia_smi() or _detect_gpus_with_cuda_driver()
+
+
+def detect_compute_gpus() -> list[GpuInfo]:
+    """GPUs for the selector and status UI: NVIDIA when present, else AMD.
+
+    ``detect_gpus`` stays NVIDIA-only because it decides CUDA capability.
+    """
+    nvidia = detect_gpus()
+    if nvidia:
+        return nvidia
+    from nvbroadcast.core.amd_gpu import detect_amd_gpus
+    return [
+        GpuInfo(
+            index=gpu.index,
+            name=gpu.name,
+            memory_total_mb=gpu.memory_total_mb,
+            compute_capability=gpu.gfx or "Unknown",
+            driver_version=gpu.driver_version,
+        )
+        for gpu in detect_amd_gpus()
+    ]
 
 
 def get_cuda_device_id(nvsmi_index: int) -> int:
@@ -234,13 +258,13 @@ def select_compute_gpu(gpus: list[GpuInfo], preferred_index: int = 0) -> GpuInfo
 
 def get_gpu_summary() -> str:
     """Return a human-readable GPU summary."""
-    gpus = detect_gpus()
+    gpus = detect_compute_gpus()
     if not gpus:
-        return "No NVIDIA GPUs detected"
+        return "No supported GPUs detected"
 
     lines = []
     for gpu in gpus:
-        lines.append(
-            f"  GPU {gpu.index}: {gpu.name} ({gpu.memory_total_mb} MB, CC {gpu.compute_capability})"
-        )
+        arch = gpu.compute_capability
+        label = f"CC {arch}" if arch[:1].isdigit() else arch
+        lines.append(f"  GPU {gpu.index}: {gpu.name} ({gpu.memory_total_mb} MB, {label})")
     return "\n".join(lines)

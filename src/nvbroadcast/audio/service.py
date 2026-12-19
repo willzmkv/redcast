@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         "--parent-pid",
         type=int,
         default=0,
-        help="PID of the parent NV Broadcast app process",
+        help="PID of the parent RedCast app process",
     )
     args = parser.parse_args(argv)
 
@@ -98,12 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         pipeline = _build_pipeline(state)
     except Exception as exc:
-        print(f"[NV Broadcast] Audio helper could not build capture: {exc}", file=sys.stderr, flush=True)
+        print(f"[RedCast] Audio helper could not build capture: {exc}", file=sys.stderr, flush=True)
         return 1
 
     try:
         if pipeline.uses_pulse_transport and selected_source.isdigit():
-            print("[NV Broadcast] Select the microphone again to replace its saved Pulse ID", file=sys.stderr, flush=True)
+            print("[RedCast] Select the microphone again to replace its saved Pulse ID", file=sys.stderr, flush=True)
             return 1
         ready = _start_ready(pipeline, stop_event, requested)
         if not requested():
@@ -111,14 +111,14 @@ def main(argv: list[str] | None = None) -> int:
         if not ready:
             if not pipeline.uses_pulse_transport:
                 return 1
-            print("[NV Broadcast] Pulse audio unavailable at startup; waiting to recover", flush=True)
+            print("[RedCast] Pulse audio unavailable at startup; waiting to recover", flush=True)
             pipeline.stop()
         retry_at = time.monotonic() + retry_delay
 
         while not stop_event.wait(0.2) and requested():
             if ready:
                 if pipeline.pulse_transport_failed():
-                    print("[NV Broadcast] Pulse audio disconnected; waiting to recover", flush=True)
+                    print("[RedCast] Pulse audio disconnected; waiting to recover", flush=True)
                     pipeline.stop()
                     ready = False
                     retry_at = time.monotonic() + retry_delay
@@ -133,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     pipeline.build()
                 except Exception as exc:
-                    print(f"[NV Broadcast] Audio helper could not rebuild capture: {exc}", file=sys.stderr, flush=True)
+                    print(f"[RedCast] Audio helper could not rebuild capture: {exc}", file=sys.stderr, flush=True)
                     return 1
                 ready = _start_ready(pipeline, stop_event, requested)
                 if not ready:
@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             if not requested():
                 break
             if ready:
-                print("[NV Broadcast] Pulse audio recovered", flush=True)
+                print("[RedCast] Pulse audio recovered", flush=True)
                 retry_delay = 0.5
             else:
                 retry_delay = min(retry_delay * 2, 4.0)

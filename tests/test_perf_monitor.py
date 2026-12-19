@@ -33,9 +33,10 @@ class PerfMonitorTests(unittest.TestCase):
         def fake_sleep(_seconds):
             monitor._running = False
 
-        with patch("nvbroadcast.video.perf_monitor.subprocess.run", side_effect=fake_run):
-            with patch("nvbroadcast.video.perf_monitor.time.sleep", side_effect=fake_sleep):
-                monitor._poll_gpu()
+        with patch.object(monitor, "_poll_gpu_amd", return_value=False):
+            with patch("nvbroadcast.video.perf_monitor.subprocess.run", side_effect=fake_run):
+                with patch("nvbroadcast.video.perf_monitor.time.sleep", side_effect=fake_sleep):
+                    monitor._poll_gpu()
 
         self.assertEqual(len(commands), 1)
         self.assertIn("--id=3", commands[0])
@@ -43,6 +44,25 @@ class PerfMonitorTests(unittest.TestCase):
         self.assertEqual(monitor.vram_used_mb, 345)
         self.assertEqual(monitor.vram_total_mb, 6789)
         self.assertEqual(monitor.gpu_temp, 55)
+
+    def test_poll_gpu_reads_amd_sysfs_before_nvidia_smi(self):
+        monitor = PerfMonitor(gpu_index=0)
+        monitor._running = True
+        monitor._amd_gpus = [object()]
+
+        def fake_sleep(_seconds):
+            monitor._running = False
+
+        with patch("nvbroadcast.core.amd_gpu.read_amd_stats", return_value=(41, 1500, 12288, 58)):
+            with patch("nvbroadcast.video.perf_monitor.subprocess.run") as run:
+                with patch("nvbroadcast.video.perf_monitor.time.sleep", side_effect=fake_sleep):
+                    monitor._poll_gpu()
+
+        run.assert_not_called()
+        self.assertEqual(
+            (monitor.gpu_util, monitor.vram_used_mb, monitor.vram_total_mb, monitor.gpu_temp),
+            (41, 1500, 12288, 58),
+        )
 
 
 if __name__ == "__main__":

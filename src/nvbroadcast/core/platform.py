@@ -359,7 +359,7 @@ def _load_in_dependency_order(libs: list[Path]) -> None:
                 failed.append(so)
         if len(failed) == len(remaining):
             for so in failed:
-                print(f"[NV Broadcast] could not preload {so.name}", flush=True)
+                print(f"[RedCast] could not preload {so.name}", flush=True)
             return
         remaining = failed
 
@@ -530,9 +530,9 @@ def get_gst_camera_caps(
             f"framerate={fps}/1"
         )
     if device == "bridge:stdin":
-        # MJPEG frames piped into stdin by a host-side process (WSL2 webcam).
+        # MJPEG frames relayed over loopback by video/camera_bridge (WSL2 webcam).
         return (
-            "fdsrc fd=0 do-timestamp=true ! jpegparse ! "
+            "tcpclientsrc host=127.0.0.1 port=17777 do-timestamp=true ! jpegparse ! "
             f"capssetter join=true caps=image/jpeg,framerate={fps}/1 ! "
             f"image/jpeg,width={width},height={height},framerate={fps}/1"
         )

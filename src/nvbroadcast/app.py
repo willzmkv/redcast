@@ -3,7 +3,7 @@
 # Licensed under GPL-3.0-or-later - see LICENSE file
 # Original author: doczeus | AI Powered
 #
-"""NVIDIA Broadcast - setup once and forget.
+"""RedCast - setup once and forget.
 
 Auto-starts broadcast on launch, restores all saved settings,
 minimizes to background on close. Browser picks up virtual camera automatically.
@@ -111,9 +111,9 @@ _MODE_LABELS = {
     "zeus": "Zeus - Fast GPU Mode",
     "killer": "Killer - Fastest GPU Mode",
     "cuda_perf": "CUDA - Fast",
-    "vulkan_quality": "Vulkan GPU - High Quality",
-    "vulkan_balanced": "Vulkan GPU - Balanced",
-    "vulkan_fast": "Vulkan GPU - Fast",
+    "vulkan_quality": "AMD GPU - High Quality",
+    "vulkan_balanced": "AMD GPU - Balanced",
+    "vulkan_fast": "AMD GPU - Fast",
     "cpu_quality": "CPU - High Quality",
     "cpu_light": "CPU - Fast",
     "cpu_low": "CPU - Low End",
@@ -159,7 +159,7 @@ class NVBroadcastApp(Adw.Application):
         # Must precede the first cupy/ORT CUDA call (primary-context creation)
         # or GPU waits keep busy-spinning a core.
         if apply_cuda_blocking_sync():
-            print("[NV Broadcast] CUDA blocking-sync enabled "
+            print("[RedCast] CUDA blocking-sync enabled "
                   "(NVBROADCAST_CUDA_SYNC=spin restores spin-wait)")
         self.config = load_config()
         if IS_LINUX and IS_ARM64 and self.config.mode_key in {
@@ -282,7 +282,7 @@ class NVBroadcastApp(Adw.Application):
             self._vcam_device = ensure_virtual_camera(self._preferred_vcam_device())
             self._vcam_available = True
         except RuntimeError as e:
-            print(f"[NV Broadcast] Virtual camera unavailable: {e}")
+            print(f"[RedCast] Virtual camera unavailable: {e}")
         if self._vcam_available and not IS_MACOS:
             # Started here — before any pipeline can open the device — so
             # the monitor's own-fd baseline cannot race our own opens, and
@@ -292,10 +292,10 @@ class NVBroadcastApp(Adw.Application):
                 self._vcam_device, wake_callback=self._on_vcam_consumer_wake)
             if monitor.start():
                 self._vcam_monitor = monitor
-                print("[NV Broadcast] Camera power save: v4l2 client-usage "
+                print("[RedCast] Camera power save: v4l2 client-usage "
                       "monitor active", flush=True)
             else:
-                print("[NV Broadcast] Camera power save: v4l2 events "
+                print("[RedCast] Camera power save: v4l2 events "
                       "unavailable, falling back to fuser", flush=True)
         startup_trace.mark("do_startup end (virtual camera ready)")
 
@@ -346,7 +346,7 @@ class NVBroadcastApp(Adw.Application):
             )
             time.sleep(0.2)
             print(
-                "[NV Broadcast] Stopped headless virtual camera service; "
+                "[RedCast] Stopped headless virtual camera service; "
                 "GUI will own the camera while open",
                 flush=True,
             )
@@ -369,7 +369,7 @@ class NVBroadcastApp(Adw.Application):
                 from nvbroadcast.ui.sni_tray import SniTray
                 self._tray = SniTray(self)
             except Exception as e:
-                print(f"[NV Broadcast] SNI tray failed: {e}")
+                print(f"[RedCast] SNI tray failed: {e}")
                 self._tray = None
 
             # Legacy GTK3 AppIndicator tray as fallback. Mixing GTK3 tray
@@ -381,9 +381,9 @@ class NVBroadcastApp(Adw.Application):
                     from nvbroadcast.ui.tray import TrayIcon
                     self._tray = TrayIcon(self)
                     if self._tray.available:
-                        print("[NV Broadcast] System tray icon active (legacy)")
+                        print("[RedCast] System tray icon active (legacy)")
                 except Exception as e:
-                    print(f"[NV Broadcast] Tray icon not available: {e}")
+                    print(f"[RedCast] Tray icon not available: {e}")
 
             # Preview textures are only worth building while the window is
             # visible; each tick otherwise costs a full-frame copy plus a
@@ -491,7 +491,7 @@ class NVBroadcastApp(Adw.Application):
         self._window.set_visible(True)
         self._window.present()
         startup_trace.mark("window presented")
-        print(f"[NV Broadcast] Window up in {startup_trace.elapsed():.1f}s",
+        print(f"[RedCast] Window up in {startup_trace.elapsed():.1f}s",
               flush=True)
         self._maybe_show_python_runtime_notice()
 
@@ -572,7 +572,7 @@ class NVBroadcastApp(Adw.Application):
         self._video_effects.set_engine_mode(use_tensorrt, use_fused_kernel)
 
         save_config(self.config)
-        print(f"[NV Broadcast] Profile: {profile['label']} | GPU: {gpu_index} | Compositing: {compositing}")
+        print(f"[RedCast] Profile: {profile['label']} | GPU: {gpu_index} | Compositing: {compositing}")
 
         # Rebuild mode dropdown with updated backends (e.g. CuPy just installed)
         self._window.rebuild_mode_selector(compositing, profile_name)
@@ -643,7 +643,7 @@ class NVBroadcastApp(Adw.Application):
             ValueError,
         ) as error:
             print(
-                f"[NV Broadcast] Global hotkeys unavailable: {error}",
+                f"[RedCast] Global hotkeys unavailable: {error}",
                 flush=True,
             )
             self._hotkey_manager = None
@@ -845,12 +845,12 @@ class NVBroadcastApp(Adw.Application):
             status = "idle"
             if self._tray and self._tray.available:
                 self._tray.update_status(self._streaming, status)
-                print("[NV Broadcast] Pipeline stopped and app minimized to tray")
+                print("[RedCast] Pipeline stopped and app minimized to tray")
             else:
-                print("[NV Broadcast] Pipeline stopped and app minimized to background")
+                print("[RedCast] Pipeline stopped and app minimized to background")
             return True  # Prevent destruction
         if self.config.minimize_on_close:
-            print("[NV Broadcast] No tray available; closing window will quit the app")
+            print("[RedCast] No tray available; closing window will quit the app")
         self._stop_mode_availability()
         return False  # Allow normal close
 
@@ -975,7 +975,7 @@ class NVBroadcastApp(Adw.Application):
         pipeline = self._video_pipeline
         if pipeline is not None:
             pipeline.set_capture_idle(False)
-        print(f"[NV Broadcast] Power save resumed: {reason}", flush=True)
+        print(f"[RedCast] Power save resumed: {reason}", flush=True)
         if self._tray and self._tray.available:
             self._tray.update_status(self._streaming, "streaming")
 
@@ -1015,7 +1015,7 @@ class NVBroadcastApp(Adw.Application):
                 if self.config.video.background_removal:
                     self._video_effects.initialize()
             except Exception as e:
-                print(f"[NV Broadcast] Background model preload failed: {e}")
+                print(f"[RedCast] Background model preload failed: {e}")
         threading.Thread(target=_init, daemon=True).start()
 
     def _preload_transcriber(self):
@@ -1031,7 +1031,7 @@ class NVBroadcastApp(Adw.Application):
             try:
                 self._transcriber.initialize()
             except Exception as e:
-                print(f"[NV Broadcast] Meeting transcription preload failed: {e}")
+                print(f"[RedCast] Meeting transcription preload failed: {e}")
                 self._transcriber_preload_started = False
 
         threading.Thread(target=_init, daemon=True).start()
@@ -1104,7 +1104,7 @@ class NVBroadcastApp(Adw.Application):
         # Only the application-level auto_start flag governs launch (callers
         # gate on config.auto_start). Profile data never gates startup — the
         # per-profile opt-in applies only when switching profiles at runtime.
-        print(f"[NV Broadcast] Auto-start: streaming={self._streaming} vcam={self._vcam_available}", flush=True)
+        print(f"[RedCast] Auto-start: streaming={self._streaming} vcam={self._vcam_available}", flush=True)
         if self._streaming:
             return False
         if self.config.auto_mode and not self._window._mode_availability_ready:
@@ -1389,11 +1389,11 @@ class NVBroadcastApp(Adw.Application):
             if self._window:
                 self._window.set_status(message)
             self._sync_tray_status(message)
-            print(f"[NV Broadcast] {message}", flush=True)
+            print(f"[RedCast] {message}", flush=True)
             return False
         if resolved_camera != camera_device:
             print(
-                f"[NV Broadcast] Camera changed: {camera_device} -> {resolved_camera}",
+                f"[RedCast] Camera changed: {camera_device} -> {resolved_camera}",
                 flush=True,
             )
             camera_device = resolved_camera
@@ -1410,7 +1410,7 @@ class NVBroadcastApp(Adw.Application):
             or selected_mode["fps"] != self.config.video.fps
         ):
             print(
-                "[NV Broadcast] Camera mode changed: "
+                "[RedCast] Camera mode changed: "
                 f"{self.config.video.width}x{self.config.video.height}@"
                 f"{self.config.video.fps} -> "
                 f"{selected_mode['width']}x{selected_mode['height']}@"
@@ -1505,7 +1505,7 @@ class NVBroadcastApp(Adw.Application):
             error_status = f"Pipeline error: {e}"
             self._window.set_status(error_status)
             self._sync_tray_status(error_status)
-            print(f"[NV Broadcast] Pipeline failed: {e}")
+            print(f"[RedCast] Pipeline failed: {e}")
 
         return self._streaming  # True on success, False on failure
 
@@ -1907,7 +1907,7 @@ class NVBroadcastApp(Adw.Application):
 
         b = self._video_effects._backend
         infer_h = getattr(b, "_MAX_INFER_HEIGHT", "?")
-        print(f"[NV Broadcast] Mode: {profile_name} | infer={infer_h} skip={profile['skip_interval']} "
+        print(f"[RedCast] Mode: {profile_name} | infer={infer_h} skip={profile['skip_interval']} "
               f"fused={use_fused_kernel} nvdec={use_nvdec} comp={self.config.compositing} "
               f"efps={effects_fps}")
 
@@ -2496,8 +2496,8 @@ class NVBroadcastApp(Adw.Application):
         self._perf_monitor.set_gpu_index(gpu_index)
         self._sync_gpu_frame_path()
         save_config(self.config)
-        from nvbroadcast.core.gpu import detect_gpus
-        gpus = detect_gpus()
+        from nvbroadcast.core.gpu import detect_compute_gpus
+        gpus = detect_compute_gpus()
         name = gpus[gpu_index].name if gpu_index < len(gpus) else f"GPU {gpu_index}"
         if self._window:
             self._window._update_gpu_info()
@@ -2702,7 +2702,7 @@ class NVBroadcastApp(Adw.Application):
         if self._window is not None:
             self._window._cancel_mode_runtime_retry()
         if not self._mode_probe_scope.close():
-            print("[NV Broadcast] Provider probe termination is still pending", flush=True)
+            print("[RedCast] Provider probe termination is still pending", flush=True)
 
     def set_model(self, model: str):
         """Switch segmentation model."""
@@ -2842,7 +2842,7 @@ class NVBroadcastApp(Adw.Application):
         valid_fps = self._get_valid_fps(width, height, self.config.video.fps)
         if valid_fps != self.config.video.fps:
             self.config.video.fps = valid_fps
-            print(f"[NV Broadcast] FPS clamped to {valid_fps} for {width}x{height}")
+            print(f"[RedCast] FPS clamped to {valid_fps} for {width}x{height}")
 
         save_config(self.config)
 
@@ -2996,14 +2996,14 @@ class NVBroadcastApp(Adw.Application):
             self._video_pipeline.is_recording or self._video_pipeline.recording_finalizing
         )):
             self._recording_start_error = "Another recording is active"
-            print("[NV Broadcast] Stop the current recording before starting Rec", flush=True)
+            print("[RedCast] Stop the current recording before starting Rec", flush=True)
             return ""
         videos_dir = recordings_directory()
         try:
             videos_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             self._recording_start_error = f"Cannot create recordings folder: {videos_dir}"
-            print(f"[NV Broadcast] {self._recording_start_error}: {exc}", flush=True)
+            print(f"[RedCast] {self._recording_start_error}: {exc}", flush=True)
             return ""
         timestamp = time.strftime("%Y%m%d_%H%M%S")
         filepath = str(videos_dir / f"NVBroadcast_{timestamp}.mp4")
@@ -3025,14 +3025,14 @@ class NVBroadcastApp(Adw.Application):
             self._recording_start_error = NVBroadcastApp._recording_start_failure_message(
                 exc, "Recording could not start"
             )
-            print(f"[NV Broadcast] Recording could not start: {exc}", flush=True)
+            print(f"[RedCast] Recording could not start: {exc}", flush=True)
             return ""
         self._last_recording_path = filepath
         return filepath
 
     def stop_recording(self, *, wait: bool = False):
         if self._meeting_active:
-            print("[NV Broadcast] End the meeting before stopping its recording", flush=True)
+            print("[RedCast] End the meeting before stopping its recording", flush=True)
             return False
         if self._video_pipeline:
             return self._video_pipeline.stop_recording(wait=wait)
@@ -3082,7 +3082,7 @@ class NVBroadcastApp(Adw.Application):
     def _on_meeting_capture_error(self, capture, error: str) -> None:
         if capture is not self._meeting_capture:
             return
-        print(f"[NV Broadcast] Meeting transcription audio stopped: {error}")
+        print(f"[RedCast] Meeting transcription audio stopped: {error}")
         if self._meeting_active and self._window:
             self._window.set_status(
                 "Meeting transcription audio stopped; check audio devices"
@@ -3105,7 +3105,7 @@ class NVBroadcastApp(Adw.Application):
                 self._video_pipeline.is_recording or \
                 self._video_pipeline.recording_finalizing:
             self._recording_start_error = "Camera unavailable or another recording is active"
-            print("[NV Broadcast] Stop the current recording before starting Meeting",
+            print("[RedCast] Stop the current recording before starting Meeting",
                   flush=True)
             return ""
         self._meeting_session_id, self._meeting_session_dir = create_session()
@@ -3126,7 +3126,7 @@ class NVBroadcastApp(Adw.Application):
             self._recording_start_error = NVBroadcastApp._recording_start_failure_message(
                 exc, "Meeting video could not start"
             )
-            print(f"[NV Broadcast] Meeting video could not start: {exc}", flush=True)
+            print(f"[RedCast] Meeting video could not start: {exc}", flush=True)
             self._meeting_session_id = ""
             self._meeting_session_dir = None
             self._meeting_audio_path = ""
@@ -3153,11 +3153,11 @@ class NVBroadcastApp(Adw.Application):
             )
             self._meeting_capture.start()
         except Exception as exc:
-            print(f"[NV Broadcast] Meeting audio capture unavailable: {exc}")
+            print(f"[RedCast] Meeting audio capture unavailable: {exc}")
             try:
                 self._meeting_capture.stop()
             except Exception as cleanup_exc:
-                print(f"[NV Broadcast] Meeting audio cleanup failed: {cleanup_exc}")
+                print(f"[RedCast] Meeting audio cleanup failed: {cleanup_exc}")
             finally:
                 self._meeting_capture = None
 
@@ -3176,7 +3176,7 @@ class NVBroadcastApp(Adw.Application):
         self._meeting_active = True
         if self._window:
             self._window.reset_live_meeting_view()
-        print(f"[NV Broadcast] Meeting started: {filepath}")
+        print(f"[RedCast] Meeting started: {filepath}")
         return filepath
 
     def stop_meeting(self) -> str:
@@ -3202,7 +3202,7 @@ class NVBroadcastApp(Adw.Application):
                     segments = final_segments
                     self._transcriber.replace_segments(final_segments)
             except Exception as exc:
-                print(f"[NV Broadcast] Final meeting transcription pass failed: {exc}")
+                print(f"[RedCast] Final meeting transcription pass failed: {exc}")
         transcript_path = ""
         transcript_srt_path = ""
         notes_path = ""
@@ -3217,7 +3217,7 @@ class NVBroadcastApp(Adw.Application):
             notes_md = self._summarizer.format_notes(notes)
             notes_path = str(self._meeting_session_dir / "notes.md")
             Path(notes_path).write_text(notes_md)
-            print(f"[NV Broadcast] Meeting notes saved: {notes_path}")
+            print(f"[RedCast] Meeting notes saved: {notes_path}")
 
             session = MeetingSession(
                 session_id=self._meeting_session_id,
@@ -3237,7 +3237,7 @@ class NVBroadcastApp(Adw.Application):
                 self._window.load_meeting_sessions(self.list_meeting_sessions())
                 self._window.show_meeting_session(session)
 
-        print(f"[NV Broadcast] Meeting ended. Transcript: {transcript_path}")
+        print(f"[RedCast] Meeting ended. Transcript: {transcript_path}")
         self._meeting_session_id = ""
         self._meeting_session_dir = None
         self._meeting_audio_path = ""
@@ -3296,7 +3296,7 @@ class NVBroadcastApp(Adw.Application):
                         status += "; transcription WAV unavailable"
                 status += video_warning
             except Exception as exc:
-                print(f"[NV Broadcast] Meeting finalization failed: {exc}")
+                print(f"[RedCast] Meeting finalization failed: {exc}")
                 status = "Meeting ended, but transcript finalization failed"
             finally:
                 def _finish():
@@ -3335,7 +3335,7 @@ class NVBroadcastApp(Adw.Application):
                     segments = final_segments
                     self._transcriber.replace_segments(final_segments)
             except Exception as exc:
-                print(f"[NV Broadcast] Final meeting transcription pass failed: {exc}")
+                print(f"[RedCast] Final meeting transcription pass failed: {exc}")
 
         transcript_path = ""
         transcript_srt_path = ""
@@ -3353,7 +3353,7 @@ class NVBroadcastApp(Adw.Application):
             notes_md = self._summarizer.format_notes(notes)
             notes_path = str(meeting_session_dir / "notes.md")
             Path(notes_path).write_text(notes_md)
-            print(f"[NV Broadcast] Meeting notes saved: {notes_path}")
+            print(f"[RedCast] Meeting notes saved: {notes_path}")
 
             session = MeetingSession(
                 session_id=meeting_session_id,
@@ -3370,7 +3370,7 @@ class NVBroadcastApp(Adw.Application):
             )
             save_session(session)
 
-        print(f"[NV Broadcast] Meeting ended. Transcript: {transcript_path}")
+        print(f"[RedCast] Meeting ended. Transcript: {transcript_path}")
         return notes_path or transcript_path, session
 
     @property

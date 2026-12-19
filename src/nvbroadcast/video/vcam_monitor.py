@@ -139,7 +139,7 @@ class VcamConsumerMonitor:
         try:
             self._source = self._source_factory(self._device)
         except OSError as e:
-            print(f"[NV Broadcast] vcam monitor unavailable: {e}", flush=True)
+            print(f"[RedCast] vcam monitor unavailable: {e}", flush=True)
             return False
         self._published = None  # trust nothing until the initial event
         self._was_positive = False
@@ -182,7 +182,7 @@ class VcamConsumerMonitor:
                         break
                     counts = self._source.drain()
                 except OSError as e:
-                    print(f"[NV Broadcast] vcam monitor lost device: {e}",
+                    print(f"[RedCast] vcam monitor lost device: {e}",
                           flush=True)
                     self._drop_source()
                     continue
@@ -198,7 +198,7 @@ class VcamConsumerMonitor:
                 try:
                     self._wake_callback()
                 except Exception as e:
-                    print(f"[NV Broadcast] vcam wake callback failed: {e}",
+                    print(f"[RedCast] vcam wake callback failed: {e}",
                           flush=True)
             self._was_positive = True
         else:
@@ -216,5 +216,5 @@ class VcamConsumerMonitor:
         except OSError:
             return False
         self._was_positive = False
-        print("[NV Broadcast] vcam monitor resubscribed", flush=True)
+        print("[RedCast] vcam monitor resubscribed", flush=True)
         return True

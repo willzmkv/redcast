@@ -21,7 +21,7 @@ def mark(label: str) -> None:
     global _last
     now = time.monotonic()
     if _VERBOSE:
-        print(f"[NV Broadcast][startup +{now - _T0:6.2f}s "
+        print(f"[RedCast][startup +{now - _T0:6.2f}s "
               f"(+{now - _last:5.2f}s)] {label}", flush=True)
     _last = now
 

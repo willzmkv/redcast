@@ -76,7 +76,7 @@ def download_verified_model(
     except OSError:
         pass
 
-    print(f"[NV Broadcast] Downloading {filename}...", flush=True)
+    print(f"[RedCast] Downloading {filename}...", flush=True)
     deadline = time.monotonic() + DOWNLOAD_DEADLINE_S
     downloaded = 0
     digest = hashlib.sha256()
@@ -119,7 +119,7 @@ def download_verified_model(
             target.chmod(0o600)
         except OSError:
             pass
-        print(f"[NV Broadcast] Downloaded and verified {filename}", flush=True)
+        print(f"[RedCast] Downloaded and verified {filename}", flush=True)
         return target
     finally:
         if temp_path is not None:

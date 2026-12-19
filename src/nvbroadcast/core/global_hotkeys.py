@@ -739,7 +739,7 @@ class _GnomeSettingsBackend:
                     ):
                         raise RuntimeError("GNOME shortcut settings are read-only")
                     values = (
-                        ("name", f"NV Broadcast: {action.title}"),
+                        ("name", f"RedCast: {action.title}"),
                         ("command", self.command_for(action)),
                         ("binding", binding),
                     )

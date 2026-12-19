@@ -287,16 +287,16 @@ class VideoPipeline:
         # CUDA segment is what failed to start.
         if self._vcam_used_cuda and not self._cuda_convert_demoted:
             self._cuda_convert_demoted = True
-            print("[NV Broadcast] VCam start failed on CUDA path — retrying "
+            print("[RedCast] VCam start failed on CUDA path — retrying "
                   "with CPU videoconvert", flush=True)
             try:
                 self._build_vcam_pipeline()
                 return self._start_vcam_with_retry(attempts=attempts)
             except Exception as e:
-                print(f"[NV Broadcast] VCam CPU rebuild failed: {e}", flush=True)
+                print(f"[RedCast] VCam CPU rebuild failed: {e}", flush=True)
 
         print(
-            "[NV Broadcast] VCam pipeline failed to start — disabling vcam "
+            "[RedCast] VCam pipeline failed to start — disabling vcam "
             f"({last_state})",
             flush=True,
         )
@@ -497,7 +497,7 @@ class VideoPipeline:
                     self._alpha_callback(frame_data, width, height)
             except Exception as e:
                 if self._frame_count <= 10 or self._frame_count % 300 == 0:
-                    print(f"[NV Broadcast] Alpha/effects error: {e}", flush=True)
+                    print(f"[RedCast] Alpha/effects error: {e}", flush=True)
             finally:
                 with self._alpha_condition:
                     self._effects_busy = False
@@ -534,13 +534,13 @@ class VideoPipeline:
         try:
             target = Gst.State.PAUSED if idle else Gst.State.PLAYING
             if self._pipeline.set_state(target) == Gst.StateChangeReturn.FAILURE:
-                print("[NV Broadcast] Capture idle state change failed", flush=True)
+                print("[RedCast] Capture idle state change failed", flush=True)
                 return self._capture_idle
             self._capture_idle = idle
-            print(f"[NV Broadcast] Capture {'idled (power save)' if idle else 'resumed'}",
+            print(f"[RedCast] Capture {'idled (power save)' if idle else 'resumed'}",
                   flush=True)
         except Exception as e:
-            print(f"[NV Broadcast] Capture idle toggle failed: {e}", flush=True)
+            print(f"[RedCast] Capture idle toggle failed: {e}", flush=True)
         return self._capture_idle
 
     @property
@@ -638,13 +638,13 @@ class VideoPipeline:
                 backend="obs",
             )
             print(
-                "[NV Broadcast] macOS virtual camera: "
+                "[RedCast] macOS virtual camera: "
                 f"{self._pyvirtualcam.device}"
             )
         except Exception as exc:
             self._vcam_enabled = False
             self._vcam_failed = True
-            print(f"[NV Broadcast] macOS virtual camera not available: {exc}")
+            print(f"[RedCast] macOS virtual camera not available: {exc}")
 
     def _send_macos_virtual_camera_frame(self, frame_bgra: bytes) -> None:
         """Send one BGRA frame to pyvirtualcam as contiguous BGR pixels."""
@@ -663,7 +663,7 @@ class VideoPipeline:
             )
             camera.send(np.ascontiguousarray(bgra[:, :, :3]))
         except Exception as exc:
-            print(f"[NV Broadcast] macOS virtual camera stopped: {exc}")
+            print(f"[RedCast] macOS virtual camera stopped: {exc}")
             self._close_macos_virtual_camera()
             self._vcam_enabled = False
             self._vcam_failed = True
@@ -1017,7 +1017,7 @@ class VideoPipeline:
                         output = frame_data
                 except Exception as e:
                     if self._frame_count <= 5:
-                        print(f"[NV Broadcast] Effects error: {e}")
+                        print(f"[RedCast] Effects error: {e}")
                     output = frame_data
             else:
                 output = frame_data
@@ -1144,7 +1144,7 @@ class VideoPipeline:
                                 output = None
                         except Exception as e:
                             if self._frame_count <= 5:
-                                print(f"[NV Broadcast] Effects error: {e}")
+                                print(f"[RedCast] Effects error: {e}")
                             output = None
                     if output is not None and output is not frame_bytes:
                         proc.set_output_bgra(output)
@@ -1184,7 +1184,7 @@ class VideoPipeline:
                     self._gpu_path_errors = 3
                 else:
                     self._gpu_path_errors += 1
-                print(f"[NV Broadcast] GPU frame path error "
+                print(f"[RedCast] GPU frame path error "
                       f"({self._gpu_path_errors}/3): {e}", flush=True)
                 # Bridge the gap with the last good frame so the virtual
                 # camera never stalls while transient failures accumulate
@@ -1201,14 +1201,14 @@ class VideoPipeline:
                         # Stage 1: give up only on GPU JPEG decode and
                         # rebuild with jpegdec feeding the same GPU path.
                         self._gpu_jpeg_demoted = True
-                        print("[NV Broadcast] Demoting GPU JPEG decode to "
+                        print("[RedCast] Demoting GPU JPEG decode to "
                               "jpegdec", flush=True)
                         GLib.idle_add(self._queue_rebuild)
                     elif not self._gpu_path_demoted:
                         # Stage 2: one-shot demotion, mirroring
                         # _cuda_convert_demoted — legacy BGRA path for good.
                         self._gpu_path_demoted = True
-                        print("[NV Broadcast] Demoting to CPU frame path",
+                        print("[RedCast] Demoting to CPU frame path",
                               flush=True)
                         GLib.idle_add(self._queue_rebuild)
                 return Gst.FlowReturn.OK
@@ -1413,7 +1413,7 @@ class VideoPipeline:
             self._recording_encoder_probe_thread = None
 
         print(
-            f"[NV Broadcast] Recording encoder {encoder_name} failed at runtime; "
+            f"[RedCast] Recording encoder {encoder_name} failed at runtime; "
             "probing the next fallback",
             flush=True,
         )
@@ -1434,9 +1434,9 @@ class VideoPipeline:
         self._recording_finalize_success = False
         self._recording_finalize_done.clear()
         self._remove_recording_bus_watch()
-        print(f"[NV Broadcast] Recording failed: {error.message}", flush=True)
+        print(f"[RedCast] Recording failed: {error.message}", flush=True)
         if debug:
-            print(f"[NV Broadcast] Recording debug: {debug}", flush=True)
+            print(f"[RedCast] Recording debug: {debug}", flush=True)
         # A failing PipeWire source can hang while changing to NULL. Keep the
         # GTK main loop responsive while its GStreamer resources are released.
         def _cleanup_failed_recording():
@@ -1532,6 +1532,24 @@ class VideoPipeline:
                 "preset=low-latency-hq bitrate=8000 "
                 "name=recording_video_encoder",
             ))
+        # AMD (and Intel) hardware H.264 through VA-API: Mesa's radeonsi
+        # drives the VCN block, so recording does not cost CPU. The newer
+        # ``va`` plugin comes first, gstreamer-vaapi second; each still has to
+        # pass the real encode probe before it is used.
+        for va_name, va_props in (
+            ("vah264enc", "bitrate=8000 target-usage=4"),
+            ("vaapih264enc", "bitrate=8000 rate-control=cbr"),
+        ):
+            if (
+                not IS_MACOS
+                and va_name not in self._recording_encoder_exclusions
+                and self._has_gst_element(va_name)
+            ):
+                candidates.append((
+                    va_name,
+                    f"{cpu_nv12} ! {va_name} {va_props} "
+                    "name=recording_video_encoder",
+                ))
         if (
             "x264enc" not in self._recording_encoder_exclusions
             and self._has_gst_element("x264enc")
@@ -1573,13 +1591,13 @@ class VideoPipeline:
             )
             usable, error = self._probe_recording_graph(graph)
             if usable:
-                print(f"[NV Broadcast] Recording encoder: {name}", flush=True)
+                print(f"[RedCast] Recording encoder: {name}", flush=True)
                 return name, encoder
             failures.append(f"{name}: {error}")
 
         if failures:
             print(
-                "[NV Broadcast] H.264 encoder probes failed: "
+                "[RedCast] H.264 encoder probes failed: "
                 + "; ".join(failures),
                 flush=True,
             )
@@ -1613,7 +1631,7 @@ class VideoPipeline:
                 failures.append(f"{aac_encoder}: {error}")
         if failures:
             print(
-                "[NV Broadcast] AAC encoder probes failed: "
+                "[RedCast] AAC encoder probes failed: "
                 + "; ".join(failures),
                 flush=True,
             )
@@ -1793,7 +1811,7 @@ class VideoPipeline:
                 f"mp4mux fragment-duration=1000 ! "
                 f"filesink name=recfile"
             )
-            print(f"[NV Broadcast] Recording video only: {audio_error}", flush=True)
+            print(f"[RedCast] Recording video only: {audio_error}", flush=True)
 
         # User-selected device names and paths must be properties, not pipeline
         # syntax: quotes and spaces in them must remain literal values.
@@ -1853,7 +1871,7 @@ class VideoPipeline:
         self._recording_bus_handler = recording_bus.connect(
             "message::error", self._on_recording_error, recording_pipeline
         )
-        print(f"[NV Broadcast] Recording started: {filepath}")
+        print(f"[RedCast] Recording started: {filepath}")
 
     def stop_recording(self, *, wait: bool = True):
         """Stop recording and finalize the MP4 file."""
@@ -1911,10 +1929,10 @@ class VideoPipeline:
                     finished.set()
                     self._recording_finalize_done.set()
                     if result["finalized"]:
-                        print("[NV Broadcast] Recording stopped")
+                        print("[RedCast] Recording stopped")
                     else:
                         print(
-                            "[NV Broadcast] Recording finalization failed: "
+                            "[RedCast] Recording finalization failed: "
                             f"{result['error']}",
                             flush=True,
                         )
@@ -1929,7 +1947,7 @@ class VideoPipeline:
             return False
         if not finished.wait(2.5):
             self._recording_audio_error = "Recording finalization is still running"
-            print(f"[NV Broadcast] {self._recording_audio_error}", flush=True)
+            print(f"[RedCast] {self._recording_audio_error}", flush=True)
             return False
         return result["finalized"]
 
@@ -2004,7 +2022,7 @@ class VideoPipeline:
                     self._last_preview_frame = frame
         except Exception as e:
             if self._frame_count < 5:
-                print(f"[NV Broadcast] Preview error: {e}")
+                print(f"[RedCast] Preview error: {e}")
 
         return True
 
@@ -2221,7 +2239,7 @@ class VideoPipeline:
                     pass
         cls._cuda_convert_probe_result = ok
         print(
-            "[NV Broadcast] CUDA convert offload: "
+            "[RedCast] CUDA convert offload: "
             f"{'enabled' if ok else 'unavailable, using CPU videoconvert'}",
             flush=True,
         )
@@ -2303,7 +2321,7 @@ class VideoPipeline:
             self._capture_format = candidate["format"]
             self._capture_retry_pending = True
             print(
-                "[NV Broadcast] Camera startup failed for "
+                "[RedCast] Camera startup failed for "
                 f"{previous['format']} {self._width}x{self._height}@{self._fps}; "
                 f"retrying {candidate['format']}",
                 flush=True,
@@ -2314,15 +2332,15 @@ class VideoPipeline:
         if self._capture_retry_pending:
             return
 
-        print(f"[NV Broadcast] Capture error: {err.message}")
+        print(f"[RedCast] Capture error: {err.message}")
         if debug:
-            print(f"[NV Broadcast] Debug: {debug}")
+            print(f"[RedCast] Debug: {debug}")
 
         # GPU-path capture failures (e.g. caps negotiation) fall back to the
         # legacy BGRA pipeline instead of leaving the camera dead.
         if self._gpu_capture_active and not self._gpu_path_demoted:
             self._gpu_path_demoted = True
-            print("[NV Broadcast] Demoting to CPU frame path after "
+            print("[RedCast] Demoting to CPU frame path after "
                   "capture pipeline error", flush=True)
             GLib.idle_add(self._queue_rebuild)
             return
@@ -2338,15 +2356,15 @@ class VideoPipeline:
             except Exception:
                 pass
             self._vcam_pipeline = None
-        print(f"[NV Broadcast] VCam error: {err.message}")
-        print(f"[NV Broadcast] VCam state: {self._describe_vcam_state()}")
+        print(f"[RedCast] VCam error: {err.message}")
+        print(f"[RedCast] VCam state: {self._describe_vcam_state()}")
         if debug:
-            print(f"[NV Broadcast] Debug: {debug}")
+            print(f"[RedCast] Debug: {debug}")
         # A GPU-path vcam failure demotes the whole device-resident path —
         # the YUY2 appsrc leg only exists when that path feeds it.
         if self._gpu_capture_active and not self._gpu_path_demoted:
             self._gpu_path_demoted = True
-            print("[NV Broadcast] Demoting to CPU frame path after "
+            print("[RedCast] Demoting to CPU frame path after "
                   "vcam pipeline error", flush=True)
             GLib.idle_add(self._queue_rebuild)
             return
@@ -2354,7 +2372,7 @@ class VideoPipeline:
         # convert path once and rebuild instead of declaring failure.
         if self._vcam_used_cuda and not self._cuda_convert_demoted:
             self._cuda_convert_demoted = True
-            print("[NV Broadcast] Demoting vcam to CPU videoconvert after "
+            print("[RedCast] Demoting vcam to CPU videoconvert after "
                   "CUDA pipeline error", flush=True)
             GLib.idle_add(self._rebuild_vcam_after_demotion)
             return
@@ -2367,6 +2385,6 @@ class VideoPipeline:
             if not self._start_vcam_with_retry():
                 self._vcam_failed = True
         except Exception as e:
-            print(f"[NV Broadcast] VCam CPU rebuild failed: {e}", flush=True)
+            print(f"[RedCast] VCam CPU rebuild failed: {e}", flush=True)
             self._vcam_failed = True
         return False

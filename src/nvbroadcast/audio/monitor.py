@@ -86,7 +86,7 @@ class SpeakerMonitor:
                 Gst.Structure.new_from_string(
                     "properties,media.class=Audio/Sink,"
                     "node.name=nvbroadcast_speaker_monitor,"
-                    'node.description="NVIDIA Broadcast Speaker Monitor"'
+                    'node.description="RedCast Speaker Monitor"'
                 ),
             )
             source.set_property("do-timestamp", True)
@@ -223,6 +223,6 @@ class SpeakerMonitor:
 
     def _on_error(self, bus, msg):
         err, debug = msg.parse_error()
-        print(f"[NVIDIA Broadcast Speaker] Error: {err.message}")
+        print(f"[RedCast Speaker] Error: {err.message}")
         if debug:
-            print(f"[NVIDIA Broadcast Speaker] Debug: {debug}")
+            print(f"[RedCast Speaker] Debug: {debug}")

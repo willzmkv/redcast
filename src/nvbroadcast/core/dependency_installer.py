@@ -672,9 +672,12 @@ class DependencyInstaller(GObject.Object):
 
     def unsupported_reason_for_mode(self, mode_key: str) -> str | None:
         if mode_key in _VULKAN_MODE_KEYS:
+            from nvbroadcast.video.amd_ep import gpu_inference_available
             from nvbroadcast.video.vulkan_blend import vulkan_available
             ok, detail = vulkan_available()
-            return None if ok else f"No Vulkan GPU is available ({detail})."
+            if ok or gpu_inference_available():
+                return None
+            return f"No AMD/Intel GPU is available ({detail})."
         pending_runtime = None
         if mode_key in (
             "doczeus",

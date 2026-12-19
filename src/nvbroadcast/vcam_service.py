@@ -94,7 +94,7 @@ def build_pipeline(
         f"v4l2sink device={vcam_device} io-mode=2 sync=false async=false"
     )
 
-    print(f"[NVIDIA Broadcast VCam] Pipeline: {pipeline_str}")
+    print(f"[RedCast VCam] Pipeline: {pipeline_str}")
 
     try:
         pipeline = Gst.parse_launch(pipeline_str)
@@ -107,7 +107,7 @@ def build_pipeline(
         source_device, width, height, fps, capture_format=alternate_format
     )
     decoder = "jpegdec ! videoconvert" if alternate_format == "mjpeg" else "videoconvert"
-    print(f"[NVIDIA Broadcast VCam] Trying {alternate_format} source fallback...")
+    print(f"[RedCast VCam] Trying {alternate_format} source fallback...")
     pipeline_str = (
         f"{camera_src} ! "
         f"{decoder} ! "
@@ -115,7 +115,7 @@ def build_pipeline(
         f"identity drop-allocation=true ! "
         f"v4l2sink device={vcam_device} io-mode=2 sync=false async=false"
     )
-    print(f"[NVIDIA Broadcast VCam] Pipeline: {pipeline_str}")
+    print(f"[RedCast VCam] Pipeline: {pipeline_str}")
     pipeline = Gst.parse_launch(pipeline_str)
     return pipeline
 
@@ -143,9 +143,9 @@ def _start_pipeline_once(pipeline: Gst.Pipeline) -> bool:
         )
         if message and message.type == Gst.MessageType.ERROR:
             err, debug = message.parse_error()
-            print(f"[NVIDIA Broadcast VCam] Startup error: {err.message}")
+            print(f"[RedCast VCam] Startup error: {err.message}")
             if debug:
-                print(f"[NVIDIA Broadcast VCam] Startup debug: {debug}")
+                print(f"[RedCast VCam] Startup debug: {debug}")
             return False
     except Exception:
         pass
@@ -220,11 +220,11 @@ def start_pipeline_with_fallback(
     """Start the first working camera mode, retrying safer phone-webcam paths."""
     if not _vcam_ready_for_writer(vcam_device):
         print(
-            "[NVIDIA Broadcast VCam] Virtual camera is busy or already opened "
+            "[RedCast VCam] Virtual camera is busy or already opened "
             f"by another process ({_describe_vcam_device(vcam_device)})."
         )
         print(
-            "[NVIDIA Broadcast VCam] Close video apps or stop the GUI/headless "
+            "[RedCast VCam] Close video apps or stop the GUI/headless "
             "service before starting nvbroadcast-vcam."
         )
         return None, None
@@ -238,7 +238,7 @@ def start_pipeline_with_fallback(
             or index > 1
         ):
             print(
-                "[NVIDIA Broadcast VCam] Trying camera mode "
+                "[RedCast VCam] Trying camera mode "
                 f"{mode['width']}x{mode['height']}@{mode['fps']}fps "
                 f"({mode['format']})"
             )
@@ -256,7 +256,7 @@ def start_pipeline_with_fallback(
             return pipeline, mode
 
         print(
-            "[NVIDIA Broadcast VCam] Camera mode failed: "
+            "[RedCast VCam] Camera mode failed: "
             f"{mode['width']}x{mode['height']}@{mode['fps']}fps "
             f"({mode['format']})"
         )
@@ -272,17 +272,17 @@ def on_bus_message(bus, message, loop):
     """Handle GStreamer bus messages."""
     t = message.type
     if t == Gst.MessageType.EOS:
-        print("[NVIDIA Broadcast VCam] End of stream")
+        print("[RedCast VCam] End of stream")
         loop.quit()
     elif t == Gst.MessageType.ERROR:
         err, debug = message.parse_error()
-        print(f"[NVIDIA Broadcast VCam] Error: {err.message}")
+        print(f"[RedCast VCam] Error: {err.message}")
         if debug:
-            print(f"[NVIDIA Broadcast VCam] Debug: {debug}")
+            print(f"[RedCast VCam] Debug: {debug}")
         loop.quit()
     elif t == Gst.MessageType.WARNING:
         warn, debug = message.parse_warning()
-        print(f"[NVIDIA Broadcast VCam] Warning: {warn.message}")
+        print(f"[RedCast VCam] Warning: {warn.message}")
     return True
 
 
@@ -334,7 +334,7 @@ def main():
 
     if not source_device:
         print(
-            "[NVIDIA Broadcast VCam] Error: no usable physical camera found",
+            "[RedCast VCam] Error: no usable physical camera found",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -344,22 +344,22 @@ def main():
         vcam = ensure_virtual_camera(
             _strict_vcam_preference(requested_vcam, explicit=bool(args.vcam))
         )
-        print(f"[NVIDIA Broadcast VCam] Virtual camera: {vcam}")
+        print(f"[RedCast VCam] Virtual camera: {vcam}")
     except RuntimeError as e:
-        print(f"[NVIDIA Broadcast VCam] Error: {e}", file=sys.stderr)
+        print(f"[RedCast VCam] Error: {e}", file=sys.stderr)
         sys.exit(1)
 
     vcam_device = vcam
-    print(f"[NVIDIA Broadcast VCam] Source: {source_device} ({width}x{height}@{fps}fps)")
-    print(f"[NVIDIA Broadcast VCam] Output: {vcam_device} (format: {args.format.upper()})")
-    print(f"[NVIDIA Broadcast VCam] Virtual camera will be visible to browsers and apps")
+    print(f"[RedCast VCam] Source: {source_device} ({width}x{height}@{fps}fps)")
+    print(f"[RedCast VCam] Output: {vcam_device} (format: {args.format.upper()})")
+    print(f"[RedCast VCam] Virtual camera will be visible to browsers and apps")
     print()
 
     pipeline, active_mode = start_pipeline_with_fallback(
         source_device, vcam_device, width, height, fps, args.format
     )
     if pipeline is None or active_mode is None:
-        print("[NVIDIA Broadcast VCam] Failed to start pipeline", file=sys.stderr)
+        print("[RedCast VCam] Failed to start pipeline", file=sys.stderr)
         sys.exit(1)
 
     if (
@@ -368,7 +368,7 @@ def main():
         or active_mode["fps"] != fps
     ):
         print(
-            "[NVIDIA Broadcast VCam] Using compatible source mode: "
+            "[RedCast VCam] Using compatible source mode: "
             f"{active_mode['width']}x{active_mode['height']}@"
             f"{active_mode['fps']}fps ({active_mode['format']})"
         )
@@ -381,15 +381,15 @@ def main():
 
     # Handle SIGINT/SIGTERM for clean shutdown
     def shutdown(signum, frame):
-        print("\n[NVIDIA Broadcast VCam] Shutting down...")
+        print("\n[RedCast VCam] Shutting down...")
         pipeline.set_state(Gst.State.NULL)
         loop.quit()
 
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
-    print("[NVIDIA Broadcast VCam] Streaming... (Ctrl+C to stop)")
-    print(f"[NVIDIA Broadcast VCam] Open your browser or video app and select '{VIRTUAL_CAM_LABEL}'")
+    print("[RedCast VCam] Streaming... (Ctrl+C to stop)")
+    print(f"[RedCast VCam] Open your browser or video app and select '{VIRTUAL_CAM_LABEL}'")
 
     try:
         loop.run()

@@ -85,7 +85,7 @@ class MeetingAudioCapture:
             mic_target = resolve_coreaudio_device(mic_device)
             speaker_target = ""
             self._route_warning = "macOS system audio capture is unavailable; WAV captures microphone only"
-            print(f"[NV Broadcast Meeting] {self._route_warning}")
+            print(f"[RedCast Meeting] {self._route_warning}")
         elif source_backend == "pulsesrc":
             mic_target = resolve_pulse_source_name(mic_device)
             if mic_device and not mic_target:
@@ -95,7 +95,7 @@ class MeetingAudioCapture:
                 warnings.append("saved speaker unavailable; WAV captures microphone only")
             self._route_warning = "; ".join(warnings)
             if self._route_warning:
-                print(f"[NV Broadcast Meeting] {self._route_warning}")
+                print(f"[RedCast Meeting] {self._route_warning}")
         else:
             mic_target = resolve_pipewire_target(mic_device)
             speaker_target = resolve_speaker_monitor(speaker_device)
@@ -270,9 +270,9 @@ class MeetingAudioCapture:
         err, debug = msg.parse_error()
         self._last_error = err.message
         self._running = False
-        print(f"[NV Broadcast Meeting] Error: {err.message}")
+        print(f"[RedCast Meeting] Error: {err.message}")
         if debug:
-            print(f"[NV Broadcast Meeting] Debug: {debug}")
+            print(f"[RedCast Meeting] Debug: {debug}")
         if self._error_callback:
             self._error_callback(err.message)
 

@@ -68,6 +68,7 @@ class PerfMonitor:
         self._gpu_temp = 0
         self._running = False
         self._thread = None
+        self._amd_gpus = None
 
     def start(self):
         self._running = True
@@ -142,7 +143,7 @@ class PerfMonitor:
                 if nvml is not None:
                     (self._gpu_util, self._vram_used,
                      self._vram_total, self._gpu_temp) = nvml.query()
-                else:
+                elif not self._poll_gpu_amd():
                     self._poll_gpu_smi()
             except Exception:
                 if nvml is not None:
@@ -151,6 +152,24 @@ class PerfMonitor:
             time.sleep(2)
         if nvml is not None:
             nvml.close()
+
+    def _poll_gpu_amd(self) -> bool:
+        """AMD GPUs: amdgpu sysfs counters. False when none are readable."""
+        if self._amd_gpus is None:
+            try:
+                from nvbroadcast.core.amd_gpu import detect_amd_gpus
+                self._amd_gpus = detect_amd_gpus()
+            except Exception:
+                self._amd_gpus = []
+        if not self._amd_gpus:
+            return False
+        from nvbroadcast.core.amd_gpu import read_amd_stats
+        gpu = self._amd_gpus[min(self._gpu_index, len(self._amd_gpus) - 1)]
+        stats = read_amd_stats(gpu)
+        if stats is None:
+            return False
+        (self._gpu_util, self._vram_used, self._vram_total, self._gpu_temp) = stats
+        return True
 
     def _poll_gpu_smi(self):
         result = subprocess.run(

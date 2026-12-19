@@ -13,7 +13,7 @@ def _redirect_output_to_log():
     """Send stdout/stderr to a log file when not attached to a terminal.
 
     Desktop launchers point stdout at /dev/null, which made every
-    `[NV Broadcast]` print (and GStreamer's native stderr) unrecoverable.
+    `[RedCast]` print (and GStreamer's native stderr) unrecoverable.
     Redirecting at the fd level with dup2 captures native output too,
     which a Python-level tee would miss. Terminal runs are left alone.
     """
@@ -59,7 +59,7 @@ def _redirect_output_to_log():
         from nvbroadcast import __version__
 
         print(
-            f"[NV Broadcast] --- started {datetime.now().isoformat(timespec='seconds')} "
+            f"[RedCast] --- started {datetime.now().isoformat(timespec='seconds')} "
             f"v{__version__} pid={os.getpid()} ---",
             flush=True,
         )

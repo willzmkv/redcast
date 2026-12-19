@@ -206,7 +206,7 @@ def _create_session(model_path: str, gpu_index: int,
         opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
         opts.add_session_config_entry("session.inter_op.allow_spinning", "0")
     except Exception as exc:
-        print(f"[NV Broadcast] ORT thread-pool tuning unavailable: {exc}", flush=True)
+        print(f"[RedCast] ORT thread-pool tuning unavailable: {exc}", flush=True)
     return ort.InferenceSession(str(model_path), opts, providers=providers)
 
 
@@ -296,11 +296,11 @@ def _safe_infer_shapes(model, compat_dir: Path):
         if result.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
             detail = (result.stderr or result.stdout or "").strip()
             if detail:
-                print(f"[NV Broadcast] ONNX shape inference skipped: {detail[:240]}", flush=True)
+                print(f"[RedCast] ONNX shape inference skipped: {detail[:240]}", flush=True)
             return model
         return onnx.load(str(out_path))
     except Exception as exc:
-        print(f"[NV Broadcast] ONNX shape inference skipped: {exc}", flush=True)
+        print(f"[RedCast] ONNX shape inference skipped: {exc}", flush=True)
         return model
     finally:
         for path in (src_path, out_path):
@@ -406,7 +406,7 @@ def _prepare_rvm_tensorrt_model(model_path: Path,
                 pass
         return compat_path
     except Exception as exc:
-        print(f"[NV Broadcast] TensorRT RVM model patch failed, using original graph: {exc}", flush=True)
+        print(f"[RedCast] TensorRT RVM model patch failed, using original graph: {exc}", flush=True)
         return model_path
 
 
@@ -610,7 +610,7 @@ def _get_fused_kernel():
             import cupy as cp
             _fused_kernel = cp.RawKernel(_FUSED_COMPOSITE_KERNEL, 'fused_composite')
         except Exception as e:
-            print(f"[NV Broadcast] Fused CUDA kernel failed: {e}")
+            print(f"[RedCast] Fused CUDA kernel failed: {e}")
     return _fused_kernel
 
 
@@ -628,7 +628,12 @@ def _get_device_name(session: ort.InferenceSession, gpu_index: int) -> str:
     """Get a human-readable device name from session."""
     active = session.get_providers()[0]
     if "MIGraphX" in active:
-        return "GPU (AMD)"
+        try:
+            from nvbroadcast.core.gpu import detect_compute_gpus
+            gpus = detect_compute_gpus()
+            return f"GPU ({gpus[gpu_index].name})" if gpu_index < len(gpus) else "GPU (AMD)"
+        except Exception:
+            return "GPU (AMD)"
     if "CUDA" in active or "Tensorrt" in active:
         try:
             from nvbroadcast.core.gpu import detect_gpus
@@ -739,7 +744,7 @@ class _RVMBackend:
             self.session = _create_session(
                 base_model_path, self._gpu_index, cpu_only=True,
             )
-            print(f"[NV Broadcast] RVM GPU initialization failed; using CPU fallback: {exc}", flush=True)
+            print(f"[RedCast] RVM GPU initialization failed; using CPU fallback: {exc}", flush=True)
 
         cpu_fallback = not self._cpu_only and self.session.get_providers() == ["CPUExecutionProvider"]
         self._trt_disabled = cpu_fallback
@@ -785,7 +790,7 @@ class _RVMBackend:
         self._trt_session_shape = None
         if (not self._trt_fallback_logged
                 and self.session.get_providers()[:1] == ["CUDAExecutionProvider"]):
-            print("[NV Broadcast] TensorRT runtime failed during inference - falling back to CUDA", flush=True)
+            print("[RedCast] TensorRT runtime failed during inference - falling back to CUDA", flush=True)
             self._trt_fallback_logged = True
 
     def set_tensorrt_requested(self, enabled: bool) -> None:
@@ -825,7 +830,7 @@ class _RVMBackend:
             return
         using_cpu = active == "CPUExecutionProvider"
         if using_cpu and not self._cpu_only and not self._cpu_fallback_reported:
-            print("[NV Broadcast] RVM is using CPU inference after GPU fallback", flush=True)
+            print("[RedCast] RVM is using CPU inference after GPU fallback", flush=True)
             self._cpu_fallback_reported = True
         if not self._active_trt:
             return
@@ -834,7 +839,7 @@ class _RVMBackend:
         self._trt_session_shape = None
         if not using_cpu and not self._runtime_demote_logged:
             provider = "CUDA" if active == "CUDAExecutionProvider" else active
-            print(f"[NV Broadcast] TensorRT session demoted to {provider} at runtime", flush=True)
+            print(f"[RedCast] TensorRT session demoted to {provider} at runtime", flush=True)
             self._runtime_demote_logged = True
 
     @staticmethod
@@ -912,7 +917,7 @@ class _RVMBackend:
             if not self._cuda_recovery_logged:
                 if using_cpu:
                     print(
-                        "[NV Broadcast] CUDA recovery is using CPU inference "
+                        "[RedCast] CUDA recovery is using CPU inference "
                         f"after {fallback_reason}",
                         flush=True,
                     )
@@ -920,7 +925,7 @@ class _RVMBackend:
                 else:
                     provider = "CUDA" if active == "CUDAExecutionProvider" else active
                     print(
-                        f"[NV Broadcast] Recreated {provider} inference session "
+                        f"[RedCast] Recreated {provider} inference session "
                         f"after runtime failure ({exc})",
                         flush=True,
                     )
@@ -1099,7 +1104,7 @@ class _RVMBackend:
                 # Shape mismatch from resolution change — reset and retry
                 if self._is_shape_transition_error(exc):
                     if not self._reset_retry_logged:
-                        print(f"[NV Broadcast] RVM state reset after recoverable shape transition: {exc}", flush=True)
+                        print(f"[RedCast] RVM state reset after recoverable shape transition: {exc}", flush=True)
                         self._reset_retry_logged = True
                     self.reset_state()
                     self._state_input_shape = (infer_w, infer_h)
@@ -1305,7 +1310,7 @@ class _RVMBackend:
         self._trt_seed_shape = None
         self._invalidate_iobinding()
         if log:
-            print("[NV Broadcast] RVM recurrent states reset", flush=True)
+            print("[RedCast] RVM recurrent states reset", flush=True)
 
     def cleanup(self):
         self._release_active_session()
@@ -1373,7 +1378,7 @@ class _SingleFrameBackend:
         self._cpu_fallback_active = True
         if not self._fallback_logged:
             print(
-                f"[NV Broadcast] {self._info['name']} GPU path unavailable, using CPU fallback: {exc}",
+                f"[RedCast] {self._info['name']} GPU path unavailable, using CPU fallback: {exc}",
                 flush=True,
             )
             self._fallback_logged = True
@@ -1444,7 +1449,7 @@ class _SingleFrameBackend:
         if outputs is None:
             if not self._fallback_logged and last_error is not None:
                 print(
-                    f"[NV Broadcast] {self._info['name']} inference failed at <= {requested_size}px: {last_error}",
+                    f"[RedCast] {self._info['name']} inference failed at <= {requested_size}px: {last_error}",
                     flush=True,
                 )
                 self._fallback_logged = True
@@ -1529,7 +1534,7 @@ class EdgeRefiner:
             description = self._backend.load(quality)  # Same model as main (resnet50 for quality)
             self._backend._MAX_INFER_HEIGHT = 720  # Always full resolution
             self._initialized = True
-            print(f"[NV Broadcast] Edge refiner initialized (720p {quality}) | {description}")
+            print(f"[RedCast] Edge refiner initialized (720p {quality}) | {description}")
 
     def refine(self, frame: np.ndarray, coarse_alpha: np.ndarray,
                width: int, height: int) -> np.ndarray:
@@ -1663,11 +1668,11 @@ class _LearnedMatteRefiner:
             shape = self._session.get_inputs()[0].shape
             if len(shape) >= 2 and isinstance(shape[1], int):
                 self._input_channels = shape[1]
-            print(f"[NV Broadcast] Learned {self._variant} refiner loaded from {self._model_path.name}")
+            print(f"[RedCast] Learned {self._variant} refiner loaded from {self._model_path.name}")
             return True
         except Exception as e:
             self._failed = True
-            print(f"[NV Broadcast] Learned {self._variant} refiner unavailable: {e}")
+            print(f"[RedCast] Learned {self._variant} refiner unavailable: {e}")
             return False
 
     def _build_trimap(self, matte: np.ndarray) -> np.ndarray:
@@ -1746,7 +1751,7 @@ class _LearnedMatteRefiner:
         try:
             output = self._session.run([self._output_name], {self._input_name: tensor})[0]
         except Exception as e:
-            print(f"[NV Broadcast] Learned {self._variant} refiner failed: {e}")
+            print(f"[RedCast] Learned {self._variant} refiner failed: {e}")
             return matte
 
         refined = np.clip(output[0, 0], 0.0, 1.0).astype(np.float32)
@@ -2106,7 +2111,7 @@ class VideoEffects:
         now = time.monotonic()
         if now - getattr(self, "_degenerate_matte_logged", 0.0) > 30.0:
             self._degenerate_matte_logged = now
-            print(f"[NV Broadcast] Rejected degenerate matte "
+            print(f"[RedCast] Rejected degenerate matte "
                   f"(flat alpha {lo:.3f})", flush=True)
         return True
 
@@ -2283,7 +2288,7 @@ class VideoEffects:
                 img = np.concatenate([img, alpha], axis=2)
             return img
         except Exception as e:
-            print(f"[NV Broadcast] SVG load failed: {e}")
+            print(f"[RedCast] SVG load failed: {e}")
             return None
 
     def _build_backend(self):
@@ -2337,7 +2342,7 @@ class VideoEffects:
                     changed = True
             if changed:
                 self.reset_cached_mattes()
-                print(f"[NV Broadcast] Inference resolution: {old_h}p → {infer_h}p")
+                print(f"[RedCast] Inference resolution: {old_h}p → {infer_h}p")
 
     def initialize(self) -> bool:
         """Initialize the active model backend."""
@@ -2351,11 +2356,11 @@ class VideoEffects:
                 self._backend = backend
                 self._initialized = True
 
-            print(f"[NV Broadcast] {msg}")
+            print(f"[RedCast] {msg}")
             return True
 
         except Exception as e:
-            print(f"[NV Broadcast] Failed to initialize model: {e}")
+            print(f"[RedCast] Failed to initialize model: {e}")
             return False
 
     def _schedule_engine_reload(self, use_tensorrt: bool, infer_h: int) -> None:
@@ -2414,11 +2419,11 @@ class VideoEffects:
                     self._prepare_backend_handoff()
                     if previous is not None and previous is not backend:
                         previous.cleanup()
-                    print(f"[NV Broadcast] {msg}")
+                    print(f"[RedCast] {msg}")
                     if hasattr(backend, '_MAX_INFER_HEIGHT') and old_h != infer_h:
-                        print(f"[NV Broadcast] Inference resolution: {old_h}p → {infer_h}p")
+                        print(f"[RedCast] Inference resolution: {old_h}p → {infer_h}p")
                 except Exception as e:
-                    print(f"[NV Broadcast] Failed to reload model backend: {e}")
+                    print(f"[RedCast] Failed to reload model backend: {e}")
                     if backend is not None and backend is not old_backend:
                         try:
                             backend.cleanup()
@@ -2667,7 +2672,7 @@ class VideoEffects:
                     return cp.asnumpy(result)
         except Exception as exc:
             self._temporal_gpu_failed_devices.add(gpu_index)
-            print(f"[NV Broadcast] GPU temporal blend failed on GPU {gpu_index}; "
+            print(f"[RedCast] GPU temporal blend failed on GPU {gpu_index}; "
                   f"using CPU: {exc}", flush=True)
             return None
 
@@ -3683,7 +3688,7 @@ class VideoEffects:
                 return output_gpu
         except Exception as e:
             self.last_output_face_overlay = (False, False)
-            print(f"[NV Broadcast] GPU composite failed: {e}", flush=True)
+            print(f"[RedCast] GPU composite failed: {e}", flush=True)
             return None
 
     def process_frame_gpu(self, fg_gpu, width: int, height: int,
@@ -3725,7 +3730,7 @@ class VideoEffects:
                 return output_gpu
         except Exception as e:
             self.last_output_face_overlay = (False, False)
-            print(f"[NV Broadcast] GPU composite failed: {e}", flush=True)
+            print(f"[RedCast] GPU composite failed: {e}", flush=True)
             return None
 
     def enable_frame_pipelining(self, enabled: bool) -> None:
@@ -3916,7 +3921,7 @@ class VideoEffects:
                             recover_cuda(e)
                         if not self._gpu_infer_warned:
                             self._gpu_infer_warned = True
-                            print(f"[NV Broadcast] GPU-resident inference failed, "
+                            print(f"[RedCast] GPU-resident inference failed, "
                                   f"using standard path: {e}", flush=True)
                         alpha = None
                 if alpha is None:
@@ -3953,7 +3958,7 @@ class VideoEffects:
                             self._pending_source_alpha = (alpha, source_alpha)
             return alpha
         except Exception as e:
-            print(f"[NV Broadcast] Inference error: {e}")
+            print(f"[RedCast] Inference error: {e}")
             return None
 
     def _infer_numpy_backend(self, backend, frame, width: int, height: int):
@@ -4073,7 +4078,7 @@ class VideoEffects:
             except Exception as e:
                 if not self._gpu_matte_warned:
                     self._gpu_matte_warned = True
-                    print(f"[NV Broadcast] GPU matte refine failed, "
+                    print(f"[RedCast] GPU matte refine failed, "
                           f"using CPU path: {e}", flush=True)
         if self._cupy is not None and isinstance(alpha, self._cupy.ndarray):
             with self._gpu_cache_lock, self._cupy.cuda.Device(self._gpu_index):
@@ -4449,7 +4454,7 @@ class VideoEffects:
                 return result
         except Exception as e:
             self.last_output_face_overlay = (False, False)
-            print(f"[NV Broadcast] Fused kernel error: {e}")
+            print(f"[RedCast] Fused kernel error: {e}")
             return None
 
     def _composite_fused_on_device(self, frame: np.ndarray, alpha: np.ndarray,
@@ -4485,7 +4490,7 @@ class VideoEffects:
 
             return cp.asnumpy(output_gpu)
         except Exception as e:
-            print(f"[NV Broadcast] Fused kernel error: {e}")
+            print(f"[RedCast] Fused kernel error: {e}")
             return None
 
     def _composite_fused_gpu(self, fg_gpu, alpha, width: int, height: int,
@@ -4804,7 +4809,7 @@ class VideoEffects:
                 changed = True
         if changed:
             self.reset_cached_mattes()
-            print(f"[NV Broadcast] Inference resolution: {old_h}p → {new_h}p")
+            print(f"[RedCast] Inference resolution: {old_h}p → {new_h}p")
 
     def set_compositing(self, backend: str):
         """Switch compositing and inference providers as one transition."""
@@ -4813,10 +4818,10 @@ class VideoEffects:
             try:
                 import cupy
                 cupy_module = cupy
-                print("[NV Broadcast] CuPy GPU compositing enabled")
+                print("[RedCast] CuPy GPU compositing enabled")
             except ImportError:
                 if backend == "cupy":
-                    print("[NV Broadcast] CuPy not installed, falling back to CPU")
+                    print("[RedCast] CuPy not installed, falling back to CPU")
                     backend = "cpu"
 
         # Inference reads the compositor policy while holding this same lock.
@@ -4973,7 +4978,7 @@ class VideoEffects:
                 return self._blend_cupy_on_device(fg, bg, alpha)
         except Exception as e:
             if self._frame_counter <= 2:
-                print(f"[NV Broadcast] CuPy blend failed, falling back to CPU: {e}")
+                print(f"[RedCast] CuPy blend failed, falling back to CPU: {e}")
             self._compositing = "cpu"
             return self._blend_cpu(fg, bg, alpha)
 
@@ -4990,7 +4995,7 @@ class VideoEffects:
         except Exception as e:
             # Fallback to CPU if CuPy fails (missing nvrtc, OOM, etc.)
             if self._frame_counter <= 2:
-                print(f"[NV Broadcast] CuPy blend failed, falling back to CPU: {e}")
+                print(f"[RedCast] CuPy blend failed, falling back to CPU: {e}")
             self._compositing = "cpu"
             return self._blend_cpu(fg, bg, alpha)
 
