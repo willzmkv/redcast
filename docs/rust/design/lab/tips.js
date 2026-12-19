@@ -37,6 +37,7 @@ const TIPS = {
   'size': { t: 'Size and frame rate', b: 'What the camera is asked to deliver. Phones can send more than the output and are scaled down to it.', c: 'Engines are prepared per size; a size without prepared engines shows the preparing screen first.' },
   'plus': { t: 'Add a phone or network camera', b: 'RedCast connects to a camera app on the phone (IP Webcam, DroidCam or any RTSP app). Nothing is opened on this PC.' },
   'compare': { t: 'Compare', b: 'Splits the preview: the original camera on the left, the RedCast result on the right. Drag the line to move it.', c: 'Only changes what you see here. Apps still receive the processed picture.', k: 'C' },
+  'grid': { t: 'Grid', b: 'Draws rule-of-thirds lines over the preview to help you frame yourself.', c: 'Only on this preview. The lines are never sent to the virtual camera.' },
   'mirror': { t: 'Mirror', b: 'Flips the picture left to right, like looking in a mirror.', c: 'It is applied to what you broadcast too, so on-screen text and whiteboards read backwards for viewers.', k: 'M' },
   'live': { t: 'Broadcast', b: 'Starts or stops publishing "RedCast Camera". Zoom, Meet, Discord and OBS can pick it in their camera list.', c: 'When stopped, apps that use it receive a black picture.', k: 'Space' },
   'lens-look': { t: 'Lens look', b: 'Presets that set all four lens sliders at once. Moving any slider afterwards switches to Custom without losing your values.' },
@@ -68,7 +69,7 @@ function keyFor(el) {
   if ((n = el.closest('.sl'))) { const i = n.querySelector('input[data-bind]'); return i ? 'sl:' + i.dataset.bind : null; }
   if ((n = el.closest('#b-source,[data-act=open-source]'))) return n.classList.contains('chip') ? 'chip-cam' : 'source';
   if (el.closest('#b-size')) return 'size'; if (el.closest('#b-lens')) return 'lens-look'; if (el.closest('#b-mic')) return 'mic';
-  if (el.closest('[data-act=compare]')) return 'compare'; if (el.closest('[data-act=mirror]')) return 'mirror'; if (el.closest('[data-act=live]')) return 'live';
+  if (el.closest('[data-act=compare]')) return 'compare'; if (el.closest('[data-act=mirror]')) return 'mirror'; if (el.closest('[data-act=grid]')) return 'grid'; if (el.closest('[data-act=live]')) return 'live';
   if (el.closest('.bar [data-act=dialog][data-d=phone]')) return 'plus';
   if (el.closest('.top [data-act=dialog][data-d=settings]')) return 'settings'; if (el.closest('.top [data-act=dialog][data-d=about]')) return 'about';
   if (el.closest('[data-act=dialog][data-d=prepare]')) return 'prepare';
@@ -99,7 +100,7 @@ function arm(target) {
   const delay = Date.now() - warm < 1600 ? 140 : 650;            // after the first tip, neighbours answer quickly
   timer = setTimeout(() => show(target, key), delay);
 }
-document.addEventListener('pointerover', (e) => { const t = e.target.closest('.tile,.seg button,.sl,.select,.chip,[data-act=compare],[data-act=mirror],[data-act=live],.bar .ibtn,.top .ibtn,.tab,.stat,[data-act=lens-toggle],#split'); if (t) arm(t); else hide(); });
+document.addEventListener('pointerover', (e) => { const t = e.target.closest('.tile,.seg button,.sl,.select,.chip,[data-act=compare],[data-act=mirror],[data-act=grid],[data-act=live],.bar .ibtn,.top .ibtn,.tab,.stat,[data-act=lens-toggle],#split'); if (t) arm(t); else hide(); });
 document.addEventListener('pointerout', (e) => { if (tipFor && !tipFor.contains(e.relatedTarget)) { if (tipEl) warm = Date.now(); hide(); } });
 document.addEventListener('pointerdown', hide, true); document.addEventListener('wheel', hide, { passive: true }); document.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') hide(); }, true);
 document.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) { const t = e.target.closest('.tile,.seg button,.sl,.select,.chip,[data-act],.tab,#split'); if (t) arm(t); } });

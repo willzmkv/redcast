@@ -9,7 +9,7 @@ const ICON = {
   split: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>', gpu: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 21v-4M17 21v-4M8 7V4M16 7V4"/>',
   cam: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>', mirror: '<path d="M12 3v18M8 7L3 12l5 5zM16 7l5 5-5 5z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', refresh: '<path d="M20 11a8 8 0 1 0-1.6 5.1M20 4v7h-7"/>',
+  grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', refresh: '<path d="M20 11a8 8 0 1 0-1.6 5.1M20 4v7h-7"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 
@@ -31,10 +31,10 @@ const SKINS = {
     palette: 'Midnight-blue enamel #060f1f, porcelain white, scarlet (video), cobalt (audio), amber (lens), green (face). Type: Hanken Grotesk, Geist Mono for readouts.',
     risk: 'Uses vertical space for the strip; needs a collapsed form under 700 px height. Line colours must not be the only status carrier (labels and shapes back them up).' } },
   canon: { name: 'Canon', tag: 'Chosen: the standard, with physical controls', notes: {
-    thesis: 'What an expert already expects from a webcam-effects tool, built like hardware: graphite panels, keys you press, readouts set into glass, one red accent.',
-    sig: 'Physical controls: raised keys with a bevel, recessed channels and readouts, tiles that press in with a lamp, metal slider knobs, a shutter-style broadcast button. Help appears after a short pause and says what really changes.',
+    thesis: 'What an expert already expects from a webcam-effects tool, in the language of a camera viewfinder: flat graphite panels, solid white value labels, corner brackets, tick rulers, a ring record button. One red accent.',
+    sig: 'Depth only on buttons (a light top edge and a dark under-edge). Sliders are rulers with a white index. The picture sits in viewfinder brackets with an optional thirds grid. Help appears after a short pause and says what really changes.',
     palette: 'Graphite #0e0f11 to #2a2d32, red #e5484d. Type: Geist, Geist Mono for numbers.',
-    risk: 'Bevels must stay subtle: too much becomes skeuomorphic kitsch, and every raised edge costs a little contrast. Keep light from one direction (top).' } },
+    risk: 'Flat white labels are loud next to the picture; keep them small. Rulers need a larger hit area than their drawn height.' } },
 };
 const STATES = { ready: 'Normal', preparing: 'Engines preparing', reconnecting: 'Engine reconnecting', phone: 'Phone dropped', cpu: 'CPU mode (no GPU)', nocam: 'No camera' };
 const LENS_PRESETS = {
@@ -45,7 +45,7 @@ const LENS_PRESETS = {
   custom: { label: 'Custom', sub: 'Your own values', v: null },
 };
 const S = {
-  skin: 'canon', tab: 'effects', live: true, compare: false, split: 0.5, mirror: true, state: 'ready',
+  skin: 'canon', tab: 'effects', live: true, compare: false, grid: false, split: 0.5, mirror: true, state: 'ready',
   cam: 'c922', size: '720p30', popup: null, dialog: null, toast: null, notes: false, reduced: false,
   bgOn: true, mode: 'blur', blur: 70, soft: 9, dim: 0, quality: 'quality', precision: 'fp16',
   tiles: { frame: false, eye: false, relight: false, beauty: false },
@@ -215,7 +215,7 @@ function preview() {
   for (const [k, n] of [['frame', 'Auto-frame'], ['eye', 'Eye contact'], ['relight', 'Relight'], ['beauty', 'Beauty']]) if (S.tiles[k]) fx.push(n);
   const nocam = S.state === 'nocam', prep = S.state === 'preparing', drop = S.state === 'phone';
   return `<div class="pwrap"><div class="preview ${S.mirror ? 'mirror' : ''} ${S.skin === 'safelight' && devNow ? 'develop' : ''}" id="pv">
-    <div class="cvwrap" style="position:absolute;inset:0"><canvas id="cv" width="${W}" height="${H}" aria-label="Synthetic preview illustration"></canvas></div><div class="vig"></div>
+    <div class="cvwrap" style="position:absolute;inset:0"><canvas id="cv" width="${W}" height="${H}" aria-label="Synthetic preview illustration"></canvas></div><div class="vig"></div><div class="vf"><i></i><i></i><i></i><i></i></div>${S.grid ? '<div class="grid3"></div>' : ''}
     <div class="ov tl">${S.live ? '<span class="tag live">● LIVE</span>' : '<span class="tag">Idle</span>'}${fx.slice(0, 3).map((f) => `<span class="tag">${f}</span>`).join('')}${fx.length > 3 ? `<span class="tag">+${fx.length - 3}</span>` : ''}</div>
     <div class="ov tr">${S.mirror ? '<span class="tag">Mirror</span>' : ''}</div>
     <div class="ov br"><span class="tag num">${sizeLabel()}</span></div>
@@ -233,10 +233,11 @@ function bar() {
    <button class="select" style="min-width:170px" data-act="open-size" aria-haspopup="listbox" id="b-size"><span><small>Size</small><span class="v">${(SIZES[S.cam].find((s) => s[0] === S.size) || SIZES[S.cam][0])[1].replace(' (scaled to 720p)', '')}</span></span>${ic('chev')}</button>
    <button class="ibtn" data-act="dialog" data-d="phone" title="Add a phone or network camera" aria-label="Add a phone or network camera" style="border-color:var(--border);background:var(--raised)">${ic('plus')}</button>
    <button class="btn ghost" data-act="compare" aria-pressed="${S.compare}" title="Compare original and processed (C)">${ic('split')}Compare</button>
+   <button class="btn ghost" data-act="grid" aria-pressed="${S.grid}" title="Rule-of-thirds grid">${ic('grid')}Grid</button>
    <button class="btn ghost" data-act="mirror" aria-pressed="${S.mirror}" title="Mirror (M)">${ic('mirror')}Mirror</button>
    <div class="go"><div class="golabel"><b>${S.live ? 'Broadcasting' : 'Not broadcasting'}</b>${S.live ? 'to RedCast Camera' : 'Start to publish RedCast Camera'}</div><button class="golive ${S.live ? 'on' : ''}" data-act="live" aria-label="${S.live ? 'Stop broadcast' : 'Start broadcast'}" title="Space"><i></i></button></div></div>`;
 }
-const slider = (id, label, hint, min, max, val, fmt) => `<div class="sl"><div class="lbl"><label for="${id}">${label}</label><span class="hint">${hint || ''}</span></div><div class="srow"><span class="rng"><input type="range" id="${id}" data-bind="${id}" min="${min}" max="${max}" value="${val}" style="--p:${(val - min) / (max - min) * 100}%"></span><output id="${id}-o">${fmt(val)}</output></div></div>`;
+const slider = (id, label, hint, min, max, val, fmt) => `<div class="sl"><div class="lbl"><label for="${id}">${label}</label><span class="hint">${hint || ''}</span></div><div class="srow"><span class="rng" style="--pn:${(val - min) / (max - min)}"><input type="range" id="${id}" data-bind="${id}" min="${min}" max="${max}" value="${val}" style="--p:${(val - min) / (max - min) * 100}%"></span><output id="${id}-o">${fmt(val)}</output></div></div>`;
 const seg = (id, opts, val) => `<div class="seg" role="radiogroup" aria-label="${id}">${opts.map(([v, l]) => `<button role="radio" aria-checked="${v === val}" data-act="seg" data-id="${id}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const tile = (k, line, title, name, sub, on) => `<button class="tile" aria-pressed="${on}" data-act="tile" data-k="${k}" data-line="${line}"><span class="t">${title}<span class="sw ${on ? 'on' : ''}"></span></span><span class="n">${name}</span><span class="s">${sub}</span></button>`;
 function banners() {
@@ -368,6 +369,7 @@ const ACT = {
   live() { S.live = !S.live; render(); toast(S.live ? 'Broadcasting to RedCast Camera' : 'Broadcast stopped'); },
   compare() { S.compare = !S.compare; render(); },
   mirror() { S.mirror = !S.mirror; render(); },
+  grid() { S.grid = !S.grid; render(); },
   dialog(el) { S.dialog = el.dataset.d; if (S.dialog === 'phone') S.phone = { ...S.phone, test: 'idle' }; render(); },
   'close-dialog'() { S.dialog = null; render(); },
   scrim(el, e) { if (e.target === el) { S.dialog = null; render(); } },
@@ -387,7 +389,7 @@ const ACT = {
 };
 function setState(s) { const sim = $('#sim'); if (sim) sim.value = s; S.state = s; if (s === 'preparing') { S.prep.done = 7; S.dialog = 'prepare'; } else if (S.dialog === 'prepare') S.dialog = null; if (s === 'phone') { S.cam = 'phone'; S.size = '1080p30'; } if (s === 'ready' && !S.dialog) develop = 1; render(); $$('.review [data-state]').forEach((b) => b.classList.toggle('on', b.dataset.state === s)); }
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && ACT[el.dataset.act]) { if (el.dataset.act === 'scrim' && e.target !== el) return; ACT[el.dataset.act](el, e); return; } if (S.popup && !e.target.closest('.popup')) closePopup(); });
-document.addEventListener('input', (e) => { const el = e.target; if (!el.matches('input[type=range]')) return; const id = el.dataset.bind, v = +el.value; el.style.setProperty('--p', ((v - el.min) / (el.max - el.min) * 100) + '%');
+document.addEventListener('input', (e) => { const el = e.target; if (!el.matches('input[type=range]')) return; const id = el.dataset.bind, v = +el.value; el.style.setProperty('--p', ((v - el.min) / (el.max - el.min) * 100) + '%'); if (el.parentElement) el.parentElement.style.setProperty('--pn', (v - el.min) / (el.max - el.min));
   const o = $('#' + id + '-o'), fmt = { blur: (x) => x + '%', soft: (x) => x, dist: (x) => (x / 100).toFixed(2), zoom: (x) => (x / 100).toFixed(2) + '×', vig: (x) => (x > 0 ? '+' : '') + (x / 100).toFixed(2), sharp: (x) => (x / 100).toFixed(2), amt: (x) => x + '%' }[id]; if (o) o.textContent = fmt(v);
   if (id === 'blur') S.blur = v; if (id === 'soft') S.soft = v; if (id === 'amt') S.audio.amt = v;
   if (['dist', 'zoom', 'vig', 'sharp'].includes(id)) { S.lens[id] = v; S.lens.preset = 'custom'; const b = $('#b-lens .v'); if (b) b.textContent = 'Custom'; }

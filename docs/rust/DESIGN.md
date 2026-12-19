@@ -135,25 +135,27 @@ touch gestures.
 Owner picked **Canon** from the interactive lab (`design/lab`, direction 4) and asked for two refinements, both specified here.
 The lab is the visual source of truth; when this text and the lab disagree, the lab wins and this text gets fixed.
 
-### 10.1 Physical controls ("bezels")
+### 10.1 Camera-viewfinder language (revised the same day: the first, heavier "hardware" pass was rejected)
 
-Light comes from the top. Slint has no `box-shadow` stack, so each effect is one or two `Rectangle` layers; keep the layer
-count low (one gradient fill + one 1 px highlight + one 1 px under-edge per control).
+Owner feedback: depth was asked for **buttons only**; gradients, lamps, metal knobs and shutter rings were too much and read as
+generated. Reference supplied by the owner: a flat camera-UI sheet (solid white value labels, corner brackets, tick rulers, flat ring
+record buttons). Everything below is flat unless stated.
 
-| Role | Controls | Recipe |
-|---|---|---|
-| Raised key | buttons, dropdown triggers, camera/GPU chips (clickable), add-camera, Compare, Mirror | vertical gradient `#2f3238 -> #26282d -> #202226`, 1 px outer edge `#08090a`, 1 px top highlight `white @ 11 %`, under-edge `black @ 65 %`, 1 px lower lip `white @ 4 %`; hover +6 % lightness; pressed = fill `#1b1d20` + inner top shadow 2 px `black @ 70 %` |
-| Recessed channel | segmented controls, slider tracks, text inputs, progress bars, meters | fill `#0b0c0e`, 1 px edge `#050506`, inner top shadow 2 px `black @ 72 %`, lower lip `white @ 5 %` |
-| Selected segment | the active option in a segmented control | a raised key inside the channel |
-| Effect tile | the six quick effects | raised key when off; **pressed (recessed) when on**, with an indicator lamp in the corner: dark glass when off, radial red `#ffb3b0 -> #ff6a6e -> #d83a40` ring-bezelled when on. No toggle switch on tiles |
-| Readout | fps, latency, GPU, CPU, status chips | recessed, monospace numerals (Geist Mono), never a pill |
-| Slider knob | all sliders | 18 px metal sphere: radial `#fff -> #d3d7dc -> #8f959c`, 1 px `#0a0b0c`, drop shadow 2 px |
-| Preview | the picture | recessed monitor bezel: 5 px `#121316` frame + 1 px `#2b2e33` outer line; picture radius 7 |
-| Broadcast button | go live / stop | 68 px shutter: metal conic ring, black well, red dome (radial `#ff9a92 -> #f0382c -> #9c1d15`); live = square dome sunk in |
-| Panels | dialogs, popups | raised panel: 1 px black edge, 1 px top highlight `white @ 7 %` |
+| Element | Recipe |
+|---|---|
+| Panels, tiles, readouts, inputs, preview frame | flat fills (`#101114`, `#17181b`, `#1f2024`), 1 px hairline borders. No inner shadows, no gradients |
+| **Buttons only** (Source, Size, Compare, Grid, Mirror, add-camera, dialog buttons, clickable chips) | vertical fill `#2b2d33 -> #25272c`, 1 px edge `#0d0e10`, 1 px top highlight `white @ 8 %`, 1 px soft under-shadow `black @ 45 %`. Pressed: fill `#1c1e22` and a 2 px inner top shadow. Nothing more |
+| Segmented control | flat channel with a faint inner shadow; the **selected option is the same small raised button** (the part the owner liked) |
+| Value labels (preview overlays: LIVE, Background blur, Lens, size/fps) | solid white `#f3f4f6`, dark text, 5 px radius, bold; LIVE is solid red with white text |
+| Preview | viewfinder **corner brackets** (rounded, 2 px, white at 85 %, 30 px legs, 14 px inset) and an optional **rule-of-thirds grid** (Grid button, preview only, never sent to the virtual camera) |
+| Sliders | **rulers**: major tick every 10 %, minor every 2 %, ticks red up to the value and grey after, a white **index triangle** under the value. No knob, no track |
+| Broadcast button | flat ring (3 px white) with a red disc inside; live = red rounded square inside (stop). No gradient, no metal, no glow |
+| Compare divider | 2 px white line with a flat rounded grip (10 x 34 px) |
+| Tiles | flat key with the original toggle switch; on = accent border and 9 % accent tint |
 
-Rules: no outer coloured glow anywhere (lamps are lit by fill, not halo); only the active/pressed state may use red; a raised edge
-must not reduce text contrast below 4.5:1; keep the same light direction in every control.
+Rules: **no glows, no radial or conic gradients, no lamps, no metal**; the only gradient anywhere is the 4 % button fill above.
+Slint recipe: a `Rectangle` per button with a 1 px highlight `Rectangle` on top and a `drop-shadow` of 1 px; the ruler is a `Path`/row of
+`Rectangle`s generated from the slider range; hit area of a ruler is 34 px tall even though the ticks are 14 px.
 
 ### 10.2 Help on hover and focus (what really changes)
 
