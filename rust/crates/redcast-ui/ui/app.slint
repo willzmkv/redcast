@@ -283,6 +283,7 @@ component Select inherits Rectangle {
     in property <[string]> options;
     in-out property <int> current;
     in property <bool> open-request: false;
+    in property <bool> open-up: false;
     callback picked(int);
     changed open-request => { if (root.open-request) { pop.show(); } }
     height: 40px;
@@ -305,7 +306,7 @@ component Select inherits Rectangle {
     ta := HelpArea { clicked => { pop.show(); } help-title: root.help-title; help-body: root.help-body; }
     pop := PopupWindow {
         x: 0;
-        y: root.height + 4px;
+        y: root.open-up ? -(root.options.length * 36px + 8px) - 4px : root.height + 4px;
         width: root.width;
         Rectangle {
             background: #1b1b1b;
@@ -465,6 +466,7 @@ export component AppWindow inherits Window {
     changed tab => { Tips.hide(); }
 
     in-out property <bool> demo-lens-popup: false;
+    in-out property <bool> demo-source-popup: false;
 
     VerticalLayout {
         // ---- top bar ----
@@ -575,8 +577,8 @@ export component AppWindow inherits Window {
                         padding-left: 16px;
                         padding-right: 16px;
                         spacing: 12px;
-                        Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; options: root.sources; current <=> root.source-idx; help-title: "Source"; help-body: "The camera RedCast reads. Phones and network cameras are added with the + button."; }
-                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; help-title: "Capture size"; help-body: "Size and rate requested from the camera. A lower rate gives every effect more time per frame."; }
+                        Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; open-up: true; open-request: root.demo-source-popup; options: root.sources; current <=> root.source-idx; help-title: "Source"; help-body: "The camera RedCast reads. Phones and network cameras are added with the + button."; }
+                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; open-up: true; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; help-title: "Capture size"; help-body: "Size and rate requested from the camera. A lower rate gives every effect more time per frame."; }
                         Btn { y: 26px; height: 34px; icon: @image-url("icons/plus.svg"); width: 38px; clicked => { Tips.hide(); root.dialog-open = true; } help-title: "Add a phone or network camera"; help-body: "RedCast connects to a camera app on the phone. Nothing is opened on this PC."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); active: root.compare-on; clicked => { root.compare-on = !root.compare-on; } help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right. Drag the divider."; help-cost: "Only changes what you see here."; }
                         Btn { y: 26px; height: 34px; text: root.compact ? "" : "Grid"; icon: @image-url("icons/grid.svg"); active: root.grid-on; clicked => { root.grid-on = !root.grid-on; } help-title: "Grid"; help-body: "Draws rule-of-thirds lines on the preview."; help-cost: "Never sent to the virtual camera."; }

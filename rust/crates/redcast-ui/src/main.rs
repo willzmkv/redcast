@@ -122,6 +122,152 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_tab(tab);
     }
 
+    // --selftest: drive the real window with pointer and key events and check the state after each action.
+    // Coordinates are logical pixels of the 1280x800 layout (see snapshots/main_100.png).
+    if args.iter().any(|a| a == "--selftest") {
+        use slint::platform::{Key, PointerEventButton, WindowEvent};
+        use std::cell::RefCell;
+        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
+        let results: Rc<RefCell<Vec<(String, bool)>>> = Rc::new(RefCell::new(Vec::new()));
+        let ck: Rc<dyn Fn(&str, bool)> = {
+            let r = results.clone();
+            Rc::new(move |name: &str, ok: bool| {
+                println!("{} {}", if ok { "PASS" } else { "FAIL" }, name);
+                r.borrow_mut().push((name.to_string(), ok));
+            })
+        };
+        let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
+        let mv = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
+        let down = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(x, y), button: PointerEventButton::Left });
+        let up = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerReleased { position: at(x, y), button: PointerEventButton::Left });
+        let click = move |ui: &AppWindow, x: f32, y: f32| { mv(ui, x, y); down(ui, x, y); up(ui, x, y); };
+        let typ = move |ui: &AppWindow, s: &str| {
+            for ch in s.chars() {
+                ui.window().dispatch_event(WindowEvent::KeyPressed { text: ch.to_string().into() });
+                ui.window().dispatch_event(WindowEvent::KeyReleased { text: ch.to_string().into() });
+            }
+        };
+        let key = move |ui: &AppWindow, k: Key| {
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: k.into() });
+            ui.window().dispatch_event(WindowEvent::KeyReleased { text: k.into() });
+        };
+        let tip = |ui: &AppWindow| ui.global::<Tips>().get_shown();
+
+        let mut steps: Vec<(u64, Box<dyn Fn(&AppWindow)>)> = Vec::new();
+        let mut t = 500u64;
+        macro_rules! step { ($gap:expr, $f:expr) => {{ t += $gap; steps.push((t, Box::new($f))); }}; }
+
+        // quick effect cell toggles both ways
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 958.0, 175.0); ck("cell Background turns off", !ui.get_bg_on()); click(ui, 958.0, 175.0); ck("cell Background turns on", ui.get_bg_on()); }); }
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1085.0, 175.0); ck("cell Lens toggles", !ui.get_lens_on()); click(ui, 1085.0, 175.0); }); }
+        // segmented control
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1083.0, 380.0); ck("segment Replace selects mode 1", ui.get_bg_mode() == 1); click(ui, 1203.0, 380.0); ck("segment Remove selects mode 2", ui.get_bg_mode() == 2); click(ui, 973.0, 380.0); ck("segment Blur selects mode 0", ui.get_bg_mode() == 0); }); }
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1203.0, 607.0); ck("quality Auto selects 3", ui.get_quality() == 3); click(ui, 969.0, 607.0); ck("quality Quality selects 0", ui.get_quality() == 0); }); }
+        // ruler: click, drag, clamp both ends
+        { let ck = ck.clone(); step!(200, move |ui| {
+            click(ui, 1062.0, 450.0);
+            ck("ruler click near 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
+            mv(ui, 931.0, 450.0); down(ui, 931.0, 450.0);
+            for x in [960.0, 1040.0, 1120.0, 1193.0, 1300.0] { mv(ui, x, 452.0); }
+            ck("ruler drag past the end clamps to 100", (ui.get_blur() - 100.0).abs() < 0.01);
+            for x in [1100.0, 1000.0, 900.0, 700.0] { mv(ui, x, 452.0); }
+            ck("ruler drag past the start clamps to 0", ui.get_blur().abs() < 0.01);
+            mv(ui, 1062.0, 452.0);
+            up(ui, 1062.0, 452.0);
+            ck("ruler follows the pointer back to 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
+            mv(ui, 1150.0, 452.0);
+            ck("ruler ignores the pointer after release", (ui.get_blur() - 50.0).abs() < 4.0);
+        }); }
+        // tabs
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1036.0, 69.0); ck("tab Lens", ui.get_tab() == 1); click(ui, 960.0, 69.0); ck("tab Effects", ui.get_tab() == 0); }); }
+        // action bar toggles
+        { let ck = ck.clone(); step!(200, move |ui| {
+            click(ui, 580.0, 757.0); ck("Grid turns on", ui.get_grid_on()); click(ui, 580.0, 757.0); ck("Grid turns off", !ui.get_grid_on());
+            click(ui, 670.0, 757.0); ck("Mirror turns off", !ui.get_mirror_on()); click(ui, 670.0, 757.0); ck("Mirror turns on", ui.get_mirror_on());
+        }); }
+        // compare: toggle, drag the divider
+        { let ck = ck.clone(); step!(200, move |ui| {
+            click(ui, 480.0, 757.0); ck("Compare turns on", ui.get_compare_on());
+            mv(ui, 238.0, 300.0); down(ui, 238.0, 300.0);
+            ck("Compare divider jumps to the press", (ui.get_compare_x() - 0.25).abs() < 0.03);
+            mv(ui, 22.0 + 864.0 * 0.75, 300.0);
+            ck("Compare divider follows the drag", (ui.get_compare_x() - 0.75).abs() < 0.03);
+            up(ui, 22.0 + 864.0 * 0.75, 300.0);
+            click(ui, 480.0, 757.0); ck("Compare turns off", !ui.get_compare_on());
+        }); }
+        // record button
+        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 860.0, 757.0); ck("record stops", !ui.get_live()); click(ui, 860.0, 757.0); ck("record starts", ui.get_live()); }); }
+        // top bar chips
+        { let ck = ck.clone(); step!(200, move |ui| {
+            click(ui, 218.0, 24.0); ck("camera chip picks the next source", ui.get_source_idx() == 1);
+            click(ui, 218.0, 24.0); ck("camera chip wraps around", ui.get_source_idx() == 0);
+            click(ui, 415.0, 24.0); ck("GPU chip opens the Engine tab", ui.get_tab() == 3);
+            click(ui, 960.0, 69.0);
+        }); }
+        // dropdown: open, pick an option inside the window, selection sticks
+        step!(200, move |ui| { click(ui, 100.0, 757.0); });
+        { let ck = ck.clone(); step!(300, move |ui| { click(ui, 100.0, 711.0); ck("dropdown option picks the second source", ui.get_source_idx() == 1); click(ui, 100.0, 757.0); }); }
+        { let ck = ck.clone(); step!(300, move |ui| { click(ui, 100.0, 675.0); ck("dropdown picks the first source back", ui.get_source_idx() == 0); }); }
+        // add-camera dialog: bad address, then a good one with credentials
+        { let ck = ck.clone(); step!(200, move |ui| {
+            click(ui, 399.0, 757.0); ck("+ opens the dialog", ui.get_dialog_open());
+        }); }
+        { let ck = ck.clone(); step!(250, move |ui| {
+            typ(ui, "not-an-address"); key(ui, Key::Return);
+            ck("bad address keeps the dialog open", ui.get_dialog_open());
+            ck("bad address adds no source", ui.get_sources().row_count() == 2);
+            for _ in 0..14 { key(ui, Key::Backspace); }
+            typ(ui, "rtsp://user:secret@192.168.1.5/stream"); key(ui, Key::Return);
+            ck("good address closes the dialog", !ui.get_dialog_open());
+            ck("good address adds one source", ui.get_sources().row_count() == 3);
+            ck("new source is selected", ui.get_source_idx() == 2);
+            let label = ui.get_sources().row_data(2).unwrap_or_default().to_string();
+            ck("source label never shows the address or password", !label.contains("secret") && !label.contains("192.168") && !label.contains("rtsp"));
+        }); }
+        { let ck = ck.clone(); step!(250, move |ui| {
+            click(ui, 399.0, 757.0); ck("+ opens the dialog again", ui.get_dialog_open());
+            click(ui, 716.0, 434.0); ck("Cancel closes the dialog", !ui.get_dialog_open());
+            ck("Cancel adds nothing", ui.get_sources().row_count() == 3);
+            click(ui, 399.0, 757.0); click(ui, 100.0, 100.0); ck("click outside closes the dialog", !ui.get_dialog_open());
+        }); }
+        // help overlay: opens once after the pause, not after a click, again after leaving
+        { step!(300, move |ui| { mv(ui, 1085.0, 175.0); }); }
+        { let ck = ck.clone(); step!(300, move |ui| { ck("help is not shown before the pause", !tip(ui)); }); }
+        { let ck = ck.clone(); step!(500, move |ui| { ck("help opens after the pause on a cell", tip(ui)); down(ui, 1085.0, 175.0); ck("help closes on press", !tip(ui)); up(ui, 1085.0, 175.0); }); }
+        { let ck = ck.clone(); step!(1000, move |ui| { ck("help does not reopen right after a click", !tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 1085.0, 175.0); }); }
+        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens again after leaving and re-entering", tip(ui)); mv(ui, 600.0, 400.0); ck("help closes when the pointer leaves", !tip(ui)); mv(ui, 1000.0, 380.0); }); }
+        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on a segment option", tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 120.0, 757.0); }); }
+        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on the Source dropdown", tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 860.0, 757.0); }); }
+        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on the record button", tip(ui)); mv(ui, 1000.0, 450.0); }); }
+        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on a ruler", tip(ui)); mv(ui, 600.0, 400.0); }); }
+        // finish
+        {
+            let results = results.clone();
+            step!(300, move |_ui| {
+                let r = results.borrow();
+                let failed: Vec<_> = r.iter().filter(|(_, ok)| !ok).collect();
+                println!("\n{} checks, {} failed", r.len(), failed.len());
+                for (n, _) in &failed { println!("  failed: {n}"); }
+                if !failed.is_empty() { std::process::exit(1); }
+                slint::quit_event_loop().ok();
+            });
+        }
+        let timers: Vec<slint::Timer> = steps
+            .into_iter()
+            .map(|(ms, f)| {
+                let timer = slint::Timer::default();
+                let weak = ui.as_weak();
+                timer.start(TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || f(&weak.unwrap()));
+                timer
+            })
+            .collect();
+        ui.show()?;
+        slint::run_event_loop()?;
+        drop(timers);
+        return Ok(());
+    }
+
     // --drag: replay a press, moves and a release on the first ruler (smoke test for crashes), then keep going
     if args.iter().any(|a| a == "--drag") {
         use slint::platform::{PointerEventButton, WindowEvent};
@@ -162,6 +308,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(700), move || {
             let ui = weak.unwrap();
+            if popup.as_deref() == Some("source") {
+                let weak_p = ui.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
+                    weak_p.unwrap().set_demo_source_popup(true);
+                });
+            }
             if popup.as_deref() == Some("lens") {
                 ui.set_tab(1);
                 let weak_p = ui.as_weak();
