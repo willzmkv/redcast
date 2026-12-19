@@ -323,6 +323,14 @@ fn blurred_background(
     (out, sw, sh)
 }
 
+/// Blur strength at which the blurred background is fully in: below it the sharp room fades into the blur.
+pub(crate) const SOFT_START: f32 = 0.10;
+
+/// How much of the blurred background shows at this strength (0 = the sharp room, 1 = all blur).
+pub(crate) fn soft_start(blur: f32) -> f32 {
+    (blur / SOFT_START).clamp(0.0, 1.0)
+}
+
 /// Dim and desaturate a background colour (the `dim` and `desaturate` settings).
 fn grade(c: [f32; 3], fx: &Effects) -> [f32; 3] {
     let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -424,14 +432,19 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
                         ]
                     } else {
                         // normalise (only background counted), then dim and desaturate
-                        let (r, g, bl) = (v[0] / v[3], v[1] / v[3], v[2] / v[3]);
-                        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-                        let keep = 1.0 - fx.dim * 0.8;
-                        [
-                            (r + (luma - r) * fx.desaturate) * keep,
-                            (g + (luma - g) * fx.desaturate) * keep,
-                            (bl + (luma - bl) * fx.desaturate) * keep,
-                        ]
+                        let blurred = grade([v[0] / v[3], v[1] / v[3], v[2] / v[3]], fx);
+                        // the first few percent fade in from the sharp room: the blur pipeline cannot be softer
+                        // than a few pixels, so without this the slider would jump at the first step
+                        let t = soft_start(fx.blur);
+                        let sharp = grade(
+                            [
+                                frame.rgba[o] as f32,
+                                frame.rgba[o + 1] as f32,
+                                frame.rgba[o + 2] as f32,
+                            ],
+                            fx,
+                        );
+                        [0, 1, 2].map(|k| sharp[k] + (blurred[k] - sharp[k]) * t)
                     }
                 }
                 Bg::Image(img) => [img[o] as f32, img[o + 1] as f32, img[o + 2] as f32],
@@ -748,6 +761,46 @@ mod tests {
         assert!(
             strictly_less >= 36,
             "the slider moves in steps: only {strictly_less} of 39 moves changed anything: {g:?}"
+        );
+    }
+
+    #[test]
+    fn the_first_percent_of_blur_is_a_small_step() {
+        let (w, h) = (256u32, 144u32);
+        let f = frame(w, h, |x, y| {
+            [
+                ((x * 7 + y * 3) % 256) as u8,
+                ((x / 3 * 11) % 256) as u8,
+                ((y * 5) % 256) as u8,
+            ]
+        });
+        let alpha = vec![0.0; (w * h) as usize];
+        let at = |blur: f32| {
+            let mut e = fx(Mode::Blur);
+            e.blur = blur;
+            e.dim = 0.0;
+            e.desaturate = 0.0;
+            compose(&f, &alpha, &e)
+        };
+        let mean_diff = |a: &Frame, b: &Frame| {
+            a.rgba
+                .iter()
+                .zip(&b.rgba)
+                .map(|(x, y)| x.abs_diff(*y) as f64)
+                .sum::<f64>()
+                / a.rgba.len() as f64
+        };
+        let (s0, s1, s2, s10) = (at(0.0), at(0.01), at(0.02), at(0.10));
+        let first = mean_diff(&s0, &s1);
+        let later = mean_diff(&s1, &s2);
+        // the step 0 -> 1% must be about as big as the next ones, not a jump to the whole minimum blur
+        assert!(
+            first < 2.0 * later + 0.5,
+            "0 -> 1% jumps: {first:.2} vs 1 -> 2%: {later:.2}"
+        );
+        assert!(
+            mean_diff(&s0, &s10) > 10.0 * first.max(0.01) * 0.5,
+            "the fade never reaches the blur"
         );
     }
 }

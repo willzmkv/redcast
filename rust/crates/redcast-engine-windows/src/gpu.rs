@@ -14,7 +14,7 @@ struct Params {
   d: vec4<f32>,   // sigmoid k, midpoint, s0, scale
   e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), sharp background (blur 0)
   f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
-  g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, background blur radius fraction, 0
+  g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, background blur radius fraction, blur fade-in (0..1)
 };
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> frame: array<u32>;
@@ -168,7 +168,10 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
       } else {
         let c = v.rgb / v.a;                  // only background was counted
         let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        bg = (c + (vec3<f32>(luma) - c) * P.e.y) * P.e.x;
+        let blurred = (c + (vec3<f32>(luma) - c) * P.e.y) * P.e.x;
+        let lf = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
+        let sharp = (fg + (vec3<f32>(lf) - fg) * P.e.y) * P.e.x;
+        bg = sharp + (blurred - sharp) * P.g.w;   // the first percent fade in from the sharp room
       }
     } else if (P.b.x == 1u) {
       bg = unpack(image[i]);
@@ -499,7 +502,7 @@ impl GpuPost {
             effects::VIGNETTE_AT_FULL * fx.lens.vignette,
             fx.lens.sharpen,
             sblur_frac,
-            0.0,
+            effects::soft_start(fx.blur),
         ] {
             p.extend_from_slice(&v.to_le_bytes());
         }
@@ -709,7 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn the_gpu_matches_the_cpu_when_the_blur_strength_is_zero() {
+    fn the_gpu_matches_the_cpu_for_the_weakest_blur_strengths() {
         let mut gpu = match GpuPost::new() {
             Ok(g) => g,
             Err(e) => {
@@ -719,15 +722,17 @@ mod tests {
         };
         let (w, h) = (320u32, 180u32);
         let (frame, alpha) = (scene(w, h), blob(w, h));
-        let mut fx = effects_for(Mode::Blur, false);
-        fx.blur = 0.0;
-        let (c, g) = (
-            cpu(&frame, &alpha, &fx),
-            gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs"),
-        );
-        let (max, mean) = diff(&c, &g);
-        println!("blur 0: max diff {max}, mean diff {mean:.3}");
-        assert!(max <= 3 && mean < 0.2, "blur 0: GPU and CPU differ");
+        for blur in [0.0, 0.02, 0.06] {
+            let mut fx = effects_for(Mode::Blur, false);
+            fx.blur = blur;
+            let (c, g) = (
+                cpu(&frame, &alpha, &fx),
+                gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs"),
+            );
+            let (max, mean) = diff(&c, &g);
+            println!("blur {blur}: max diff {max}, mean diff {mean:.3}");
+            assert!(max <= 3 && mean < 0.2, "blur {blur}: GPU and CPU differ");
+        }
     }
 
     #[test]
