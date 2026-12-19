@@ -135,29 +135,35 @@ touch gestures.
 Owner picked **Canon** from the interactive lab (`design/lab`, direction 4) and asked for two refinements, both specified here.
 The lab is the visual source of truth; when this text and the lab disagree, the lab wins and this text gets fixed.
 
-### 10.1 Professional camera-UI language (third revision, 2026-12-20)
+### 10.1 Professional camera-UI language (fourth revision, 2026-12-20)
 
-History: pass 1 was too "hardware" (gradients, lamps, metal), pass 2 still used large curves (pills, round knobs, round switches).
+History: pass 1 was too "hardware" (gradients, lamps, metal); pass 2 used large curves; pass 3 used the usual AI palette (blue-tinted graphite + coral red), a pulsing click and tiles that looked like web cards.
 Owner direction: rectangles with only a **slight softening**, professional like a camera maker's UI (Sony-style restraint), not a copy
 of anyone's layout. This is the spec; the lab (`design/lab`, Canon) is the visual truth.
 
 | Element | Recipe |
 |---|---|
 | Radius | **4 px** panels/popups/cards, **3 px** buttons, tiles, inputs, segments, **2 px** labels, switches, status marks, pills, **5 px** dialogs. Nothing larger. Status marks are 8 px squares. No circles used as controls |
+| Palette | **true neutrals, no blue tint**: ground `#0a0a0a`, panels `#121212`, raised `#1b1b1b`, hairline `#2a2a2a`, text `#ececec`, dim `#a6a6a6`, faint `#888888`. **One muted orange `#ee7623` for selection and the scale index** (camera convention); **red `#e5322d` only for LIVE/record**; green/amber only for health states. No coral, no blue-grey, no purple |
+| Type | Barlow (engineered grotesque) for text at 13.5 px; Barlow Condensed for numerals and small caps values; tabular figures |
 | Lines | hairline outlines: 1 px `white @ 22 %` on interactive cells; hover raises it to 34-40 %; focus ring 2 px accent |
 | Fills | flat `#0c0d0f` ground, `#131416` panels, `#1a1b1e` raised. The only gradient is the 4 % vertical fill on buttons |
 | Buttons | outlined rectangle, fill `#25272b -> #212327`, 1 px top highlight `white @ 7 %`; pressed = `#17181b` with a 1 px inner top shadow; a pressed toggle (Compare, Grid, Mirror) gets an accent outline |
 | Segmented control | outlined rectangle; the selected option is the same small raised button |
-| Tiles | outlined cell, transparent; on = accent outline + 8 % accent tint; rectangular switch (30 x 16, 2 px radius) |
+| Quick effects | **icon cells**, 3 per row (86 px tall): 26 px line icon, label, value in condensed caps (`BLUR 70%`, `WEBCAM FIX`, `OFF`). Off = hairline outline, dim icon. On = orange outline, orange icon, 7 % orange tint. **No switch, no lamp, no movement on press** (press = slightly lighter fill) |
 | Readouts in the top bar | plain text separated by hairlines, **no box**; only pressable things (camera, GPU) are boxed |
 | Value labels on the picture | solid white `#f3f4f6`, dark bold text, 2 px radius; LIVE is solid red |
 | Preview | thin corner brackets (1.5 px, 26 px legs, 14 px inset, 3 px radius); optional thirds grid (preview only, never sent to the virtual camera) |
 | Sliders | an **exposure-style scale**: index marker (accent triangle) above, major tick every 10 %, minor every 2 %, three numbers below (min, middle, max) in monospace. Hit area 46 px |
-| Record key | 76 x 52 outlined rectangle (2 px white, 4 px radius); idle = red disc symbol, live = red stop square. Symbols may be round; controls are not |
+| Record key | **round**: 64 px, 2 px white ring; idle = red disc, live = red rounded stop square (3 px). The one round control, as on every camera |
 | Compare divider | 2 px white line with a small rectangular grip (10 x 30, 2 px radius) |
 
 Rules: no glows, no radial or conic gradients, no lamps, no metal, no pills, no circular buttons; one accent (red) used for state, never decoration.
 Slint recipe: `Rectangle` with `border-radius`, `border-width: 1px`; the scale is a row of `Rectangle`s generated from the slider range.
+
+
+**Motion rule:** state changes are instant (no transitions, no pulse, no press animation). The only motion is the live preview and the 140 ms tooltip fade.
+**Implementation rule (found the hard way):** a state change must patch the control in place. Rebuilding the panel rebuilt the preview and made it flash, which is what read as a "pulse"; focus must also survive a toggle. Lab self-test: `?selftest=1`.
 
 ### 10.2 Help on hover and focus (what really changes)
 

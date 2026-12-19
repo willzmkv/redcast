@@ -107,6 +107,14 @@ document.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visib
 document.addEventListener('focusout', hide);
 new MutationObserver(() => { if (tipFor && !document.contains(tipFor)) hide(); }).observe(document.body, { childList: true, subtree: true });
 window.__tips = { TIPS, keyFor, show, hide };
+/* ?selftest=1: clicking an effect cell must not rebuild the picture or lose focus (no flash/pulse) */
+if (new URLSearchParams(location.search).get('selftest')) setTimeout(() => {
+  const cv = document.querySelector('#cv'), btn = document.querySelector('.tile[data-k=eye]'); btn.focus();
+  const before = btn.getAttribute('aria-pressed'); btn.click();
+  const sameCanvasAfterTile = document.querySelector('#cv') === cv, sameButton = document.querySelector('.tile[data-k=eye]') === btn, focusKept = document.activeElement === btn, toggled = btn.getAttribute('aria-pressed') !== before;
+  document.querySelector('.tab[data-tab=lens]').click(); const sameCanvasAfterTab = document.querySelector('#cv') === cv;
+  const pre = document.createElement('pre'); pre.id = 'selftest'; pre.textContent = `SELFTEST tile:canvasKept=${sameCanvasAfterTile} buttonKept=${sameButton} focusKept=${focusKept} toggled=${toggled} | tab:canvasKept=${sameCanvasAfterTab}`; document.body.appendChild(pre);
+}, 900);
 /* review helpers: ?tip=<key> pins a tip on load; ?audit=1 lists controls that have no help text */
 const q = new URLSearchParams(location.search);
 if (q.get('tip')) setTimeout(() => { const want = q.get('tip'); const el = [...document.querySelectorAll('button,.sl,.tile,.stat,.chip,.tab,#split')].find((e) => keyFor(e) === want); if (el) show(el, want); }, 500);

@@ -9,7 +9,15 @@ const ICON = {
   split: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/>', gpu: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 21v-4M17 21v-4M8 7V4M16 7V4"/>',
   cam: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.2"/><path d="M11 18.5h2"/>',
   warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17h.01"/>', mirror: '<path d="M12 3v18M8 7L3 12l5 5zM16 7l5 5-5 5z"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-  grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>', mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', refresh: '<path d="M20 11a8 8 0 1 0-1.6 5.1M20 4v7h-7"/>',
+  grid: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>', ebg: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="2 2.4"/><circle cx="12" cy="10" r="2.6"/><path d="M6.8 19c.6-3 2.7-4.6 5.2-4.6s4.6 1.6 5.2 4.6"/>',
+  elens: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1.2"/>',
+  eframe: '<path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.4"/>',
+  eeye: '<path d="M2.5 12s3.6-6.5 9.5-6.5S21.5 12 21.5 12s-3.6 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  erelight: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/>',
+  ebeauty: '<path d="M11 3l1.9 5.1L18 10l-5.1 1.9L11 17l-1.9-5.1L4 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  enoise: '<path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4"/>',
+  efx: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>', refresh: '<path d="M20 11a8 8 0 1 0-1.6 5.1M20 4v7h-7"/>',
 };
 const ic = (n, c = '') => `<svg class="i ${c}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n] || ''}</svg>`;
 
@@ -239,7 +247,7 @@ function bar() {
 }
 const slider = (id, label, hint, min, max, val, fmt) => `<div class="sl"><div class="lbl"><label for="${id}">${label}</label><span class="hint">${hint || ''}</span></div><div class="srow"><span class="rng" style="--pn:${(val - min) / (max - min)}"><input type="range" id="${id}" data-bind="${id}" min="${min}" max="${max}" value="${val}" style="--p:${(val - min) / (max - min) * 100}%"><span class="rl" aria-hidden="true"><i>${fmt(min)}</i><i>${fmt(Math.round((min + max) / 2))}</i><i>${fmt(max)}</i></span></span><output id="${id}-o">${fmt(val)}</output></div></div>`;
 const seg = (id, opts, val) => `<div class="seg" role="radiogroup" aria-label="${id}">${opts.map(([v, l]) => `<button role="radio" aria-checked="${v === val}" data-act="seg" data-id="${id}" data-v="${v}">${l}</button>`).join('')}</div>`;
-const tile = (k, line, title, name, sub, on) => `<button class="tile" aria-pressed="${on}" data-act="tile" data-k="${k}" data-line="${line}"><span class="t">${title}<span class="sw ${on ? 'on' : ''}"></span></span><span class="n">${name}</span><span class="s">${sub}</span></button>`;
+const tile = (k, line, label, value, on, icon) => `<button class="tile" aria-pressed="${on}" data-act="tile" data-k="${k}" data-line="${line}"><span class="ti">${ic(icon)}</span><span class="tl">${label}</span><span class="tv">${value}</span></button>`;
 function banners() {
   const b = [];
   if (S.state === 'reconnecting') b.push(`<div class="banner"><span>${ic('warn')}</span><div><b>Engine is restarting.</b> Controls keep their values and apply when it is back.</div></div>`);
@@ -269,7 +277,7 @@ function panel() {
     <div class="banner info"><span>${ic('info')}</span><div>Zoom is a crop, not real optics. For the sharpest result send 1080p from the phone: RedCast scales it down to 720p without losing detail.</div></div></div>`;
   if (S.tab === 'audio') body = `${banners()}<div class="sec"><h4>Microphone</h4><div class="field"><button class="select" style="width:100%" data-act="open-mic" aria-haspopup="listbox" id="b-mic"><span><span class="v">${({ fifine: 'Logitech USB Microphone (fifine)', c922: 'C922 Pro Stream Webcam', def: 'System default' })[S.audio.mic]}</span></span>${ic('chev')}</button></div>
       <div style="height:10px"></div><div class="meter" role="meter" aria-label="Input level"><i id="meter"></i></div><p class="note" style="margin-top:6px">Speak normally: the bar should reach the yellow zone, not the red.</p></div>
-    <div class="sec"><h4>Noise removal</h4><div class="tiles"><button class="tile" aria-pressed="${S.audio.noise}" data-act="tile" data-k="noise" data-line="audio"><span class="t">Noise removal<span class="sw ${S.audio.noise ? 'on' : ''}"></span></span><span class="n">${S.audio.noise ? 'On' : 'Off'}</span><span class="s">${S.audio.amt}% strength</span></button><button class="tile" aria-pressed="${S.audio.fx}" data-act="tile" data-k="fx" data-line="audio"><span class="t">Voice FX<span class="sw ${S.audio.fx ? 'on' : ''}"></span></span><span class="n">${S.audio.fx ? S.audio.fxPreset : 'Off'}</span><span class="s">EQ and compression</span></button></div>
+    <div class="sec"><h4>Noise removal</h4><div class="tiles">${tile('noise', 'audio', 'Noise removal', S.audio.noise ? S.audio.amt + '%' : 'Off', S.audio.noise, 'enoise')}${tile('fx', 'audio', 'Voice FX', S.audio.fx ? S.audio.fxPreset : 'Off', S.audio.fx, 'efx')}</div>
       <div style="height:14px"></div><div class="${S.audio.noise ? '' : 'dim'}" style="display:flex;flex-direction:column;gap:14px">${slider('amt', 'Strength', '', 0, 100, S.audio.amt, (v) => v + '%')}<div class="field"><label>Engine</label>${seg('aengine', [['auto', 'Auto'], ['rnnoise', 'RNNoise'], ['deepfilter', 'DeepFilterNet']], S.audio.engine)}</div></div></div>`;
   if (S.tab === 'engine') body = `${banners()}<div class="sec"><h4>GPU</h4><div class="card">${ic('gpu')}<div style="flex:1"><b>${S.state === 'cpu' ? 'No supported GPU' : 'AMD Radeon RX 7700 XT'}</b><div class="note">${S.state === 'cpu' ? 'ROCm/MIGraphX not found. Using the CPU.' : 'ROCm 7.2 · MIGraphX · gfx1101 · 12 GB'}</div></div><span class="pill ${S.state === 'cpu' ? 'warn' : 'ok'}">${S.state === 'cpu' ? 'CPU mode' : 'GPU'}</span></div></div>
     <div class="sec"><h4>Precision</h4>${seg('precision', [['fp16', 'fp16 (faster)'], ['fp32', 'fp32 (exact)']], S.precision)}</div>
@@ -278,13 +286,20 @@ function panel() {
       <div style="display:flex;gap:8px;margin-top:12px;align-items:center"><button class="btn" data-act="dialog" data-d="prepare">Prepare now</button><span class="note">Compilations while live: <b class="num" style="color:var(--text)">0</b></span></div></div>`;
   return `<aside class="side"><div class="tabs" role="tablist">${T('effects', 'Effects')}${T('lens', 'Lens')}${T('audio', 'Audio')}${T('engine', 'Engine')}</div><div class="scroll" role="tabpanel">${body}</div></aside>`;
 }
-function tilesHTML() {
-  return [tile('bg', 'bg', 'Background', S.bgOn ? ({ blur: 'Blur', replace: 'Replace', remove: 'Remove' })[S.mode] : 'Off', S.bgOn ? (S.mode === 'blur' ? `Strength ${S.blur}%` : 'Matte on GPU') : 'Original room', S.bgOn),
-    tile('lens', 'lens', 'Lens', S.lens.on ? lensLabel().replace(' wide-angle fix', ' fix').replace(' ultra-wide fix', ' fix').replace('DSLR portrait (85 mm crop)', 'Portrait 85 mm') : 'Off', S.lens.on ? `Distortion ${S.lens.dist}%` : 'No correction', S.lens.on),
-    tile('frame', 'face', 'Auto-frame', S.tiles.frame ? 'Following' : 'Off', 'Follows your face', S.tiles.frame),
-    tile('eye', 'face', 'Eye contact', S.tiles.eye ? 'On' : 'Off', 'Natural', S.tiles.eye),
-    tile('relight', 'face', 'Relight', S.tiles.relight ? 'On' : 'Off', 'Soft key light', S.tiles.relight),
-    tile('beauty', 'face', 'Beauty', S.tiles.beauty ? 'On' : 'Off', 'Natural', S.tiles.beauty)].join('');
+const LENS_SHORT = { webcam: 'Webcam fix', phone: 'Phone fix', portrait: 'Portrait', custom: 'Custom', off: 'Off' };
+function tileSpecs() {
+  return [
+    ['bg', 'bg', 'Background', S.bgOn ? ({ blur: 'Blur', replace: 'Replace', remove: 'Remove' })[S.mode] + (S.mode === 'blur' ? ' ' + S.blur + '%' : '') : 'Off', S.bgOn, 'ebg'],
+    ['lens', 'lens', 'Lens', S.lens.on ? LENS_SHORT[S.lens.preset] : 'Off', S.lens.on, 'elens'],
+    ['frame', 'face', 'Auto-frame', S.tiles.frame ? 'On' : 'Off', S.tiles.frame, 'eframe'],
+    ['eye', 'face', 'Eye contact', S.tiles.eye ? 'On' : 'Off', S.tiles.eye, 'eeye'],
+    ['relight', 'face', 'Relight', S.tiles.relight ? 'On' : 'Off', S.tiles.relight, 'erelight'],
+    ['beauty', 'face', 'Beauty', S.tiles.beauty ? 'On' : 'Off', S.tiles.beauty, 'ebeauty'],
+  ];
+}
+function tilesHTML() { return tileSpecs().map((s) => tile(...s)).join(''); }
+function patchTiles() { // update the cells in place: no rebuild, no flash, focus stays on the pressed cell
+  for (const [k, , , value, on] of tileSpecs()) { const el = $(`.tile[data-k="${k}"]`); if (!el) continue; el.setAttribute('aria-pressed', on); const v = $('.tv', el); if (v && v.textContent !== value) v.textContent = value; }
 }
 
 /* ---------------- dialogs and popups ---------------- */
@@ -340,13 +355,15 @@ let devNow = 0;
 function render() {
   devNow = develop; develop = 0; closePopup(); const a = document.activeElement && document.activeElement.id;
   const sig = S.skin === 'signal';
+  const keepCv = $('.cvwrap');
   root().innerHTML = `<div class="app ${sig ? '' : 'no-signal'}" data-skin="${S.skin}" id="appframe">${topbar()}${sig ? `<div class="signal" id="signal">${signalStrip()}</div>` : ''}<div class="body"><div class="stage">${preview()}${bar()}</div>${panel()}</div>${dialogHTML()}</div>`;
   document.documentElement.dataset.skin = S.skin; $('.viewport').dataset.skin = S.skin;
+  if (keepCv && $('.cvwrap')) $('.cvwrap').replaceWith(keepCv);
   paintVignette(); bindSplit();
   if (a) { const e = document.getElementById(a); if (e && e.focus) e.focus({ preventScroll: true }); }
 }
 function refreshLight() { // update things that change while dragging sliders, without losing focus
-  const t = $('#tiles'); if (t) t.innerHTML = tilesHTML();
+  patchTiles();
   const tl = $('.ov.tl'); if (tl) { const fx = []; if (S.bgOn) fx.push(`Background ${S.mode}`); if (S.lens.on) fx.push(`Lens: ${lensLabel()}`); for (const [k, n] of [['frame', 'Auto-frame'], ['eye', 'Eye contact'], ['relight', 'Relight'], ['beauty', 'Beauty']]) if (S.tiles[k]) fx.push(n); tl.innerHTML = (S.live ? '<span class="tag live">● LIVE</span>' : '<span class="tag">Idle</span>') + fx.slice(0, 3).map((f) => `<span class="tag">${f}</span>`).join('') + (fx.length > 3 ? `<span class="tag">+${fx.length - 3}</span>` : ''); }
   paintVignette(); const sg = $('#signal'); if (sg) sg.innerHTML = signalStrip();
 }
@@ -363,7 +380,8 @@ const ACT = {
   station(el) { if (el.dataset.k === 'source') return ACT['open-source'](el); S.tab = el.dataset.tab; render(); },
   tile(el) { const k = el.dataset.k;
     if (k === 'bg') S.bgOn = !S.bgOn; else if (k === 'lens') { S.lens.on = !S.lens.on; if (S.lens.on && S.lens.preset === 'off') lensFromPreset('webcam'); }
-    else if (k === 'noise') S.audio.noise = !S.audio.noise; else if (k === 'fx') S.audio.fx = !S.audio.fx; else S.tiles[k] = !S.tiles[k]; render(); },
+    else if (k === 'noise') S.audio.noise = !S.audio.noise; else if (k === 'fx') S.audio.fx = !S.audio.fx; else S.tiles[k] = !S.tiles[k];
+    if (S.tab === 'effects') { patchTiles(); refreshLight(); } else render(); },
   seg(el) { const { id, v } = el.dataset; if (id === 'mode') S.mode = v; if (id === 'quality') S.quality = v; if (id === 'precision') S.precision = v; if (id === 'aengine') S.audio.engine = v;
     if (id === 'lang') S.lang = v; if (id === 'reduce') { S.reduced = v === 'on'; document.body.classList.toggle('reduced', S.reduced); } render(); },
   live() { S.live = !S.live; render(); toast(S.live ? 'Broadcasting to RedCast Camera' : 'Broadcast stopped'); },
@@ -404,7 +422,7 @@ document.addEventListener('keydown', (e) => { if (e.target.matches('input,textar
 
 /* ---------------- review bar ---------------- */
 function buildReview() {
-  $('.review').innerHTML = `<b>RedCast Studio</b><span>design lab</span><div class="grp" id="skins">${Object.entries(SKINS).map(([k, v], i) => `<button data-skin="${k}" title="${v.tag}">${i + 1}. ${v.name}</button>`).join('')}</div>
+  $('.review').innerHTML = `<b>RedCast Studio</b><span>design lab</span><div class="grp" id="skins">${Object.entries(SKINS).filter(([k]) => k === 'canon' || new URLSearchParams(location.search).get('all')).map(([k, v]) => `<button data-skin="${k}" title="${v.tag}">${v.name}</button>`).join('')}</div>
   <button id="notes-btn" style="border:1px solid #2a2a30;border-radius:6px">About this direction</button><div class="sp"></div>
   <label>Simulate <select id="sim">${Object.entries(STATES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label>
   <label><input type="checkbox" id="rm"> Reduce motion</label><span style="color:#8a8a96">Keys: Space live · C compare · M mirror · 1–4 tabs · Esc</span>`;
