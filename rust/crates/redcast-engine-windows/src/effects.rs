@@ -176,6 +176,39 @@ fn box_blur_plane(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], ds
     }
 }
 
+/// Blur radius of the background in pixels of the small (1/`f` size) picture. Fractional on purpose: with whole
+/// pixels the strength slider would move in steps.
+pub(crate) fn bg_blur_radius(blur: f32, f: usize) -> f32 {
+    (2.0 + blur.clamp(0.0, 1.0) * 38.0) / f as f32
+}
+
+/// Box blur with a fractional radius: whole taps within `floor(r)` plus the next two at weight `r - floor(r)`, edges
+/// clamped. The blur grows smoothly with `r`.
+fn box_blur_frac(src: &[f32], w: usize, h: usize, r: f32, tmp: &mut [f32], dst: &mut [f32]) {
+    let ri = r.floor() as i32;
+    let fr = r - ri as f32;
+    let norm = 1.0 / ((2 * ri + 1) as f32 + 2.0 * fr);
+    let tap = |get: &dyn Fn(i32) -> f32, i: i32| -> f32 {
+        let mut s = 0.0;
+        for d in -ri..=ri {
+            s += get(i + d);
+        }
+        (s + (get(i - ri - 1) + get(i + ri + 1)) * fr) * norm
+    };
+    for y in 0..h {
+        for x in 0..w {
+            let get = |i: i32| src[y * w + i.clamp(0, w as i32 - 1) as usize];
+            tmp[y * w + x] = tap(&get, x as i32);
+        }
+    }
+    for y in 0..h {
+        for x in 0..w {
+            let get = |i: i32| tmp[i.clamp(0, h as i32 - 1) as usize * w + x];
+            dst[y * w + x] = tap(&get, y as i32);
+        }
+    }
+}
+
 fn max_filter(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], dst: &mut [f32]) {
     for y in 0..h {
         for x in 0..w {
@@ -273,11 +306,11 @@ fn blurred_background(
         }
     }
     // radius in full-size pixels grows with the setting; three box passes approximate a gaussian
-    let radius = ((2.0 + fx.blur * 38.0) / f as f32).round().max(1.0) as usize;
+    let radius = bg_blur_radius(fx.blur, f);
     let (mut tmp, mut dst) = (vec![0.0; sw * sh], vec![0.0; sw * sh]);
     for p in &mut planes {
         for _ in 0..3 {
-            box_blur_plane(p, sw, sh, radius, &mut tmp, &mut dst);
+            box_blur_frac(p, sw, sh, radius, &mut tmp, &mut dst);
             p.copy_from_slice(&dst);
         }
     }
@@ -674,5 +707,47 @@ mod tests {
         e.desaturate = 0.0;
         let out = compose(&f, &vec![0.0; 64 * 32], &e);
         assert_eq!(out.rgba, f.rgba);
+    }
+
+    #[test]
+    fn every_step_of_the_blur_strength_changes_the_picture() {
+        // a stripe pattern; the blur is measured as the energy of the horizontal gradient that is left (the plain sum
+        // of gradients would not change: a softer edge has the same total step)
+        let (w, h) = (256u32, 144u32);
+        let f = frame(w, h, |x, _| {
+            if (x / 32) % 2 == 0 {
+                [230, 230, 230]
+            } else {
+                [20, 20, 20]
+            }
+        });
+        let alpha = vec![0.0; (w * h) as usize];
+        let gradient = |blur: f32| {
+            let mut e = fx(Mode::Blur);
+            e.blur = blur;
+            e.dim = 0.0;
+            e.desaturate = 0.0;
+            let out = compose(&f, &alpha, &e);
+            let mut sum = 0.0f64;
+            for y in 0..h as usize {
+                for x in 1..w as usize {
+                    let i = (y * w as usize + x) * 4;
+                    let d = out.rgba[i] as f64 - out.rgba[i - 4] as f64;
+                    sum += d * d;
+                }
+            }
+            sum / (w * h) as f64
+        };
+        // 1% steps: each one must soften the picture a little more (no plateaus, no steps)
+        let g: Vec<f64> = (1..=40).map(|k| gradient(k as f32 / 100.0)).collect();
+        let strictly_less = g.windows(2).filter(|p| p[1] < p[0] * 0.999).count();
+        assert!(
+            g.windows(2).all(|p| p[1] <= p[0] * 1.001),
+            "the blur got sharper: {g:?}"
+        );
+        assert!(
+            strictly_less >= 36,
+            "the slider moves in steps: only {strictly_less} of 39 moves changed anything: {g:?}"
+        );
     }
 }

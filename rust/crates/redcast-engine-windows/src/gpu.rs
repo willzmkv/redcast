@@ -14,7 +14,7 @@ struct Params {
   d: vec4<f32>,   // sigmoid k, midpoint, s0, scale
   e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), sharp background (blur 0)
   f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
-  g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, 0, 0
+  g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, background blur radius fraction, 0
 };
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> frame: array<u32>;
@@ -110,12 +110,16 @@ fn sblur_h(@builtin(global_invocation_id) g: vec3<u32>) {
   let sw = P.a.z; let sh = P.a.w;
   if (g.x >= sw || g.y >= sh) { return; }
   let r = i32(P.c.x);
+  let fr = P.g.z;                              // fractional part of the radius: the two outer taps count that much
   var s = vec4<f32>(0.0);
   for (var d = -r; d <= r; d = d + 1) {
     let x = clamp(i32(g.x) + d, 0, i32(sw) - 1);
     s = s + small_a[g.y * sw + u32(x)];
   }
-  small_b[g.y * sw + g.x] = s / f32(2 * r + 1);
+  let xl = clamp(i32(g.x) - r - 1, 0, i32(sw) - 1);
+  let xr = clamp(i32(g.x) + r + 1, 0, i32(sw) - 1);
+  s = s + (small_a[g.y * sw + u32(xl)] + small_a[g.y * sw + u32(xr)]) * fr;
+  small_b[g.y * sw + g.x] = s / (f32(2 * r + 1) + 2.0 * fr);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -123,12 +127,16 @@ fn sblur_v(@builtin(global_invocation_id) g: vec3<u32>) {
   let sw = P.a.z; let sh = P.a.w;
   if (g.x >= sw || g.y >= sh) { return; }
   let r = i32(P.c.x);
+  let fr = P.g.z;
   var s = vec4<f32>(0.0);
   for (var d = -r; d <= r; d = d + 1) {
     let y = clamp(i32(g.y) + d, 0, i32(sh) - 1);
     s = s + small_b[u32(y) * sw + g.x];
   }
-  small_a[g.y * sw + g.x] = s / f32(2 * r + 1);
+  let yl = clamp(i32(g.y) - r - 1, 0, i32(sh) - 1);
+  let yr = clamp(i32(g.y) + r + 1, 0, i32(sh) - 1);
+  s = s + (small_b[u32(yl) * sw + g.x] + small_b[u32(yr) * sw + g.x]) * fr;
+  small_a[g.y * sw + g.x] = s / (f32(2 * r + 1) + 2.0 * fr);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -445,7 +453,9 @@ impl GpuPost {
             0
         };
         let blur_r = if e.blur > 0 { (e.blur / 2).max(1) } else { 0 };
-        let sblur_r = (((2.0 + fx.blur * 38.0) / F as f32).round().max(1.0)) as u32;
+        let blur_radius = effects::bg_blur_radius(fx.blur, F as usize);
+        let sblur_r = blur_radius.floor() as u32;
+        let sblur_frac = blur_radius - sblur_r as f32;
         let mode = match (fx.mode, image.is_some()) {
             (Mode::Blur, _) => 0u32,
             (Mode::Replace, true) => 1,
@@ -488,7 +498,7 @@ impl GpuPost {
             half_diag,
             effects::VIGNETTE_AT_FULL * fx.lens.vignette,
             fx.lens.sharpen,
-            0.0,
+            sblur_frac,
             0.0,
         ] {
             p.extend_from_slice(&v.to_le_bytes());
