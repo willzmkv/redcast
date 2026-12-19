@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 /// ONNX Runtime allows one environment per process, and a stream can be started many times: create it once.
 static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
 
-fn environment() -> Result<ort::environment::Environment, String> {
+pub(crate) fn environment() -> Result<ort::environment::Environment, String> {
     ENV.get_or_init(|| {
         ort::init()
             .build()
@@ -40,7 +40,7 @@ pub struct Matter {
     input: Vec<f32>,
 }
 
-fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
+pub(crate) fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
     move |e| format!("{what}: {e}")
 }
 

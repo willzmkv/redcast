@@ -20,6 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 const QUALITY: [&str; 4] = ["quality", "balanced", "fast", "auto"];
+const MODELS: [&str; 3] = ["rvm", "isnet", "birefnet"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
 const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
@@ -228,6 +229,10 @@ impl Binding {
                     .position(|m| *m == v.quality.mode)
                     .unwrap_or(0) as i32
             )
+        );
+        put!(
+            "model",
+            ui.set_model(MODELS.iter().position(|m| *m == v.model).unwrap_or(0) as i32)
         );
         put!("lens-on", ui.set_lens_on(v.lens.enabled));
         put!(
@@ -517,6 +522,10 @@ impl Binding {
                 (want != v.background.mode)
                     .then(|| vec![set("/video/background/mode", json!(want))])
             }
+            "model" => {
+                let want = *MODELS.get(ui.get_model() as usize)?;
+                (want != v.model).then(|| vec![set("/video/model", json!(want))])
+            }
             "quality" => {
                 let want = *QUALITY.get(ui.get_quality() as usize)?;
                 (want != v.quality.mode).then(|| vec![set("/video/quality/mode", json!(want))])
@@ -559,11 +568,12 @@ impl Binding {
     }
 }
 
-const ALL: [&str; 21] = [
+const ALL: [&str; 22] = [
     "live",
     "bg-on",
     "bg-mode",
     "quality",
+    "model",
     "lens-on",
     "lens-look",
     "frame-on",

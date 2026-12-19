@@ -19,6 +19,7 @@ mod platform;
 mod processor;
 #[cfg(windows)]
 mod settings;
+mod single;
 
 #[cfg(windows)]
 fn probe_camera() {

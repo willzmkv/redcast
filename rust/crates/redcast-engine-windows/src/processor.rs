@@ -7,6 +7,7 @@ use crate::effects::{self, Effects};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
 use crate::models::{self, Model};
+use crate::single::SingleWorker;
 use redcast_server::Frame;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -178,7 +179,10 @@ fn on_gpu(
 fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     // one network per model kind, opened when first needed and kept
     let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
-    let mut matter_failed = false;
+    // a model that failed is not retried until the stream restarts; another model is unaffected
+    let mut failed: std::collections::HashSet<Model> = std::collections::HashSet::new();
+    // the single-frame model that is running, on its own thread
+    let mut single: Option<(Model, SingleWorker)> = None;
     let mut gpu: Option<GpuPost> = None;
     let mut gpu_failed = false;
     let mut seen = 0u64;
@@ -201,37 +205,65 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
         let mut matte_ms = 0.0;
         let (mut out, mut finished_on_gpu) = if fx.needs_matte() {
             // The background effect is a promise: when the network cannot run, show nothing rather than the raw camera.
-            if matter_failed {
+            if failed.contains(&fx.model) || !models::exists(fx.model) {
+                // failed, or the model is still being fetched
                 *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 continue;
             }
-            if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
-                match Matter::new(&models::path(fx.model), 0) {
-                    Ok(m) => {
-                        slot.insert(m);
-                    }
-                    Err(e) => {
-                        matter_failed = true;
-                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                        continue;
-                    }
+            let (mut alpha, fgr): (Vec<f32>, Option<Vec<u8>>) = if fx.model.single_frame() {
+                if single.as_ref().is_none_or(|(m, _)| *m != fx.model) {
+                    single = Some((fx.model, SingleWorker::start(fx.model)));
                 }
-            }
-            let t_m = Instant::now();
-            let matte = matters
-                .get_mut(&fx.model)
-                .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
-            matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
-            let (mut alpha, fgr) = match matte {
-                Some(Ok(m)) => (m.pha, m.fgr),
-                Some(Err(e)) => {
-                    matter_failed = true;
+                let (_, worker) = single.as_ref().expect("just set");
+                worker.submit(frame.clone());
+                if let Some(e) = worker.take_error() {
+                    failed.insert(fx.model);
+                    single = None;
                     *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
                     continue;
                 }
-                None => continue,
+                match worker.latest(frame.width, frame.height) {
+                    // composed with the newest matte that is ready: it trails the picture by one inference
+                    Some(done) => {
+                        matte_ms = worker.infer_ms();
+                        (done.alpha.clone(), None)
+                    }
+                    None => {
+                        // the first matte is not ready yet (the model is loading)
+                        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                        continue;
+                    }
+                }
+            } else {
+                single = None;
+                if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
+                    match Matter::new(&models::path(fx.model), 0) {
+                        Ok(m) => {
+                            slot.insert(m);
+                        }
+                        Err(e) => {
+                            failed.insert(fx.model);
+                            *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                            continue;
+                        }
+                    }
+                }
+                let t_m = Instant::now();
+                let matte = matters
+                    .get_mut(&fx.model)
+                    .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
+                matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
+                match matte {
+                    Some(Ok(m)) => (m.pha, Some(m.fgr)),
+                    Some(Err(e)) => {
+                        failed.insert(fx.model);
+                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                        continue;
+                    }
+                    None => continue,
+                }
             };
-            if profile && n.is_multiple_of(30) {
+            if let (true, Some(fgr)) = (profile && n.is_multiple_of(30), fgr.as_ref()) {
                 // how far the network's foreground colour is from the camera colour: inside the person and on the edge
                 let (mut inner, mut ni, mut edge, mut ne) = (0u64, 0u64, 0u64, 0u64);
                 for i in (0..w * h).step_by(7) {
@@ -273,13 +305,21 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 &mut gpu_failed,
                 &frame,
                 Some(&alpha),
-                Some(&fgr),
+                fgr.as_deref(),
                 &fx,
             ) {
                 Some(o) => (o, true),
                 None => {
                     effects::refine_alpha(&mut alpha, w, h, &fx.edge);
-                    (effects::compose_with(&frame, &fgr, &alpha, &fx), false)
+                    (
+                        effects::compose_with(
+                            &frame,
+                            fgr.as_deref().unwrap_or(&frame.rgba),
+                            &alpha,
+                            &fx,
+                        ),
+                        false,
+                    )
                 }
             }
         } else if fx.needs_lens() {

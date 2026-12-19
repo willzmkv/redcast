@@ -32,9 +32,10 @@ enum Download {
     Failed(String),
 }
 
-type Downloads = Arc<Mutex<[Download; 2]>>;
+/// One entry per model of `Model::ALL`.
+type Downloads = Arc<Mutex<[Download; 4]>>;
 
-fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 2]> {
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 4]> {
     d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -43,6 +44,8 @@ pub struct WinPlatform {
     capture: Option<Arc<Capture>>,
     processor: Option<Processor>,
     downloads: Downloads,
+    /// the single-frame model chosen in /video/model (IS-Net, BiRefNet), fetched when first chosen
+    selected: Option<Model>,
     reported_failure: bool,
     image: Option<(String, Arc<Image>)>,
     log: VecDeque<String>,
@@ -119,7 +122,13 @@ impl WinPlatform {
             cameras: capture::list_cameras(),
             capture: None,
             processor: None,
-            downloads: Arc::new(Mutex::new([Download::Idle, Download::Idle])),
+            downloads: Arc::new(Mutex::new([
+                Download::Idle,
+                Download::Idle,
+                Download::Idle,
+                Download::Idle,
+            ])),
+            selected: None,
             reported_failure: false,
             image: None,
             log: VecDeque::new(),
@@ -134,7 +143,8 @@ impl WinPlatform {
             p.cameras.len(),
             p.gpu_name
         ));
-        for (i, m) in Model::ALL.iter().enumerate() {
+        // the RVM models are needed always; the others only once chosen
+        for (i, m) in Model::ALL.iter().enumerate().take(2) {
             if models::ok(*m) {
                 lock(&p.downloads)[i] = Download::Done;
             }
@@ -151,15 +161,38 @@ impl WinPlatform {
         self.log.push_back(line);
     }
 
-    fn all_models_ready(&self) -> bool {
-        lock(&self.downloads).iter().all(|d| *d == Download::Done)
+    /// Indexes (into `Model::ALL`) of the models that have to be on disk now: both RVM models, and the single-frame
+    /// model when one is chosen.
+    fn wanted(&self) -> Vec<usize> {
+        let mut w = vec![0, 1];
+        if let Some(m) = self.selected {
+            w.extend(Model::ALL.iter().position(|x| *x == m));
+        }
+        w
     }
 
-    /// Fetch every model that is missing (one thread, one after the other).
+    fn all_models_ready(&self) -> bool {
+        let d = lock(&self.downloads);
+        self.wanted().iter().all(|i| d[*i] == Download::Done)
+    }
+
+    /// `/video/model` changed (or was loaded): remember it and fetch its file if it is missing.
+    fn want(&mut self, model_id: &str) {
+        self.selected = match model_id {
+            "isnet" => Some(Model::IsNet),
+            "birefnet" => Some(Model::BiRefNet),
+            _ => None,
+        };
+        self.start_download();
+    }
+
+    /// Fetch every wanted model that is missing (one thread, one after the other).
     fn start_download(&mut self) {
+        let wanted = self.wanted();
         let todo: Vec<usize> = {
             let mut d = lock(&self.downloads);
-            let todo: Vec<usize> = (0..2)
+            let todo: Vec<usize> = wanted
+                .into_iter()
                 .filter(|i| matches!(d[*i], Download::Idle | Download::Failed(_)))
                 .collect();
             for i in &todo {
@@ -171,13 +204,18 @@ impl WinPlatform {
             return;
         }
         self.reported_failure = false;
-        self.note("downloading the matting models".into());
+        self.note("preparing the matting models".into());
         let shared = self.downloads.clone();
         std::thread::Builder::new()
             .name("redcast-model".into())
             .spawn(move || {
                 for i in todo {
                     let set = |d: Download| lock(&shared)[i] = d;
+                    // already on disk (fetched before): just check it
+                    if models::ok(Model::ALL[i]) {
+                        set(Download::Done);
+                        continue;
+                    }
                     match models::download(Model::ALL[i], |p| set(Download::Running(p))) {
                         Ok(()) => set(Download::Done),
                         Err(e) => set(Download::Failed(e)),
@@ -301,23 +339,31 @@ impl Platform for WinPlatform {
             .collect();
         st.stream.engine_provider = "DmlExecutionProvider".into();
         st.stream.vcam.live = false;
+        st.cameras = self.camera_entries();
+        settings::load_into(&mut st);
+        self.want(&st.video.model.clone());
         // DirectML compiles nothing ahead of time; the only thing to prepare is the model files
         let done = self.all_models_ready();
         st.engine.ready = done;
         st.prepare.needed = !done;
         st.prepare.progress = if done { 1.0 } else { 0.0 };
         if !done {
-            st.prepare.engines = Model::ALL
-                .iter()
-                .map(|m| PrepEngine {
-                    id: m.id().into(),
-                    label: m.label().into(),
-                    state: if models::ok(*m) { "done" } else { "waiting" }.into(),
+            let d = lock(&self.downloads).clone();
+            st.prepare.engines = self
+                .wanted()
+                .into_iter()
+                .map(|i| PrepEngine {
+                    id: Model::ALL[i].id().into(),
+                    label: Model::ALL[i].label().into(),
+                    state: if d[i] == Download::Done {
+                        "done"
+                    } else {
+                        "waiting"
+                    }
+                    .into(),
                 })
                 .collect();
         }
-        st.cameras = self.camera_entries();
-        settings::load_into(&mut st);
         // the camera and its mode come from the hardware found now
         if let Some(c) = st.cameras.first() {
             st.video.camera = c.id.clone();
@@ -343,6 +389,9 @@ impl Platform for WinPlatform {
 
     fn apply(&mut self, state: &EngineState, changed: &[String]) -> Result<(), ApiError> {
         settings::save(state);
+        if changed.iter().any(|p| p == "/video/model") {
+            self.want(&state.video.model);
+        }
         let restart = changed.iter().any(|p| {
             matches!(
                 p.as_str(),
@@ -447,15 +496,28 @@ impl Platform for WinPlatform {
         self.last_cpu = cpu;
 
         // model downloads -> prepare / ready
-        let dl = lock(&self.downloads).clone();
+        let wanted = self.wanted();
+        let dl: Vec<Download> = {
+            let d = lock(&self.downloads);
+            wanted.iter().map(|i| d[*i].clone()).collect()
+        };
         if dl.iter().any(|d| *d != Download::Done) {
             state.prepare.needed = true;
-            if state.prepare.engines.len() != 2 {
-                state.prepare.engines = Model::ALL
+            state.engine.ready = false;
+            let ids: Vec<&str> = wanted.iter().map(|i| Model::ALL[*i].id()).collect();
+            if state
+                .prepare
+                .engines
+                .iter()
+                .map(|e| e.id.as_str())
+                .collect::<Vec<_>>()
+                != ids
+            {
+                state.prepare.engines = wanted
                     .iter()
-                    .map(|m| PrepEngine {
-                        id: m.id().into(),
-                        label: m.label().into(),
+                    .map(|i| PrepEngine {
+                        id: Model::ALL[*i].id().into(),
+                        label: Model::ALL[*i].label().into(),
                         state: "waiting".into(),
                     })
                     .collect();
@@ -471,7 +533,7 @@ impl Platform for WinPlatform {
                 e.state = s.into();
                 sum += p;
             }
-            state.prepare.progress = (((sum / 2.0) * 100.0).round() / 100.0) as f64;
+            state.prepare.progress = (((sum / dl.len() as f32) * 100.0).round() / 100.0) as f64;
             if let (Some(Download::Failed(msg)), false) = (
                 dl.iter().find(|d| matches!(d, Download::Failed(_))),
                 self.reported_failure,

@@ -448,6 +448,7 @@ export component AppWindow inherits Window {
     in-out property <bool> beauty-on: false;
     in-out property <int> bg-mode: 0;
     in-out property <int> quality: 0;
+    in-out property <int> model: 0;
     in-out property <int> lens-look: 1;
     in-out property <float> blur: 70;
     in-out property <float> soft: 9;
@@ -492,6 +493,7 @@ export component AppWindow inherits Window {
     changed bg-on => { root.ui-changed("bg-on"); }
     changed bg-mode => { root.ui-changed("bg-mode"); }
     changed quality => { root.ui-changed("quality"); }
+    changed model => { root.ui-changed("model"); }
     changed lens-on => { root.ui-changed("lens-on"); }
     changed lens-look => { root.ui-changed("lens-look"); }
     changed frame-on => { root.ui-changed("frame-on"); }
@@ -731,6 +733,8 @@ export component AppWindow inherits Window {
                         if root.bg-mode == 0: Ruler { title: "Dim"; hint: "darken the blur"; value <=> root.dim-level; shown: Math.round(root.dim-level) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Dim"; help-body: "Darkens the blurred room so you stand out. 100% takes 60% of its light away."; help-cost: "Free: applied in the same pass as the blur."; }
                         if root.bg-mode == 0: Ruler { title: "Desaturate"; hint: "grey out the blur"; value <=> root.desat; shown: Math.round(root.desat) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Desaturate"; help-body: "Pulls the colours of the blurred room toward grey, like a portrait mode. 100% is black and white."; help-cost: "Free: applied in the same pass as the blur."; }
                         Ruler { title: "Edge softness"; hint: "1-25"; min: 1; max: 25; value <=> root.soft; shown: Math.round(root.soft); lo: "1"; mid: "13"; hi: "25"; help-title: "Edge softness"; help-body: "Feathers the border between you and the background. High values hide matte jitter around hair."; }
+                        SectionTitle { text: "MODEL"; }
+                        Seg { options: ["RVM", "IS-Net", "BiRefNet"]; tips: ["Finds people only, frame after frame, with memory of the last frame so the outline does not flicker. The fastest of the three.", "Finds any object in front of the room: you, a chair, a desk, what you hold. A single-frame network: it runs on its own and the picture is composed with its newest result.", "The most precise edges of the three, for any object. A single-frame network and very heavy: use it for a still or a recording, not for a live call."]; costs: ["About 9 to 24 ms per frame at 720p, by Quality.", "About 50 ms per matte at 720p: roughly 20 mattes a second, the picture stays at the camera rate.", "About 3.7 seconds per matte: the cut-out lags by that much. Downloads 224 MB the first time."]; current <=> root.model; }
                         SectionTitle { text: "QUALITY"; }
                         Seg { options: ["Quality", "Balanced", "Fast", "Auto"]; tips: ["Largest matte engine. Best hair and edges.", "Mid-size engine. A small loss on hair for a clear speed gain.", "Smallest engine. Edges are softer; lowest GPU load.", "Picks the engine from the current GPU load so the camera never drops frames."]; costs: ["About 24 ms per frame at 720p.", "About 15 ms per frame at 720p.", "About 9 ms per frame at 720p.", "Varies; never above Quality."]; current <=> root.quality; }
                     }

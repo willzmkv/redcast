@@ -1,8 +1,9 @@
 //! The matting models: where they live, and how they are fetched. On Windows this is the whole "prepare" step
 //! (DirectML compiles nothing ahead of time), so it is what `prepare` and `engine.ready` describe.
 //!
-//! Both are the public RobustVideoMatting v1.0.0 files. MobileNetV3 is small and fast; ResNet50 cuts hair and thin
-//! outlines more precisely and is what the Quality mode uses.
+//! RobustVideoMatting v1.0.0 (public): MobileNetV3 is small and fast; ResNet50 cuts hair and thin outlines more
+//! precisely and is what the Quality mode uses. Both are fetched on first run. The two single-frame models of the
+//! original app (IS-Net: any object; BiRefNet: best edges, much slower) are fetched when they are first chosen.
 
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -12,29 +13,64 @@ use std::path::PathBuf;
 pub enum Model {
     MobileNet,
     ResNet50,
+    IsNet,
+    BiRefNet,
 }
 
 impl Model {
-    pub const ALL: [Model; 2] = [Model::MobileNet, Model::ResNet50];
+    pub const ALL: [Model; 4] = [
+        Model::MobileNet,
+        Model::ResNet50,
+        Model::IsNet,
+        Model::BiRefNet,
+    ];
+
+    /// Single-frame models: no recurrent state, a fixed square input, much slower than RVM.
+    pub fn single_frame(self) -> bool {
+        matches!(self, Model::IsNet | Model::BiRefNet)
+    }
+
+    /// Side of the square input of a single-frame model.
+    pub fn input_size(self) -> usize {
+        1024
+    }
+
+    /// (mean, std) the single-frame model was trained with.
+    pub fn normalisation(self) -> ([f32; 3], [f32; 3]) {
+        match self {
+            Model::BiRefNet => ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+            _ => ([0.5; 3], [1.0; 3]),
+        }
+    }
 
     pub fn file(self) -> &'static str {
         match self {
             Model::MobileNet => "rvm_mobilenetv3_fp32.onnx",
             Model::ResNet50 => "rvm_resnet50_fp32.onnx",
+            Model::IsNet => "isnet-general-use.onnx",
+            Model::BiRefNet => "BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
         }
     }
 
     fn url(self) -> String {
-        format!(
-            "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/{}",
-            self.file()
-        )
+        match self {
+            Model::IsNet | Model::BiRefNet => format!(
+                "https://github.com/danielgatis/rembg/releases/download/v0.0.0/{}",
+                self.file()
+            ),
+            _ => format!(
+                "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/{}",
+                self.file()
+            ),
+        }
     }
 
     fn sha256(self) -> &'static str {
         match self {
             Model::MobileNet => "88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828",
             Model::ResNet50 => "25db300fcb6ee27f941a1b52c97856e8d1f13c7f35817f81a612f89af0e8a85c",
+            Model::IsNet => "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
+            Model::BiRefNet => "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333",
         }
     }
 
@@ -43,6 +79,8 @@ impl Model {
         match self {
             Model::MobileNet => "rvm-mobilenetv3",
             Model::ResNet50 => "rvm-resnet50",
+            Model::IsNet => "isnet",
+            Model::BiRefNet => "birefnet",
         }
     }
 
@@ -50,6 +88,8 @@ impl Model {
         match self {
             Model::MobileNet => "Person matting, fast model (15 MB)",
             Model::ResNet50 => "Person matting, detailed model (107 MB)",
+            Model::IsNet => "General objects, IS-Net (179 MB)",
+            Model::BiRefNet => "Best quality edges, BiRefNet (224 MB)",
         }
     }
 
@@ -57,6 +97,8 @@ impl Model {
         match self {
             Model::MobileNet => 15_000_000.0,
             Model::ResNet50 => 107_000_000.0,
+            Model::IsNet => 178_648_008.0,
+            Model::BiRefNet => 224_005_088.0,
         }
     }
 }
@@ -69,6 +111,11 @@ pub fn dir() -> PathBuf {
 
 pub fn path(m: Model) -> PathBuf {
     dir().join(m.file())
+}
+
+/// The file is there (it is only renamed into place once its checksum matched, so this is cheap and safe).
+pub fn exists(m: Model) -> bool {
+    path(m).is_file()
 }
 
 fn hex(bytes: &[u8]) -> String {

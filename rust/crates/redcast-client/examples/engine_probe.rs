@@ -1,4 +1,4 @@
-//! `engine_probe [--engine-json PATH] [--start] [--effects] [--mode quality|balanced|fast] [--seconds N]`: connect to a running engine, optionally start the
+//! `engine_probe [--engine-json PATH] [--start] [--effects] [--mode quality|balanced|fast] [--model rvm|isnet|birefnet] [--seconds N]`: connect to a running engine, optionally start the
 //! stream and report fps, load and preview-frame statistics. Frames are only counted and averaged in memory:
 //! nothing is written to disk and no frame is ever shown or logged.
 
@@ -83,6 +83,10 @@ fn main() {
                     asked_start = true;
                 }
                 if flag("--effects") && s.stream.running && !asked_effects {
+                    if let Some(model) = value("--model") {
+                        println!("-> model {model}");
+                        client.set("/video/model", serde_json::json!(model));
+                    }
                     if let Some(mode) = value("--mode") {
                         println!("-> quality mode {mode}");
                         client.set("/video/quality/mode", serde_json::json!(mode));
