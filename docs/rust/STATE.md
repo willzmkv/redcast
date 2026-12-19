@@ -46,14 +46,35 @@ Workspace `rust/` (all gates green: `cargo fmt --check`, `cargo clippy --workspa
 | `redcast-proto` | API v1 types, typed `EngineState` (defaults from `core/config.py`), the one table of settable paths, RFC 6902 patch + diff, preview header, JSON Schema export | 25 tests, including a test that parses Appendix B out of `API.md` and fails on any drift, and a committed-schema drift test |
 | `redcast-synth` | the synthetic scene (never a camera frame), shared by UI and mock | 2 tests |
 | `redcast-mock-engine` | fake engine speaking API v1 (sync `tungstenite`, threads), scripted failures | 8 unit tests + 9 contract scripts (`rust/contract/*.jsonl`) |
-| `redcast-ui` | Slint front (Canon design) | `redcast-ui --selftest`: 51 checks at 100 / 175 / 200 % |
+| `redcast-client` | reconnecting WebSocket client, typed state with patches, preview decoding | 8 tests against the mock engine |
+| `redcast-ui` | Slint front (Canon design), bound to an engine with `--engine` or `--mock` | `--selftest` (51 checks at 100 / 175 / 200 %), `--selftest-engine` (23) and `--selftest-engine cold` (5) |
 
 The contract scripts are data, not Rust: the Python engine must pass the same files (WP-1.4b). Semantics they pin down are in `API.md` 2.1.
 Running the mock for UI work: `cargo run --release -p redcast-mock-engine -- --print-token` (debug builds draw the preview slowly).
 
+### Real engine (Python daemon) and the Rust UI
+
+`python -m nvbroadcast.api` runs the app with no window (`api/null_window.py`), the GLib loop on the main thread, and a
+`websockets` server on `127.0.0.1:43117`; it writes `engine.json` (port, token) for the UI. Preview frames come from
+`VideoPipeline.set_frame_tap` (BGRA), are scaled and JPEG-encoded on their own thread, latest frame wins.
+Settable ranges and enums are read from `src/nvbroadcast/api/paths.json`, generated from the Rust table
+(`UPDATE_SCHEMA=1 cargo test -p redcast-proto schema` rewrites it; a test fails when it drifts).
+
+Run with the real webcam on this Windows + WSL2 machine (no game on the GPU first):
+
+```
+tools\devun_real_win.cmd                         # webcam -> ffmpeg -> camera_bridge -> engine daemon (WSL2, ROCm)
+rust	argeteleaseedcast-ui.exe --engine       # the UI, reads %LOCALAPPDATA%\RedCast\engine.json
+```
+
+Only what the Python engine implements is offered (`features`: lens, gpu_post, preview). Not implemented yet:
+`camera.add/probe/remove` (the "+" dialog says so), recording, `config.reload`, audio device lists, hotkey status,
+the raw-source stream for Compare (the button is hidden). The state's `/audio/level_db` is a constant.
+Verification of a real-camera run is by engine state (fps, running, errors) only: no camera frame is ever saved or screenshot.
+
 Not done yet, on purpose:
 
-* `redcast-client` (WebSocket client, reconnect, optimistic set) and binding `redcast-ui` to it: next commit.
+* A first run against the real webcam and GPU: see the section above for how; results get written here once measured.
 * `xtask check-api-map` (grep `self._app.<name>` in the GTK window against Appendix A): WP-0.1 acceptance, still open.
 * `engine.json` is written with mode 0600 on unix only; that branch is untested on Windows and must be tried on CachyOS.
 * The mock uses blocking `tungstenite` and threads. The real Rust engine may choose another stack; the contract scripts are the only coupling.
