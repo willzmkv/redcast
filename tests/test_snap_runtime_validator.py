@@ -236,7 +236,7 @@ class SnapRuntimeValidatorTests(unittest.TestCase):
             "[Desktop Entry]\n"
             "Name=NV Broadcast\n"
             "Exec=/opt/nvbroadcast/bin/nvbroadcast\n"
-            "Icon=com.doczeus.NVBroadcast\n"
+            "Icon=dev.willzmkv.RedCast\n"
             "Type=Application\n"
         )
 

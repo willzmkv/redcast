@@ -71,16 +71,16 @@ find %{buildroot}/opt/nvbroadcast -type f -exec chmod 644 {} +
 chmod 755 %{buildroot}/opt/nvbroadcast/scripts/install_runtime_variant.py
 
 # Desktop entry
-install -Dm 644 data/com.doczeus.NVBroadcast.desktop \
-    %{buildroot}%{_datadir}/applications/com.doczeus.NVBroadcast.desktop
+install -Dm 644 data/dev.willzmkv.RedCast.desktop \
+    %{buildroot}%{_datadir}/applications/dev.willzmkv.RedCast.desktop
 
 # AppStream metadata
-install -Dm 644 data/com.doczeus.NVBroadcast.metainfo.xml \
-    %{buildroot}%{_datadir}/metainfo/com.doczeus.NVBroadcast.metainfo.xml
+install -Dm 644 data/dev.willzmkv.RedCast.metainfo.xml \
+    %{buildroot}%{_datadir}/metainfo/dev.willzmkv.RedCast.metainfo.xml
 
 # Icon
-install -Dm 644 data/icons/com.doczeus.NVBroadcast.svg \
-    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg
+install -Dm 644 data/icons/dev.willzmkv.RedCast.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg
 
 # Launchers
 install -d %{buildroot}%{_bindir}
@@ -164,9 +164,9 @@ fi
 /opt/nvbroadcast/
 %{_bindir}/nvbroadcast
 %{_bindir}/nvbroadcast-vcam
-%{_datadir}/applications/com.doczeus.NVBroadcast.desktop
-%{_datadir}/metainfo/com.doczeus.NVBroadcast.metainfo.xml
-%{_datadir}/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg
+%{_datadir}/applications/dev.willzmkv.RedCast.desktop
+%{_datadir}/metainfo/dev.willzmkv.RedCast.metainfo.xml
+%{_datadir}/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg
 %{_userunitdir}/nvbroadcast-vcam.service
 %config(noreplace) /etc/modprobe.d/nvbroadcast-v4l2loopback.conf
 %config(noreplace) /etc/modules-load.d/nvbroadcast-v4l2loopback.conf

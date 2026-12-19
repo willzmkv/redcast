@@ -1921,11 +1921,21 @@ class NVBroadcastApp(Adw.Application):
         if self._window:
             self._window.set_status(f"Mode: {profile['label']} | {infer_h}p")
 
-    def apply_mode_key(self, mode_key: str, status: str | None = None) -> bool:
-        """Apply one of the stable named modes and sync related UI state."""
+    def apply_mode_key(self, mode_key: str, status: str | None = None,
+                       session_only: bool = False) -> bool:
+        """Apply one of the stable named modes and sync related UI state.
+
+        ``session_only`` (Auto-tune) keeps the change out of the config file;
+        an explicit user choice makes the new mode the persisted one.
+        """
+        from nvbroadcast.core.config import begin_session_override, end_session_override
         mapped = NVBroadcastWindow._MODE_MAP.get(mode_key)
         if mapped is None:
             return False
+        if session_only:
+            begin_session_override(self.config)
+        else:
+            end_session_override()
 
         profile, comp, trt, fused, nvdec = mapped
         expected_quality = self._mode_quality_preset(mode_key)
@@ -2424,6 +2434,7 @@ class NVBroadcastApp(Adw.Application):
             if self.apply_mode_key(
                 next_mode,
                 status=f"Auto: switched to {detail} to keep live FPS stable",
+                session_only=True,
             ):
                 self._last_auto_tune_change = now
                 self._auto_tune_low_streak = 0
@@ -2431,15 +2442,17 @@ class NVBroadcastApp(Adw.Application):
         elif self._auto_tune_low_streak >= 3 and idx == len(ladder) - 1:
             next_capture = self._next_lower_capture_mode()
             if next_capture and now - self._last_auto_capture_change >= 20.0:
+                from nvbroadcast.core.config import begin_session_override
+                begin_session_override(self.config)
                 if self._apply_capture_mode_choice(
                     *next_capture,
-                    status_prefix="Auto capture: saved lighter camera mode",
+                    status_prefix="Auto capture: using a lighter camera mode this session",
                     advisory_key="auto-capture-low-fps",
-                    advisory_title="Auto mode saved a lighter camera mode",
+                    advisory_title="Auto mode lowered the camera mode",
                     advisory_reason=(
                         "Auto mode is already on the lightest stable processing path, "
-                        f"so it saved {next_capture[0]}x{next_capture[1]} @ {next_capture[2]} fps "
-                        "for the next clean app start to reduce severe FPS collapse on this hardware."
+                        f"so it switched to {next_capture[0]}x{next_capture[1]} @ {next_capture[2]} fps "
+                        "for this session only; your saved settings are unchanged."
                     ),
                 ):
                     self._last_auto_capture_change = now
@@ -2452,6 +2465,7 @@ class NVBroadcastApp(Adw.Application):
             if self.apply_mode_key(
                 next_mode,
                 status=f"Auto: restored {detail}",
+                session_only=True,
             ):
                 self._last_auto_tune_change = now
                 self._auto_tune_low_streak = 0
@@ -2724,20 +2738,68 @@ class NVBroadcastApp(Adw.Application):
         if not self._mode_probe_scope.close():
             print("[RedCast] Provider probe termination is still pending", flush=True)
 
+    def _with_prepared_engine(self, model: str, precision: str, apply) -> None:
+        """Run ``apply`` once the GPU engine for a heavy model exists.
+
+        IS-Net / BiRefNet engines compile for minutes. That never happens while
+        the picture is live: the current model keeps running, the compile runs
+        in the background (niced), and ``apply`` fires only when it is ready.
+        """
+        heavy = model in ("isnet", "birefnet")
+        if not heavy or not self._amd_gpu_inference():
+            apply(True)
+            return
+
+        def work():
+            from nvbroadcast.video import engine_prep
+
+            engine = engine_prep.single_frame_engine(model, precision)
+            ok = True
+            try:
+                if not engine.ready():
+                    if self._window:
+                        GLib.idle_add(self._window.set_status,
+                                      f"Preparing {engine.label} for your GPU "
+                                      "(one-time, several minutes)...")
+                    failed = engine_prep.prepare([engine])
+                    ok = not failed
+            except Exception as exc:
+                print(f"[RedCast] engine preparation failed: {exc}", flush=True)
+                ok = False
+            GLib.idle_add(apply, ok)
+
+        threading.Thread(target=work, daemon=True, name="redcast-heavy-engine").start()
+
     def set_model(self, model: str):
         """Switch segmentation model."""
-        self.config.video.model = model
-        self._video_effects.set_model(model)
-        save_config(self.config)
-        if self._window:
-            self._window.set_status(f"Model: {model}")
+        def apply(engine_ok: bool):
+            if not engine_ok and model == "birefnet":
+                # No GPU path for BiRefNet on this GPU and CPU is unusably slow.
+                if self._window:
+                    self._window.set_status("BiRefNet is not supported on this GPU; "
+                                            "staying on the current model")
+                    self._window.revert_model_selection(self.config.video.model)
+                return GLib.SOURCE_REMOVE
+            self.config.video.model = model
+            self._video_effects.set_model(model)
+            save_config(self.config)
+            if self._window:
+                note = "" if engine_ok else " (CPU: GPU engine unavailable)"
+                self._window.set_status(f"Model: {model}{note}")
+            return GLib.SOURCE_REMOVE
+
+        self._with_prepared_engine(model, self.config.video.ai_precision, apply)
 
     def set_precision(self, precision: str):
-        self.config.video.ai_precision = precision
-        self._video_effects.set_precision(precision)
-        save_config(self.config)
-        if self._window:
-            self._window.set_status(f"AI precision: {precision}")
+        def apply(engine_ok: bool):
+            self.config.video.ai_precision = precision
+            self._video_effects.set_precision(precision)
+            save_config(self.config)
+            if self._window:
+                self._window.set_status(f"AI precision: {precision}")
+            return GLib.SOURCE_REMOVE
+
+        self._with_prepared_engine(self.config.video.model, precision, apply)
 
     def set_quality(self, quality: str):
         self._video_effects.quality = quality

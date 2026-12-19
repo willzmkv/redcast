@@ -542,6 +542,33 @@ def _backup_current_config() -> None:
         backup_tmp.unlink(missing_ok=True)
 
 
+# Auto-tune changes (mode, quality, lighter camera) live for the session only.
+# While an override is active, the fields below are written with the values the
+# user last chose, so a temporary downgrade never reaches the config file.
+_SESSION_TOP_FIELDS = ("mode_key", "performance_profile", "compositing",
+                       "use_tensorrt", "use_fused_kernel", "use_nvdec")
+_SESSION_VIDEO_FIELDS = ("quality_preset", "width", "height", "fps")
+_session_snapshot: dict | None = None
+
+
+def begin_session_override(config: AppConfig) -> None:
+    """Remember the user's persisted choices before an automatic change."""
+    global _session_snapshot
+    with _SAVE_LOCK:
+        if _session_snapshot is None:
+            _session_snapshot = {
+                "top": {k: getattr(config, k) for k in _SESSION_TOP_FIELDS},
+                "video": {k: getattr(config.video, k) for k in _SESSION_VIDEO_FIELDS},
+            }
+
+
+def end_session_override() -> None:
+    """The user chose explicitly: what is in memory becomes the persisted state."""
+    global _session_snapshot
+    with _SAVE_LOCK:
+        _session_snapshot = None
+
+
 def save_config(config: AppConfig) -> None:
     """Atomically persist the config and keep the previous file as backup.
 
@@ -550,7 +577,24 @@ def save_config(config: AppConfig) -> None:
     primary is unreadable, preserve the existing backup for recovery.
     """
     with _SAVE_LOCK:
-        data = _config_to_toml(config).encode("utf-8")
+        live = None
+        if _session_snapshot is not None:
+            live = (
+                {k: getattr(config, k) for k in _SESSION_TOP_FIELDS},
+                {k: getattr(config.video, k) for k in _SESSION_VIDEO_FIELDS},
+            )
+            for k, v in _session_snapshot["top"].items():
+                setattr(config, k, v)
+            for k, v in _session_snapshot["video"].items():
+                setattr(config.video, k, v)
+        try:
+            data = _config_to_toml(config).encode("utf-8")
+        finally:
+            if live is not None:
+                for k, v in live[0].items():
+                    setattr(config, k, v)
+                for k, v in live[1].items():
+                    setattr(config.video, k, v)
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         tmp = _write_synced(CONFIG_DIR, f".{CONFIG_FILE.name}.", data)
         try:

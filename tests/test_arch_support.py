@@ -48,7 +48,7 @@ class ArchSupportTests(unittest.TestCase):
     def test_flatpak_detection_uses_runtime_environment(self):
         with mock.patch.dict(
             "nvbroadcast.core.platform.os.environ",
-            {"FLATPAK_ID": "com.doczeus.NVBroadcast"},
+            {"FLATPAK_ID": "dev.willzmkv.RedCast"},
             clear=True,
         ):
             self.assertTrue(running_in_flatpak())

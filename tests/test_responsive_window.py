@@ -41,7 +41,7 @@ class ResponsiveWindowTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = Adw.Application(
-            application_id="com.doczeus.NVBroadcast.LayoutTest",
+            application_id="dev.willzmkv.RedCast.LayoutTest",
             flags=Gio.ApplicationFlags.NON_UNIQUE,
         )
         cls.app.register(None)

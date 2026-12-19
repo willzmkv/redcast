@@ -22,17 +22,17 @@ override_dh_auto_install:
 
 	# Desktop entry
 	install -d $(CURDIR)/debian/nvbroadcast/usr/share/applications
-	install -m 644 data/com.doczeus.NVBroadcast.desktop \
+	install -m 644 data/dev.willzmkv.RedCast.desktop \
 		$(CURDIR)/debian/nvbroadcast/usr/share/applications/
 
 	# AppStream metadata
 	install -d $(CURDIR)/debian/nvbroadcast/usr/share/metainfo
-	install -m 644 data/com.doczeus.NVBroadcast.metainfo.xml \
+	install -m 644 data/dev.willzmkv.RedCast.metainfo.xml \
 		$(CURDIR)/debian/nvbroadcast/usr/share/metainfo/
 
 	# Icon
 	install -d $(CURDIR)/debian/nvbroadcast/usr/share/icons/hicolor/scalable/apps
-	install -m 644 data/icons/com.doczeus.NVBroadcast.svg \
+	install -m 644 data/icons/dev.willzmkv.RedCast.svg \
 		$(CURDIR)/debian/nvbroadcast/usr/share/icons/hicolor/scalable/apps/
 
 	# Canonical identity and cumulative contributor records

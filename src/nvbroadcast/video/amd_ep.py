@@ -63,7 +63,7 @@ _CHILD_CODE = (
 
 def _cache_dir() -> Path:
     base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    path = Path(base) / "nvbroadcast" / "migraphx"
+    path = Path(base) / "redcast" / "migraphx"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -192,12 +192,37 @@ def migraphx_usable() -> tuple[bool, str]:
     return ok, detail
 
 
-def _model_usable(model_path: str, cache: Path, gfx: str, precision: str) -> bool:
-    """Run the real model once in a child; a hard abort only kills the child."""
-    verdict_file = cache / f"probe-{precision}.json"
+def _model_stamp(model_path: str, gfx: str, precision: str) -> str:
     import onnxruntime as ort
 
-    stamp = f"{Path(model_path).stat().st_size}|{gfx}|{precision}|{ort.__version__}"
+    return f"{Path(model_path).stat().st_size}|{gfx}|{precision}|{ort.__version__}"
+
+
+def single_frame_cache(model_path: str, precision: str) -> Path:
+    cache = _cache_dir() / Path(model_path).stem / precision
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache
+
+
+def single_frame_ready(model_path: str, precision: str | None = None) -> bool:
+    """True when the engine for this model was compiled by the preparation step."""
+    precision = precision or _precision
+    gfx = detect_gfx()
+    if not gfx or not Path(model_path).exists():
+        return False
+    cache = single_frame_cache(model_path, precision)
+    return _read_verdict(cache / f"probe-{precision}.json",
+                         _model_stamp(model_path, gfx, precision)) is True
+
+
+def _model_usable(model_path: str, cache: Path, gfx: str, precision: str) -> bool:
+    """Compile+run the real model once in a child (PREPARATION STEP ONLY).
+
+    Never call this from the live app: a 1024px graph takes minutes to compile.
+    A hard abort only kills the child.
+    """
+    verdict_file = cache / f"probe-{precision}.json"
+    stamp = _model_stamp(model_path, gfx, precision)
     known = _read_verdict(verdict_file, stamp)
     if known is not None:
         return known
@@ -221,10 +246,9 @@ def migraphx_providers(model_path: str, precision: str | None = None) -> list | 
         return None
     gfx = detect_gfx()
     precision = precision or _precision
-    cache = _cache_dir() / Path(model_path).stem / precision
-    cache.mkdir(parents=True, exist_ok=True)
-    if not _model_usable(model_path, cache, gfx, precision):
-        return None
+    cache = single_frame_cache(model_path, precision)
+    if not single_frame_ready(model_path, precision):
+        return None      # not prepared: CPU until the preparation step runs
     apply_hsa_override(gfx)
     return [
         ("MIGraphXExecutionProvider", {

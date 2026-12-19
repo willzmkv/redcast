@@ -25,16 +25,16 @@ with mock.patch('nvbroadcast.core.platform.running_in_flatpak', return_value=FLA
 
     def test_native_packages_keep_the_existing_desktop_and_icon_identity(self):
         self.assertEqual(self._read_identity(False), [
-            "com.doczeus.NVBroadcast",
-            "com.doczeus.NVBroadcast.svg",
-            "com.doczeus.NVBroadcast.png",
+            "dev.willzmkv.RedCast",
+            "dev.willzmkv.RedCast.svg",
+            "dev.willzmkv.RedCast.png",
         ])
 
     def test_flatpak_uses_the_verified_domain_identity_for_app_and_icons(self):
         self.assertEqual(self._read_identity(True), [
-            "com.nvbroadcast.NVBroadcast",
-            "com.nvbroadcast.NVBroadcast.svg",
-            "com.nvbroadcast.NVBroadcast.png",
+            "dev.willzmkv.RedCast",
+            "dev.willzmkv.RedCast.svg",
+            "dev.willzmkv.RedCast.png",
         ])
 
 

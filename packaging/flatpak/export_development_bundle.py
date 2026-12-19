@@ -13,21 +13,21 @@ import tempfile
 import tomllib
 
 
-APP_ID = "com.nvbroadcast.NVBroadcast"
+APP_ID = "dev.willzmkv.RedCast"
 APP_REF = f"app/{APP_ID}/x86_64/master"
 BUNDLE_NAME = "nvbroadcast-development-cpu-x86_64.flatpak"
 FLATPAK_METADATA = {
-    "share/applications/com.nvbroadcast.NVBroadcast.desktop":
-        "packaging/flatpak/com.nvbroadcast.NVBroadcast.desktop",
-    "share/metainfo/com.nvbroadcast.NVBroadcast.metainfo.xml":
-        "packaging/flatpak/com.nvbroadcast.NVBroadcast.metainfo.xml",
-    "share/icons/hicolor/scalable/apps/com.nvbroadcast.NVBroadcast.svg":
-        "packaging/flatpak/com.nvbroadcast.NVBroadcast.svg",
-    "share/icons/hicolor/128x128/apps/com.nvbroadcast.NVBroadcast.png":
-        "packaging/flatpak/com.nvbroadcast.NVBroadcast.png",
+    "share/applications/dev.willzmkv.RedCast.desktop":
+        "packaging/flatpak/dev.willzmkv.RedCast.desktop",
+    "share/metainfo/dev.willzmkv.RedCast.metainfo.xml":
+        "packaging/flatpak/dev.willzmkv.RedCast.metainfo.xml",
+    "share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg":
+        "packaging/flatpak/dev.willzmkv.RedCast.svg",
+    "share/icons/hicolor/128x128/apps/dev.willzmkv.RedCast.png":
+        "packaging/flatpak/dev.willzmkv.RedCast.png",
 }
 BUILD_INPUTS = (
-    "pyproject.toml", "packaging/flatpak/com.nvbroadcast.NVBroadcast.yml",
+    "pyproject.toml", "packaging/flatpak/dev.willzmkv.RedCast.yml",
     "packaging/flatpak/python3-flatpak-requirements.yaml",
     "packaging/flatpak/requirements.txt",
     "packaging/flatpak/runtime-lock.json",
@@ -93,7 +93,7 @@ def source_payloads(source, build):
     for directory, paths in project["tool"]["setuptools"]["data-files"].items():
         for name in paths:
             path = source / name
-            if path.name.startswith("com.doczeus.NVBroadcast."):
+            if path.name.startswith("dev.willzmkv.RedCast."):
                 continue  # Native identity is replaced by Flatpak-specific metadata.
             pairs[(Path(directory) / path.name).as_posix()] = path
     for target, name in FLATPAK_METADATA.items():

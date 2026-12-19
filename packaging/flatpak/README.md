@@ -123,9 +123,9 @@ With Flatpak and flatpak-builder installed locally:
 
 ```bash
 flatpak-builder --user --install-deps-from=flathub --force-clean \
-  flatpak-build packaging/flatpak/com.nvbroadcast.NVBroadcast.yml
+  flatpak-build packaging/flatpak/dev.willzmkv.RedCast.yml
 flatpak-builder --run flatpak-build \
-  packaging/flatpak/com.nvbroadcast.NVBroadcast.yml \
+  packaging/flatpak/dev.willzmkv.RedCast.yml \
   python3 -c 'import cv2, mediapipe, onnxruntime, pyrnnoise, nvbroadcast'
 ```
 
@@ -206,9 +206,9 @@ Before review, validate the manifest and finished artifacts with the current
 Flathub linter:
 
 ```bash
-flatpak-builder-lint manifest packaging/flatpak/com.nvbroadcast.NVBroadcast.yml
+flatpak-builder-lint manifest packaging/flatpak/dev.willzmkv.RedCast.yml
 flatpak-builder-lint appstream \
-  flatpak-build/files/share/metainfo/com.nvbroadcast.NVBroadcast.metainfo.xml
+  flatpak-build/files/share/metainfo/dev.willzmkv.RedCast.metainfo.xml
 flatpak-builder-lint --exceptions \
   --user-exceptions packaging/flatpak/upstream-lint-exceptions.json \
   builddir flatpak-build
@@ -234,9 +234,9 @@ model-trust checks against the exact candidate. The previous installed
 tiny-model first-use download, corrupt-cache rejection, and CPU inference
 checks are evidence for their original artifact, not every later build.
 
-The permanent Flatpak application ID is `com.nvbroadcast.NVBroadcast`, grounded
+The permanent Flatpak application ID is `dev.willzmkv.RedCast`, grounded
 in the project's controlled `nvbroadcast.com` domain. Native packages retain
-`com.doczeus.NVBroadcast`; no native preferences move. See the explicit,
+`dev.willzmkv.RedCast`; no native preferences move. See the explicit,
 non-destructive development-ID migration instructions in DISTRIBUTION.md.
 Flatpak metadata uses the NV Broadcast project name, CPU-specific features,
 an independent camera icon without the NVIDIA eye motif, and a clear statement

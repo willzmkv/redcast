@@ -1,11 +1,11 @@
 [Desktop Entry]
-Name=NV Broadcast
-Comment=Camera effects, microphone cleanup, and local meeting transcription
+Name=NVIDIA Broadcast
+Comment=AI-powered virtual camera, background removal, and noise cancellation - by doczeus
 Exec=nvbroadcast
-Icon=com.nvbroadcast.NVBroadcast
+Icon=dev.willzmkv.RedCast
 Terminal=false
 Type=Application
 Categories=AudioVideo;Video;
 Keywords=broadcast;camera;virtual;nvidia;background;noise;ai;
 StartupNotify=true
-StartupWMClass=com.nvbroadcast.NVBroadcast
+StartupWMClass=dev.willzmkv.RedCast

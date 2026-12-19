@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="data/icons/com.doczeus.NVBroadcast.svg" width="120" alt="NV Broadcast">
+  <img src="data/icons/dev.willzmkv.RedCast.svg" width="120" alt="NV Broadcast">
 </p>
 
 <h1 align="center">NV Broadcast</h1>

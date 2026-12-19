@@ -17,9 +17,9 @@ REQUIRED_WHEEL_PATHS = [
     "nvbroadcast/contributors.py",
     "nvbroadcast/runtime/probe.py",
     "nvbroadcast/ui/style.css",
-    ".data/data/share/applications/com.doczeus.NVBroadcast.desktop",
-    ".data/data/share/metainfo/com.doczeus.NVBroadcast.metainfo.xml",
-    ".data/data/share/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg",
+    ".data/data/share/applications/dev.willzmkv.RedCast.desktop",
+    ".data/data/share/metainfo/dev.willzmkv.RedCast.metainfo.xml",
+    ".data/data/share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg",
 ]
 
 

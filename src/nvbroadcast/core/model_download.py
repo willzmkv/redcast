@@ -29,10 +29,10 @@ def model_cache_dir() -> Path:
         return Path(snap_user_common) / "models"
 
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Caches" / "nvbroadcast" / "models"
+        return Path.home() / "Library" / "Caches" / "redcast" / "models"
 
     cache_home = Path(os.getenv("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return cache_home / "nvbroadcast" / "models"
+    return cache_home / "redcast" / "models"
 
 
 def sha256_file(path: Path) -> str:

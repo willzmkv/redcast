@@ -30,11 +30,11 @@ class ResourceLookupTests(unittest.TestCase):
             background_candidates = existing.call_args.args[0]
 
         self.assertIn(
-            Path("/app/share/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg"),
+            Path("/app/share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg"),
             svg_candidates,
         )
         self.assertIn(
-            Path("/app/share/icons/hicolor/128x128/apps/com.doczeus.NVBroadcast.png"),
+            Path("/app/share/icons/hicolor/128x128/apps/dev.willzmkv.RedCast.png"),
             png_candidates,
         )
         self.assertIn(

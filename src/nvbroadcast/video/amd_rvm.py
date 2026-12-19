@@ -114,7 +114,6 @@ _registry: dict[tuple, tuple] = {}      # engine key -> (ort session, state shap
 _building: set[tuple] = set()
 _failed: dict[tuple, str] = {}          # engine key -> reason (until reset_failures)
 _compile_locks: dict[str, threading.Lock] = {}
-_prewarmed: set[tuple] = set()
 _children: set[subprocess.Popen] = set()
 
 
@@ -153,12 +152,13 @@ def cache_path(base_path: str, height: int, width: int, ratio: float,
 
 
 def compile_cache(base_path: str, height: int, width: int, ratio: float,
-                  precision: str, gfx: str):
+                  precision: str, gfx: str, threads: str | None = None):
     """Ensure the fixed-shape engine is compiled and cached; return its folder.
 
     Runs the compile in a niced child process in its own session. A
-    per-combination lock keeps the live app and the background prewarm from
-    compiling the same graph twice inside this process.
+    per-combination lock keeps two callers from compiling the same graph twice
+    inside this process. Only the preparation step calls this; the live app
+    never compiles.
     """
     cache = cache_path(base_path, height, width, ratio, precision, gfx)
     with _state_lock:
@@ -184,7 +184,8 @@ def compile_cache(base_path: str, height: int, width: int, ratio: float,
             env={**amd_ep.child_env(gfx),
                  # Cap kernel-compile threads so the live app keeps its cores.
                  "MIGRAPHX_GPU_COMPILE_PARALLEL":
-                     os.environ.get("MIGRAPHX_GPU_COMPILE_PARALLEL", _COMPILE_THREADS)},
+                     threads or os.environ.get("MIGRAPHX_GPU_COMPILE_PARALLEL",
+                                               _COMPILE_THREADS)},
         )
         _children.add(child)
         try:
@@ -343,77 +344,25 @@ class MigraphxRvmSession:
         return outs
 
     def _build(self, key: tuple) -> None:
+        """Load an already-prepared engine from disk. Never compiles."""
         height, width, ratio = key
         ekey = self._engine_key(key)
         try:
-            cache = compile_cache(self._base, height, width, ratio,
-                                  self._precision, self._gfx)
+            cache = cache_path(self._base, height, width, ratio, self._precision, self._gfx)
+            if not (cache / "meta.json").exists():
+                raise RuntimeError("engine not prepared (run the GPU engine preparation)")
             session, shapes = _open_engine(cache, self._precision, self._gfx)
             with _state_lock:
                 _registry[ekey] = (session, shapes)
             print(f"[RedCast] RVM {width}x{height} ratio {ratio} on GPU "
                   f"(MIGraphX, {self._precision})", flush=True)
         except Exception as exc:
-            print(f"[RedCast] RVM GPU build failed for {key}: {exc}", flush=True)
+            print(f"[RedCast] RVM GPU engine unavailable for {key}: {exc}", flush=True)
             with _state_lock:
                 _failed[ekey] = str(exc)[:200]
-            return
         finally:
             with _state_lock:
                 _building.discard(ekey)
-        # The mode in use is ready; prepare the other quality modes for this
-        # size so switching quality later never waits for a compile.
-        if not self._closed:
-            prewarm_async(width, height, self._precision)
-
-
-def _mode_presets() -> list[tuple[str, dict]]:
-    """Quality presets reachable from the AMD GPU modes (no unused 'ultra')."""
-    from nvbroadcast.video import effects
-
-    names = ("performance", "balanced", "quality")
-    return [(name, effects.QUALITY_PRESETS[name]) for name in names
-            if name in effects.QUALITY_PRESETS]
-
-
-def prewarm(width: int, height: int, precision: str | None = None) -> None:
-    """Compile every AMD-mode RVM preset for a frame size and its half size."""
-    from nvbroadcast.video import effects
-
-    precision = precision or amd_ep.get_precision()
-    gfx = amd_ep.detect_gfx()
-    sizes = [(width, height)]
-    if width % 4 == 0 and height % 4 == 0:
-        sizes.append((width // 2, height // 2))
-    for w, h in sizes:
-        seen = set()
-        for name, preset in _mode_presets():
-            combo = (preset["model"], round(float(preset["downsample"]), 4))
-            if combo in seen:
-                continue
-            seen.add(combo)
-            try:
-                base = str(effects._download_model(preset["model"], preset["url"],
-                                                   preset["sha256"]))
-                if (cache_path(base, h, w, combo[1], precision, gfx)
-                        / "meta.json").exists():
-                    continue
-                print(f"[RedCast] Preparing GPU engine for '{name}' at {w}x{h} "
-                      f"(one-time)", flush=True)
-                compile_cache(base, h, w, combo[1], precision, gfx)
-            except Exception as exc:
-                print(f"[RedCast] GPU engine for '{name}' not prepared: {exc}", flush=True)
-    print(f"[RedCast] GPU engines ready for {width}x{height} ({precision})", flush=True)
-
-
-def prewarm_async(width: int, height: int, precision: str) -> None:
-    key = (width, height, precision)
-    with _state_lock:
-        if key in _prewarmed:
-            return
-        _prewarmed.add(key)
-    threading.Thread(target=prewarm, args=(width, height, precision), daemon=True,
-                     name="redcast-rvm-prewarm").start()
 
 
 def rvm_gpu_enabled() -> bool:
@@ -422,9 +371,4 @@ def rvm_gpu_enabled() -> bool:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["prewarm"]:
-        # python -m nvbroadcast.video.amd_rvm prewarm 1280 720 [fp32|fp16]
-        prewarm(int(sys.argv[2]), int(sys.argv[3]),
-                sys.argv[4] if len(sys.argv) > 4 else None)
-    else:
-        _child_main(sys.argv[1:])
+    _child_main(sys.argv[1:])

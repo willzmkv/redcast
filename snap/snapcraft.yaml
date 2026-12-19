@@ -69,7 +69,7 @@ description: |
 grade: stable
 confinement: strict
 license: GPL-3.0-or-later
-icon: data/icons/com.doczeus.NVBroadcast.svg
+icon: data/icons/dev.willzmkv.RedCast.svg
 website: https://nvbroadcast.com
 source-code: https://github.com/Hkshoonya/nvidia-broadcast-linux
 issues: https://github.com/Hkshoonya/nvidia-broadcast-linux/issues
@@ -92,13 +92,13 @@ slots:
   nvbroadcast-dbus:
     interface: dbus
     bus: session
-    name: com.doczeus.NVBroadcast
+    name: dev.willzmkv.RedCast
 
 apps:
   nvbroadcast:
     command: bin/nvbroadcast-wrapper
     extensions: [gnome]
-    desktop: share/applications/com.doczeus.NVBroadcast.desktop
+    desktop: share/applications/dev.willzmkv.RedCast.desktop
     slots:
       - nvbroadcast-dbus
     plugs:

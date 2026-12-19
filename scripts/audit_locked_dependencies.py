@@ -40,7 +40,7 @@ REQUIRED_INPUTS = (
     "packaging/flatpak/inputs.json",
 )
 REQUIRED_FLATPAKS = (
-    "packaging/flatpak/com.nvbroadcast.NVBroadcast.yml",
+    "packaging/flatpak/dev.willzmkv.RedCast.yml",
     "packaging/flatpak/python3-flatpak-requirements.yaml",
     "packaging/flatpak/python3-private-runtime.yml",
 )

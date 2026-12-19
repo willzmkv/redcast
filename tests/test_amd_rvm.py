@@ -25,7 +25,6 @@ def _clean_state():
     for store in (amd_rvm._registry, amd_rvm._failed):
         store.clear()
     amd_rvm._building.clear()
-    amd_rvm._prewarmed.clear()
     yield
     for store in (amd_rvm._registry, amd_rvm._failed):
         store.clear()

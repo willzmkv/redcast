@@ -9,7 +9,7 @@ import subprocess
 import json
 from urllib.parse import quote, unquote
 
-from nvbroadcast.audio.virtual_mic import VIRTUAL_MIC_SINK_NAME
+from nvbroadcast.audio.virtual_mic import VIRTUAL_MIC_SINK_NAME, VIRTUAL_MIC_SOURCE_NAME
 from nvbroadcast.core.platform import IS_MACOS
 
 
@@ -181,7 +181,7 @@ def list_microphones() -> list[dict[str, str]]:
                 name = props.get("node.description", props.get("node.name", "Unknown"))
                 device_id = props.get("node.name", str(node.get("id", "")))
                 # Skip our own virtual mic
-                if "nvbroadcast" in name.lower() or device_id == "nvbroadcast_mic":
+                if "redcast" in name.lower() or device_id == VIRTUAL_MIC_SOURCE_NAME:
                     continue
                 mics.append({"name": name, "device": device_id})
     except Exception:
@@ -189,7 +189,7 @@ def list_microphones() -> list[dict[str, str]]:
 
     if not mics:
         for device_id, description in _pulse_source_labels():
-            if "monitor" not in device_id.lower() and device_id != "nvbroadcast_mic":
+            if "monitor" not in device_id.lower() and device_id != VIRTUAL_MIC_SOURCE_NAME:
                 name = description or device_id.replace(".", " ").replace("_", " ")
                 mics.append({"name": name, "device": device_id})
 
@@ -220,7 +220,7 @@ def list_speakers() -> list[dict[str, str]]:
             if media_class in ("Audio/Sink", "Audio/Sink/Virtual"):
                 name = props.get("node.description", props.get("node.name", "Unknown"))
                 device_id = props.get("node.name", str(node.get("id", "")))
-                if device_id == VIRTUAL_MIC_SINK_NAME or "nvbroadcast" in name.lower():
+                if device_id == VIRTUAL_MIC_SINK_NAME or "redcast" in name.lower():
                     continue
                 speakers.append({"name": name, "device": device_id})
     except Exception:
@@ -237,7 +237,7 @@ def list_speakers() -> list[dict[str, str]]:
                 parts = line.split("\t")
                 if len(parts) >= 2:
                     device_id = parts[1]
-                    if device_id == VIRTUAL_MIC_SINK_NAME or "nvbroadcast" in device_id.lower():
+                    if device_id == VIRTUAL_MIC_SINK_NAME or "redcast" in device_id.lower():
                         continue
                     name = device_id.replace(".", " ").replace("_", " ")
                     speakers.append({"name": name, "device": device_id})

@@ -12,7 +12,7 @@ class AudioDeviceResolverTests(unittest.TestCase):
             {"name": "alsa_input.usb-GoXLRMini.Headset", "description": "GoXLRMini Chat Mic"},
             {"name": "alsa_input.usb-fallback", "description": None},
             {"name": "alsa_output.demo.monitor", "description": "Monitor of Demo Speaker"},
-            {"name": "nvbroadcast_mic", "description": "NV Broadcast"},
+            {"name": "redcast_mic", "description": "NV Broadcast"},
         ]
         with mock.patch.object(devices, "_pw_nodes", return_value=[]), \
              mock.patch.object(devices.subprocess, "run") as run:
@@ -111,7 +111,7 @@ class AudioDeviceResolverTests(unittest.TestCase):
             {
                 "type": "PipeWire:Interface:Node",
                 "id": 46,
-                "info": {"props": {"node.name": "nvbroadcast_sink", "node.description": "nvbroadcast input", "media.class": "Audio/Sink/Virtual"}},
+                "info": {"props": {"node.name": "redcast_sink", "node.description": "nvbroadcast input", "media.class": "Audio/Sink/Virtual"}},
             },
         ]
         with mock.patch.object(devices, "_pw_nodes", return_value=fake_nodes):
@@ -152,7 +152,7 @@ class AudioDeviceResolverTests(unittest.TestCase):
             {
                 "type": "PipeWire:Interface:Node",
                 "id": 35,
-                "info": {"props": {"node.name": "nvbroadcast_mic", "node.description": "nvbroadcast", "media.class": "Audio/Source"}},
+                "info": {"props": {"node.name": "redcast_mic", "node.description": "nvbroadcast", "media.class": "Audio/Source"}},
             },
         ]
         with mock.patch.object(devices, "_pw_nodes", return_value=fake_nodes):

@@ -126,16 +126,16 @@ CTRL
 
     # Desktop entry
     install -d "$PKG_DIR/usr/share/applications"
-    cp data/com.doczeus.NVBroadcast.desktop "$PKG_DIR/usr/share/applications/"
-    sed -i "s|Exec=nvbroadcast|Exec=/usr/bin/nvbroadcast|g" "$PKG_DIR/usr/share/applications/com.doczeus.NVBroadcast.desktop"
+    cp data/dev.willzmkv.RedCast.desktop "$PKG_DIR/usr/share/applications/"
+    sed -i "s|Exec=nvbroadcast|Exec=/usr/bin/nvbroadcast|g" "$PKG_DIR/usr/share/applications/dev.willzmkv.RedCast.desktop"
 
     # AppStream metadata
     install -d "$PKG_DIR/usr/share/metainfo"
-    cp data/com.doczeus.NVBroadcast.metainfo.xml "$PKG_DIR/usr/share/metainfo/"
+    cp data/dev.willzmkv.RedCast.metainfo.xml "$PKG_DIR/usr/share/metainfo/"
 
     # Icon
     install -d "$PKG_DIR/usr/share/icons/hicolor/scalable/apps"
-    cp data/icons/com.doczeus.NVBroadcast.svg "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/"
+    cp data/icons/dev.willzmkv.RedCast.svg "$PKG_DIR/usr/share/icons/hicolor/scalable/apps/"
 
     # Debian package documentation
     install -d "$PKG_DIR/usr/share/doc/nvbroadcast"

@@ -8,14 +8,14 @@ physical-device acceptance and its publication checks pass.
 
 ## Identity and presentation
 
-Use `com.nvbroadcast.NVBroadcast`: the project controls `nvbroadcast.com`, its
+Use `dev.willzmkv.RedCast`: the project controls `nvbroadcast.com`, its
 canonical HTTPS website. This follows Flatpak's [reverse-DNS application ID
 convention](https://docs.flatpak.org/en/latest/conventions.html#application-ids).
 Domain control does not itself claim Flathub verification or admission.
 
 Only the Flatpak manifest, exported desktop entry, AppStream metadata, icon,
 application/D-Bus identity, and corresponding resource lookup use this ID.
-Native packages retain `com.doczeus.NVBroadcast` and their existing settings.
+Native packages retain `dev.willzmkv.RedCast` and their existing settings.
 The Flatpak title is **NV Broadcast**, matching the application's established
 project name. The CPU description explicitly excludes NVIDIA processing modes
 and states that the project is independent of NVIDIA Corporation. The scoped
@@ -42,8 +42,8 @@ and back up the old directory, then copy only their app settings once:
 ```bash
 (
 set -eu
-old_config="$HOME/.var/app/com.doczeus.NVBroadcast/config/nvbroadcast"
-new_config="$HOME/.var/app/com.nvbroadcast.NVBroadcast/config/nvbroadcast"
+old_config="$HOME/.var/app/dev.willzmkv.RedCast/config/nvbroadcast"
+new_config="$HOME/.var/app/dev.willzmkv.RedCast/config/nvbroadcast"
 test -d "$old_config"
 test ! -e "$new_config"
 install -d -m 700 "$(dirname "$new_config")"

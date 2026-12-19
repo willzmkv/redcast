@@ -332,13 +332,13 @@ class IdleMonitorRestartTests(unittest.TestCase):
 
 
 class VirtualMicConsumerCountTests(unittest.TestCase):
-    """The counter must see only real recorders on nvbroadcast_mic — the
-    remap module holds nvbroadcast_sink.monitor open forever, and counting
+    """The counter must see only real recorders on redcast_mic — the
+    remap module holds redcast_sink.monitor open forever, and counting
     that stream kept mic power save from ever engaging."""
 
     SOURCES = (
-        '[{"index": 40, "name": "nvbroadcast_sink.monitor"},'
-        ' {"index": 41, "name": "nvbroadcast_mic"},'
+        '[{"index": 40, "name": "redcast_sink.monitor"},'
+        ' {"index": 41, "name": "redcast_mic"},'
         ' {"index": 42, "name": "alsa_input.usb-mic"}]'
     )
 
@@ -362,7 +362,7 @@ class VirtualMicConsumerCountTests(unittest.TestCase):
         self.assertEqual(self._count(self.SOURCES, outputs), 1)
 
     def test_missing_virtual_mic_source_returns_none(self):
-        sources = '[{"index": 40, "name": "nvbroadcast_sink.monitor"}]'
+        sources = '[{"index": 40, "name": "redcast_sink.monitor"}]'
         self.assertIsNone(self._count(sources, "[]"))
 
     def test_pactl_failure_returns_none(self):

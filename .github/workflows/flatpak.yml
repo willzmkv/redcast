@@ -70,7 +70,7 @@ jobs:
             -w /workspace \
             "$PREPARED_BUILDER_IMAGE" \
             flatpak-builder-lint manifest \
-            packaging/flatpak/com.nvbroadcast.NVBroadcast.yml
+            packaging/flatpak/dev.willzmkv.RedCast.yml
 
       - name: Build Flatpak from pinned sources
         run: |
@@ -80,7 +80,7 @@ jobs:
             "$PREPARED_BUILDER_IMAGE" \
             flatpak-builder --force-clean --disable-rofiles-fuse \
             --repo=flatpak-repo flatpak-build \
-            packaging/flatpak/com.nvbroadcast.NVBroadcast.yml
+            packaging/flatpak/dev.willzmkv.RedCast.yml
 
       - name: Validate dependency closure
         run: |
@@ -131,7 +131,7 @@ jobs:
             -w /workspace \
             "$PREPARED_BUILDER_IMAGE" \
             flatpak-builder-lint appstream \
-            flatpak-build/files/share/metainfo/com.nvbroadcast.NVBroadcast.metainfo.xml
+            flatpak-build/files/share/metainfo/dev.willzmkv.RedCast.metainfo.xml
 
       - name: Validate finished Flatpak directory
         run: |

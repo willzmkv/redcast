@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.doczeus.NVBroadcast</id>
+  <id>dev.willzmkv.RedCast</id>
   <name>NV Broadcast</name>
   <summary>AI-powered virtual camera with background removal and meeting transcription</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -35,7 +35,7 @@
   <url type="vcs-browser">https://github.com/Hkshoonya/nvidia-broadcast-linux</url>
   <url type="donation">https://github.com/sponsors/Hkshoonya</url>
 
-  <launchable type="desktop-id">com.doczeus.NVBroadcast.desktop</launchable>
+  <launchable type="desktop-id">dev.willzmkv.RedCast.desktop</launchable>
 
   <categories>
     <category>AudioVideo</category>

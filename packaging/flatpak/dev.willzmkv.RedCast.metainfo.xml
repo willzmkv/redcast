@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.nvbroadcast.NVBroadcast</id>
+  <id>dev.willzmkv.RedCast</id>
   <name>NV Broadcast</name>
   <summary>Improve your camera and microphone</summary>
   <metadata_license>CC0-1.0</metadata_license>
@@ -33,7 +33,7 @@
   <url type="bugtracker">https://github.com/Hkshoonya/nvidia-broadcast-linux/issues</url>
   <url type="vcs-browser">https://github.com/Hkshoonya/nvidia-broadcast-linux</url>
   <url type="donation">https://github.com/sponsors/Hkshoonya</url>
-  <launchable type="desktop-id">com.nvbroadcast.NVBroadcast.desktop</launchable>
+  <launchable type="desktop-id">dev.willzmkv.RedCast.desktop</launchable>
   <categories>
     <category>AudioVideo</category>
     <category>Video</category>

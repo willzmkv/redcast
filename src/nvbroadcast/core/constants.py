@@ -10,11 +10,9 @@ from pathlib import Path
 
 from nvbroadcast.core.platform import running_in_flatpak
 
-APP_ID = (
-    "com.nvbroadcast.NVBroadcast"
-    if running_in_flatpak()
-    else "com.doczeus.NVBroadcast"
-)
+# RedCast is an independent app: its own application id, config and state, so it
+# never collides with (or reads the data of) the original NV Broadcast.
+APP_ID = "dev.willzmkv.RedCast"
 APP_NAME = "RedCast"
 APP_SUBTITLE = "by willzmkv"
 
@@ -30,19 +28,19 @@ VIRTUAL_CAM_DEVICE = (
 )
 
 if _pf.system() == "Darwin":
-    CONFIG_DIR = Path.home() / "Library" / "Application Support" / "nvbroadcast"
+    CONFIG_DIR = Path.home() / "Library" / "Application Support" / "redcast"
 else:
-    CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "nvbroadcast"
+    CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "redcast"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 PROFILES_DIR = CONFIG_DIR / "profiles"
 
 if _pf.system() == "Darwin":
-    STATE_DIR = Path.home() / "Library" / "Logs" / "nvbroadcast"
+    STATE_DIR = Path.home() / "Library" / "Logs" / "redcast"
 else:
     STATE_DIR = Path(
         os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state")
-    ) / "nvbroadcast"
-LOG_FILE = STATE_DIR / "nvbroadcast.log"
+    ) / "redcast"
+LOG_FILE = STATE_DIR / "redcast.log"
 LOG_MAX_BYTES = 2 * 1024 * 1024
 
 MAXINE_VFX_PATH = Path("/usr/local/VideoFX")

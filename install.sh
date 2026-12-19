@@ -1047,20 +1047,20 @@ mkdir -p "$INSTALL_PREFIX/share/applications"
 # Remove old BluCast desktop entry
 rm -f "$INSTALL_PREFIX/share/applications/com.blucast.Broadcast.desktop" 2>/dev/null || true
 
-if [ -f "$SCRIPT_DIR/data/com.doczeus.NVBroadcast.desktop" ]; then
-    cp "$SCRIPT_DIR/data/com.doczeus.NVBroadcast.desktop" "$INSTALL_PREFIX/share/applications/"
+if [ -f "$SCRIPT_DIR/data/dev.willzmkv.RedCast.desktop" ]; then
+    cp "$SCRIPT_DIR/data/dev.willzmkv.RedCast.desktop" "$INSTALL_PREFIX/share/applications/"
     sed -i "s|Exec=nvbroadcast|Exec=$INSTALL_PREFIX/bin/nvbroadcast|g" \
-        "$INSTALL_PREFIX/share/applications/com.doczeus.NVBroadcast.desktop"
+        "$INSTALL_PREFIX/share/applications/dev.willzmkv.RedCast.desktop"
 else
-    echo "WARNING: Desktop entry file not found at $SCRIPT_DIR/data/com.doczeus.NVBroadcast.desktop"
+    echo "WARNING: Desktop entry file not found at $SCRIPT_DIR/data/dev.willzmkv.RedCast.desktop"
 fi
 
 ICON_DIR="$INSTALL_PREFIX/share/icons/hicolor/scalable/apps"
 mkdir -p "$ICON_DIR"
-if [ -f "$SCRIPT_DIR/data/icons/com.doczeus.NVBroadcast.svg" ]; then
-    cp "$SCRIPT_DIR/data/icons/com.doczeus.NVBroadcast.svg" "$ICON_DIR/"
+if [ -f "$SCRIPT_DIR/data/icons/dev.willzmkv.RedCast.svg" ]; then
+    cp "$SCRIPT_DIR/data/icons/dev.willzmkv.RedCast.svg" "$ICON_DIR/"
 else
-    echo "WARNING: Icon file not found at $SCRIPT_DIR/data/icons/com.doczeus.NVBroadcast.svg"
+    echo "WARNING: Icon file not found at $SCRIPT_DIR/data/icons/dev.willzmkv.RedCast.svg"
 fi
 
 # Ensure icon theme index exists (needed for gtk-update-icon-cache)
@@ -1151,12 +1151,12 @@ echo "[7/7] Setting up autostart..."
 
 AUTOSTART_DIR="$HOME/.config/autostart"
 mkdir -p "$AUTOSTART_DIR"
-cat > "$AUTOSTART_DIR/com.doczeus.NVBroadcast.desktop" << EOF
+cat > "$AUTOSTART_DIR/dev.willzmkv.RedCast.desktop" << EOF
 [Desktop Entry]
 Name=NVIDIA Broadcast
 Comment=AI-powered virtual camera - by doczeus
 Exec=$INSTALL_PREFIX/bin/nvbroadcast
-Icon=com.doczeus.NVBroadcast
+Icon=dev.willzmkv.RedCast
 Terminal=false
 Type=Application
 X-GNOME-Autostart-enabled=true
@@ -1259,8 +1259,8 @@ echo ""
 # Verify critical files were created
 INSTALL_OK=true
 for f in "$INSTALL_PREFIX/bin/nvbroadcast" \
-         "$INSTALL_PREFIX/share/applications/com.doczeus.NVBroadcast.desktop" \
-         "$HOME/.config/autostart/com.doczeus.NVBroadcast.desktop"; do
+         "$INSTALL_PREFIX/share/applications/dev.willzmkv.RedCast.desktop" \
+         "$HOME/.config/autostart/dev.willzmkv.RedCast.desktop"; do
     if [ ! -f "$f" ]; then
         echo "  WARNING: Missing: $f"
         INSTALL_OK=false

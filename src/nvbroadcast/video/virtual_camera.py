@@ -28,6 +28,7 @@ _VIRTUAL_CAMERA_MARKERS = (
     "v4l2loopback",
     "nvidia broadcast",
     "nvbroadcast",
+    "redcast",
     "obs virtual camera",
 )
 _SAFE_FPS = (30, 25, 24, 15)

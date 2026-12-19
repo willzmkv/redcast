@@ -32,7 +32,7 @@ class LogFilePermissionTests(unittest.TestCase):
                  mock.patch("nvbroadcast.audio.pipeline.time.sleep"):
                 self.assertTrue(pipeline._start_helper_process())
 
-            log_path = Path(tmp) / "nvbroadcast" / "audio-helper.log"
+            log_path = Path(tmp) / "redcast" / "audio-helper.log"
             self.assertTrue(log_path.exists())
             mode = stat.S_IMODE(log_path.stat().st_mode)
             self.assertEqual(mode & 0o077, 0,
@@ -53,8 +53,8 @@ class LogFilePermissionTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
 
-            state_dir = Path(tmp) / "nvbroadcast"
-            log_path = state_dir / "nvbroadcast.log"
+            state_dir = Path(tmp) / "redcast"
+            log_path = state_dir / "redcast.log"
             self.assertTrue(log_path.exists())
             self.assertIn("log check", log_path.read_text())
             for path in (state_dir, log_path):

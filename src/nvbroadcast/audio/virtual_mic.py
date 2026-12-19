@@ -28,8 +28,8 @@ _pw_loopback_process = None
 _pulse_sink_module_id: int | None = None
 _pulse_source_module_id: int | None = None
 
-VIRTUAL_MIC_SINK_NAME = "nvbroadcast_sink"
-VIRTUAL_MIC_SOURCE_NAME = "nvbroadcast_mic"
+VIRTUAL_MIC_SINK_NAME = "redcast_sink"
+VIRTUAL_MIC_SOURCE_NAME = "redcast_mic"
 VIRTUAL_MIC_DESCRIPTION = "RedCast"
 VIRTUAL_MIC_INPUT_DESCRIPTION = "RedCast input"
 _FLATPAK_PULSE_SOCKET = "/run/flatpak/pulse/native"

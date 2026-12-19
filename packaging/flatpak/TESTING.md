@@ -25,7 +25,7 @@ from pathlib import Path
 p = json.loads(Path('bundle-provenance.json').read_text())
 if p['source_revision'] != sys.argv[1]:
     raise SystemExit('Unexpected source revision; stop here')
-if p['application_ref'] != 'app/com.nvbroadcast.NVBroadcast/x86_64/master':
+if p['application_ref'] != 'app/dev.willzmkv.RedCast/x86_64/master':
     raise SystemExit('Unexpected application reference; stop here')
 if p['signature'] != 'unsigned development bundle':
     raise SystemExit('Unexpected candidate type; stop here')
@@ -60,7 +60,7 @@ flatpak install --user flathub org.gnome.Platform//50 \
 flatpak update --user org.gnome.Platform//50 \
   org.freedesktop.Platform.codecs-extra//25.08-extra
 flatpak install --user ./nvbroadcast-development-cpu-x86_64.flatpak
-flatpak info --user --show-commit com.nvbroadcast.NVBroadcast
+flatpak info --user --show-commit dev.willzmkv.RedCast
 flatpak info --user --show-commit org.gnome.Platform//50
 flatpak info --user --show-commit org.freedesktop.Platform.codecs-extra//25.08-extra
 ```
@@ -77,7 +77,7 @@ Before opening the app, check its real TLS contexts without contacting a server
 or accessing a camera/microphone:
 
 ```bash
-flatpak run --user --command=python3 com.nvbroadcast.NVBroadcast - \
+flatpak run --user --command=python3 dev.willzmkv.RedCast - \
   "$(cat bundle-provenance.json)" <<'PY'
 import hashlib, importlib.metadata, json, os, re, ssl, sys
 from pathlib import Path
@@ -135,7 +135,7 @@ Stop and report any failure. This is a targeted trust/dependency check, not a
 full audit of the shared runtime. After it passes, start with:
 
 ```bash
-flatpak run com.nvbroadcast.NVBroadcast
+flatpak run dev.willzmkv.RedCast
 ```
 
 For virtual-camera testing, the host must already provide v4l2loopback; see the

@@ -2332,6 +2332,11 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         height = self.get_height() or self.get_default_size()[1]
         return max(450, int(height * 0.5)) if height > 0 else 450
 
+    def revert_model_selection(self, model: str) -> None:
+        """Put the model selector back on ``model`` without re-applying it."""
+        index = {"rvm": 0, "isnet": 1, "birefnet": 2}.get(model, 0)
+        self._model_selector.set_selected_index(index)
+
     def _on_precision_changed(self, selector, precision):
         self._app.set_precision(precision)
 
@@ -2724,7 +2729,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             if not (self._app.config.audio.noise_removal or self._app.config.audio.voice_fx_enabled):
                 self._test_status.set_text("Enable Noise Removal or Voice Effects for Processed test.")
                 return
-            mic = "nvbroadcast_mic"
+            mic = "redcast_mic"
         self._test_rec_btn.set_sensitive(True)
         self._test_rec_btn.set_label("Stop Recording")
         self._test_play_btn.set_sensitive(False)

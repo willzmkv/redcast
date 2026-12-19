@@ -71,7 +71,7 @@ class PrivatePythonTests(unittest.TestCase):
         self.assertEqual(module['build-options']['build-args'], ['--unshare=network'])
         self.assertIs(module['build-options']['strip'], False)
         self.assertIs(module['build-options']['no-debuginfo'], True)
-        manifest = (HERE / 'com.nvbroadcast.NVBroadcast.yml').read_text()
+        manifest = (HERE / 'dev.willzmkv.RedCast.yml').read_text()
         self.assertNotIn('no-debuginfo:', manifest)
         self.assertNotIn('    strip:', manifest)
         _, python, tools = private.load_inputs(HERE / 'inputs.json', ROOT / private.PYTHON_INPUTS,
@@ -173,7 +173,7 @@ class PrivatePythonTests(unittest.TestCase):
             private.verify_prefix_provenance(prefix, repo)
 
     def test_app_path_and_default_ca_are_explicit_in_build_and_installed_environment(self):
-        manifest = (HERE / 'com.nvbroadcast.NVBroadcast.yml').read_text()
+        manifest = (HERE / 'dev.willzmkv.RedCast.yml').read_text()
         self.assertIn('  - --env=PYTHONPATH=' + private.PYTHON_PATH + '\n', manifest)
         self.assertIn('    PYTHONPATH: ' + private.PYTHON_PATH + '\n', manifest)
         self.assertIn('  - --env=SSL_CERT_FILE=' + private.CA_FILE + '\n', manifest)

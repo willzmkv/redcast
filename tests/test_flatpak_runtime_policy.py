@@ -149,7 +149,7 @@ class RuntimePolicyTests(unittest.TestCase):
                    'import sys; print(sys.modules["_distutils_hack"].__file__)')
         control = subprocess.check_output(command, env=environment, text=True, timeout=10).strip()
         self.assertEqual(Path(control), site / '_distutils_hack/__init__.py')
-        manifest = (DIRECTORY / 'com.nvbroadcast.NVBroadcast.yml').read_text()
+        manifest = (DIRECTORY / 'dev.willzmkv.RedCast.yml').read_text()
         self.assertIn('  - --env=PYTHONPATH=/app/lib/python3.13/site-packages:/usr/lib/python3.13/site-packages\n', manifest)
         environment['PYTHONPATH'] = str(app)
         selected = subprocess.check_output(command, env=environment, text=True, timeout=10).strip()

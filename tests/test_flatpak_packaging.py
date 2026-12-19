@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FLATPAK_DIR = ROOT / "packaging" / "flatpak"
-MANIFEST = FLATPAK_DIR / "com.nvbroadcast.NVBroadcast.yml"
+MANIFEST = FLATPAK_DIR / "dev.willzmkv.RedCast.yml"
 GENERATED = FLATPAK_DIR / "python3-flatpak-requirements.yaml"
 REQUIREMENTS = FLATPAK_DIR / "requirements.txt"
 README = FLATPAK_DIR / "README.md"
@@ -18,7 +18,7 @@ class FlatpakPackagingTests(unittest.TestCase):
     def test_manifest_uses_pinned_gnome_runtime_and_expected_identity(self):
         manifest = MANIFEST.read_text(encoding="utf-8")
 
-        self.assertIn("id: com.nvbroadcast.NVBroadcast", manifest)
+        self.assertIn("id: dev.willzmkv.RedCast", manifest)
         self.assertIn("runtime: org.gnome.Platform", manifest)
         self.assertIn('runtime-version: "50"', manifest)
         self.assertIn("sdk: org.gnome.Sdk", manifest)
@@ -143,24 +143,24 @@ class FlatpakPackagingTests(unittest.TestCase):
 
         profile = json.loads((FLATPAK_DIR / "upstream-lint-exceptions.json").read_text())
         self.assertEqual(profile, {
-            "com.nvbroadcast.NVBroadcast": ["appstream-external-screenshot-url"]
+            "dev.willzmkv.RedCast": ["appstream-external-screenshot-url"]
         })
 
     def test_flatpak_metadata_has_its_own_identity_and_cpu_scope(self):
         import configparser
         import xml.etree.ElementTree as ET
 
-        metadata = ET.parse(FLATPAK_DIR / "com.nvbroadcast.NVBroadcast.metainfo.xml").getroot()
+        metadata = ET.parse(FLATPAK_DIR / "dev.willzmkv.RedCast.metainfo.xml").getroot()
         desktop = configparser.ConfigParser(interpolation=None)
-        desktop.read(FLATPAK_DIR / "com.nvbroadcast.NVBroadcast.desktop")
-        self.assertEqual(metadata.findtext("id"), "com.nvbroadcast.NVBroadcast")
+        desktop.read(FLATPAK_DIR / "dev.willzmkv.RedCast.desktop")
+        self.assertEqual(metadata.findtext("id"), "dev.willzmkv.RedCast")
         self.assertEqual(metadata.findtext("name"), desktop["Desktop Entry"]["Name"])
-        self.assertEqual(metadata.findtext("launchable"), "com.nvbroadcast.NVBroadcast.desktop")
+        self.assertEqual(metadata.findtext("launchable"), "dev.willzmkv.RedCast.desktop")
         description = " ".join(" ".join(metadata.find("description").itertext()).split())
         self.assertIn("CPU processing on x86_64", description)
         self.assertIn("not affiliated with", description)
         self.assertNotIn("NVENC", description)
-        self.assertNotIn("NVIDIA eye", (FLATPAK_DIR / "com.nvbroadcast.NVBroadcast.svg").read_text())
+        self.assertNotIn("NVIDIA eye", (FLATPAK_DIR / "dev.willzmkv.RedCast.svg").read_text())
         # Screenshot dimensions in metadata must match actual PNG headers.
         import struct
         for picture in metadata.findall("screenshots/screenshot/image"):

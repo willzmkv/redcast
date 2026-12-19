@@ -42,15 +42,15 @@ fi
 echo ""
 echo "[2/6] Removing autostart entry..."
 
-rm -f "$HOME/.config/autostart/com.doczeus.NVBroadcast.desktop"
+rm -f "$HOME/.config/autostart/dev.willzmkv.RedCast.desktop"
 echo "Autostart entry removed"
 
 # --- Step 3: Remove desktop entry and icon ---
 echo ""
 echo "[3/6] Removing desktop entry and icon..."
 
-rm -f "$INSTALL_PREFIX/share/applications/com.doczeus.NVBroadcast.desktop"
-rm -f "$INSTALL_PREFIX/share/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg"
+rm -f "$INSTALL_PREFIX/share/applications/dev.willzmkv.RedCast.desktop"
+rm -f "$INSTALL_PREFIX/share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg"
 
 if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$INSTALL_PREFIX/share/applications" 2>/dev/null || true

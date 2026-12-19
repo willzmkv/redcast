@@ -34,7 +34,7 @@ class FlatpakBundleTests(unittest.TestCase):
         for name in (
             "src/nvbroadcast/__main__.py", "src/nvbroadcast/ai/trust.json",
             "LICENSE", "NOTICE", "CONTRIBUTORS.md",
-            "packaging/flatpak/com.nvbroadcast.NVBroadcast.yml",
+            "packaging/flatpak/dev.willzmkv.RedCast.yml",
             "packaging/flatpak/python3-flatpak-requirements.yaml",
             "packaging/flatpak/requirements.txt",
             *bundle.BUILD_INPUTS[4:],
@@ -130,7 +130,7 @@ class FlatpakBundleTests(unittest.TestCase):
 
     def test_flatpak_metadata_cannot_drift_from_the_named_commit(self):
         path = self.source / bundle.FLATPAK_METADATA[
-            "share/metainfo/com.nvbroadcast.NVBroadcast.metainfo.xml"
+            "share/metainfo/dev.willzmkv.RedCast.metainfo.xml"
         ]
         path.write_text("unreviewed metadata")
         with self.assertRaisesRegex(ValueError, "Source differs from named Git revision"):

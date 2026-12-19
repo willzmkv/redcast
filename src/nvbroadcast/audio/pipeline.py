@@ -290,8 +290,8 @@ class AudioPipeline:
                 "stream-properties",
                 Gst.Structure.new_from_string(
                     "properties,media.class=Audio/Source/Virtual,"
-                    "node.name=nvbroadcast_mic,"
-                    'node.description="nvbroadcast"'
+                    "node.name=redcast_mic,"
+                    'node.description="RedCast"'
                 ),
             )
 
@@ -757,7 +757,7 @@ class AudioPipeline:
             # Private permissions: the log names audio devices and settings.
             try:
                 log_dir = Path(os.environ.get("XDG_CACHE_HOME",
-                                              Path.home() / ".cache")) / "nvbroadcast"
+                                              Path.home() / ".cache")) / "redcast"
                 log_dir.mkdir(parents=True, exist_ok=True)
                 fd = os.open(log_dir / "audio-helper.log",
                              os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)

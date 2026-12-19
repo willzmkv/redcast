@@ -310,7 +310,7 @@ class VirtualMicTests(unittest.TestCase):
         self.assertIsNone(virtual_mic._pw_loopback_process)
 
     def test_virtual_mic_sink_name_is_stable(self):
-        self.assertEqual(virtual_mic.virtual_mic_sink_name(), "nvbroadcast_sink")
+        self.assertEqual(virtual_mic.virtual_mic_sink_name(), "redcast_sink")
 
 
 @unittest.skipUnless(

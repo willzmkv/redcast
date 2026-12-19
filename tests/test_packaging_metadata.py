@@ -32,7 +32,7 @@ class PackagingMetadataTests(unittest.TestCase):
         package_init = (REPO_ROOT / "src" / "nvbroadcast" / "__init__.py").read_text()
         readme = (REPO_ROOT / "README.md").read_text()
         changelog = (REPO_ROOT / "CHANGELOG.md").read_text()
-        metainfo = (REPO_ROOT / "data" / "com.doczeus.NVBroadcast.metainfo.xml").read_text()
+        metainfo = (REPO_ROOT / "data" / "dev.willzmkv.RedCast.metainfo.xml").read_text()
         snapcraft = (REPO_ROOT / "snap" / "snapcraft.yaml").read_text()
         rpm_spec = (REPO_ROOT / "packaging" / "rpm" / "nvbroadcast.spec").read_text()
         docs_index = (REPO_ROOT / "docs" / "index.html").read_text()
@@ -164,7 +164,7 @@ yum() { repo_install "$@"; }
             "packaging/debian/control",
             "packaging/rpm/nvbroadcast.spec",
             "snap/snapcraft.yaml",
-            "data/com.doczeus.NVBroadcast.metainfo.xml",
+            "data/dev.willzmkv.RedCast.metainfo.xml",
             "src/nvbroadcast/__init__.py",
             "src/nvbroadcast/ui/window.py",
             "docs/index.html",
@@ -517,7 +517,7 @@ yum() { repo_install "$@"; }
         self.assertIn("- gnome-settings-daemon-common", snapcraft)
         self.assertIn("interface: dbus", snapcraft)
         self.assertIn("bus: session", snapcraft)
-        self.assertIn("name: com.doczeus.NVBroadcast", snapcraft)
+        self.assertIn("name: dev.willzmkv.RedCast", snapcraft)
         self.assertIn("- nvbroadcast-dbus", snapcraft)
         self.assertIn("import av; import av.option", install_script)
         self.assertIn("av ... OK", install_script)
@@ -1580,7 +1580,7 @@ yum() { repo_install "$@"; }
     def test_release_copy_preserves_proprietary_mode_names(self):
         readme = (REPO_ROOT / "README.md").read_text()
         snapcraft = (REPO_ROOT / "snap" / "snapcraft.yaml").read_text()
-        metainfo = (REPO_ROOT / "data" / "com.doczeus.NVBroadcast.metainfo.xml").read_text()
+        metainfo = (REPO_ROOT / "data" / "dev.willzmkv.RedCast.metainfo.xml").read_text()
         rpm_spec = (REPO_ROOT / "packaging" / "rpm" / "nvbroadcast.spec").read_text()
         website = (REPO_ROOT / "docs" / "index.html").read_text()
         ui_window = (REPO_ROOT / "src" / "nvbroadcast" / "ui" / "window.py").read_text()
@@ -1979,7 +1979,7 @@ esac
         ).read_text()
 
         self.assertIn(
-            "desktop: share/applications/com.doczeus.NVBroadcast.desktop",
+            "desktop: share/applications/dev.willzmkv.RedCast.desktop",
             snapcraft,
         )
         self.assertIn("desktop_launcher_problems", validator)

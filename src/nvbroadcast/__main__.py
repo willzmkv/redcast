@@ -67,11 +67,40 @@ def _redirect_output_to_log():
         pass  # Logging must never prevent startup.
 
 
+def _prepare_gpu_engines() -> None:
+    """Compile the AMD GPU engines before the app opens (one-time, cached).
+
+    The running app never compiles. Set REDCAST_SKIP_PREP=1 to skip this step
+    (the CPU is used for any engine that is not prepared).
+    """
+    if os.environ.get("REDCAST_SKIP_PREP") == "1":
+        return
+    try:
+        from nvbroadcast.video import engine_prep
+
+        todo = engine_prep.needed_at_startup()
+        if not todo:
+            return
+        try:
+            from nvbroadcast.ui.engine_prep_window import run_blocking
+
+            run_blocking(todo)
+        except Exception as exc:          # no display / GTK problem: console fallback
+            print(f"[RedCast] preparation screen unavailable ({exc}); preparing on console",
+                  flush=True)
+            engine_prep.prepare(todo, on_progress=lambda i, n, label: print(
+                f"[RedCast] [{i + 1}/{n}] preparing {label}", flush=True) if label else None)
+    except Exception as exc:
+        print(f"[RedCast] GPU engine preparation skipped: {exc}", flush=True)
+
+
 def main():
     _redirect_output_to_log()
     from nvbroadcast.core.startup_trace import mark
 
     mark("python entry")
+    _prepare_gpu_engines()
+    mark("gpu engines prepared")
     from nvbroadcast.app import NVBroadcastApp
 
     mark("modules imported")

@@ -23,7 +23,7 @@ def test_providers_chain_when_probe_ok(monkeypatch, tmp_path):
     monkeypatch.setattr(amd_ep, "migraphx_usable", lambda: (True, "ok"))
     monkeypatch.setattr(amd_ep, "detect_gfx", lambda: "gfx1101")
     monkeypatch.setattr(amd_ep, "_cache_dir", lambda: tmp_path)
-    monkeypatch.setattr(amd_ep, "_model_usable", lambda *a: True)
+    monkeypatch.setattr(amd_ep, "single_frame_ready", lambda *a, **k: True)
     chain = amd_ep.migraphx_providers("/m/isnet-general-use.onnx")
     assert chain[0][0] == "MIGraphXExecutionProvider"
     assert chain[0][1]["migraphx_fp16_enable"] == 0
@@ -34,7 +34,7 @@ def test_providers_none_when_model_probe_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(amd_ep, "migraphx_usable", lambda: (True, "ok"))
     monkeypatch.setattr(amd_ep, "detect_gfx", lambda: "gfx90c")
     monkeypatch.setattr(amd_ep, "_cache_dir", lambda: tmp_path)
-    monkeypatch.setattr(amd_ep, "_model_usable", lambda *a: False)
+    monkeypatch.setattr(amd_ep, "single_frame_ready", lambda *a, **k: False)
     assert amd_ep.migraphx_providers("/m/isnet.onnx") is None
 
 
@@ -49,7 +49,7 @@ def test_fp16_flag_reaches_provider_options(monkeypatch, tmp_path):
     monkeypatch.setattr(amd_ep, "migraphx_usable", lambda: (True, "ok"))
     monkeypatch.setattr(amd_ep, "detect_gfx", lambda: "gfx1101")
     monkeypatch.setattr(amd_ep, "_cache_dir", lambda: tmp_path)
-    monkeypatch.setattr(amd_ep, "_model_usable", lambda *a: True)
+    monkeypatch.setattr(amd_ep, "single_frame_ready", lambda *a, **k: True)
     f16 = amd_ep.migraphx_providers("/m/isnet.onnx", "fp16")[0][1]
     f32 = amd_ep.migraphx_providers("/m/isnet.onnx", "fp32")[0][1]
     assert f16["migraphx_fp16_enable"] == 1 and f32["migraphx_fp16_enable"] == 0

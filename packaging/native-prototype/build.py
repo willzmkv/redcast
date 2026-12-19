@@ -160,9 +160,9 @@ def integration(stage: Path, family: str, kind: str, version: str, variant: str 
               "    exit 78\nfi\n"
               "/usr/lib/nvbroadcast/check-packages\n"
               f'exec {PREFIX}/bin/python -I -B -m {module} "$@"\n', 0o755)
-    for path in ("share/applications/com.doczeus.NVBroadcast.desktop",
-                 "share/metainfo/com.doczeus.NVBroadcast.metainfo.xml",
-                 "share/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg",
+    for path in ("share/applications/dev.willzmkv.RedCast.desktop",
+                 "share/metainfo/dev.willzmkv.RedCast.metainfo.xml",
+                 "share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg",
                  "share/doc/nvbroadcast/NOTICE", "share/doc/nvbroadcast/CONTRIBUTORS.md"):
         target = stage / "usr" / path
         target.parent.mkdir(parents=True, exist_ok=True)

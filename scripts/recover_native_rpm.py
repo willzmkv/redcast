@@ -36,9 +36,9 @@ VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+-[1-9][0-9]*\.(cpu|cuda)")
 EXTERNAL = {
     "/usr/bin/nvbroadcast", "/usr/bin/nvbroadcast-vcam", "/usr/bin/nvbroadcast-recover-rpm",
     "/usr/lib/systemd/user/nvbroadcast-vcam.service",
-    "/usr/share/applications/com.doczeus.NVBroadcast.desktop",
-    "/usr/share/metainfo/com.doczeus.NVBroadcast.metainfo.xml",
-    "/usr/share/icons/hicolor/scalable/apps/com.doczeus.NVBroadcast.svg",
+    "/usr/share/applications/dev.willzmkv.RedCast.desktop",
+    "/usr/share/metainfo/dev.willzmkv.RedCast.metainfo.xml",
+    "/usr/share/icons/hicolor/scalable/apps/dev.willzmkv.RedCast.svg",
     "/usr/share/doc/nvbroadcast/NOTICE", "/usr/share/doc/nvbroadcast/CONTRIBUTORS.md",
 }
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C"}

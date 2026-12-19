@@ -61,7 +61,7 @@ class LicenseMetadataTests(unittest.TestCase):
             if re.search(r"(?m)^Files:\s*\*\s*$", stanza)
         ]
         self.assertEqual(len(default_stanzas), 1)
-        metainfo = ET.parse(ROOT / "data/com.doczeus.NVBroadcast.metainfo.xml").getroot()
+        metainfo = ET.parse(ROOT / "data/dev.willzmkv.RedCast.metainfo.xml").getroot()
         values = (
             ("pyproject", project["license"]["text"]),
             ("package __license__", declarations[0]),
