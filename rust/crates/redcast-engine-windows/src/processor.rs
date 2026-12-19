@@ -87,6 +87,57 @@ impl Drop for Processor {
     }
 }
 
+/// Diagnostic picture for `REDCAST_SHOW_MATTE=1` (`=band`: the real picture with the edge band tinted red): the raw matte of the network on the left half and the refined one
+/// (what the compositing really uses) on the right half, as grey levels. Shown on screen only, never stored.
+fn matte_picture(frame: &Frame, raw: &[f32], edge: &effects::Edge, band: bool) -> Frame {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut refined = raw.to_vec();
+    effects::refine_alpha(&mut refined, w, h, edge);
+    if band {
+        // the real picture with the edge band tinted: red where the person is partly transparent (0.02..0.98),
+        // everything else untouched
+        let mut rgba = frame.rgba.clone();
+        for i in 0..w * h {
+            let r = refined[i];
+            let tint = if r > 0.02 && r < 0.98 {
+                Some([255.0, 0.0, 0.0])
+            } else {
+                None
+            };
+            if let Some(t) = tint {
+                for c in 0..3 {
+                    rgba[i * 4 + c] = (rgba[i * 4 + c] as f32 * 0.35 + t[c] * 0.65) as u8;
+                }
+            }
+        }
+        return Frame {
+            width: frame.width,
+            height: frame.height,
+            rgba,
+        };
+    }
+    let mut rgba = vec![255u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let (src, sx) = if x < w / 2 {
+                (raw, x * 2)
+            } else {
+                (&refined[..], (x - w / 2) * 2)
+            };
+            let v = (src[y * w + sx.min(w - 1)].clamp(0.0, 1.0) * 255.0) as u8;
+            let o = (y * w + x) * 4;
+            rgba[o] = v;
+            rgba[o + 1] = v;
+            rgba[o + 2] = v;
+        }
+    }
+    Frame {
+        width: frame.width,
+        height: frame.height,
+        rgba,
+    }
+}
+
 /// Open the GPU post-processing on first use; if it cannot open, remember that and use the CPU.
 fn ensure_gpu(gpu: &mut Option<GpuPost>, failed: &mut bool) {
     if gpu.is_none() && !*failed {
@@ -132,6 +183,8 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut seen = 0u64;
     // REDCAST_PROFILE=1 prints the average time of each stage once a second
     let profile = std::env::var_os("REDCAST_PROFILE").is_some();
+    let show_matte = std::env::var_os("REDCAST_SHOW_MATTE").is_some();
+    let show_band = std::env::var("REDCAST_SHOW_MATTE").is_ok_and(|v| v == "band");
     let (mut acc, mut n_acc, mut since) = ([0.0f64; 3], 0u32, Instant::now());
     while !sh.stop.load(Ordering::SeqCst) {
         let n = capture.frames();
@@ -177,6 +230,16 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 }
                 None => continue,
             };
+            if show_matte {
+                let out = matte_picture(&frame, &alpha, &fx.edge, show_band);
+                sh.latency_x10.store(
+                    (t0.elapsed().as_secs_f64() * 10_000.0) as u64,
+                    Ordering::Relaxed,
+                );
+                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+                sh.frames.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
             ensure_gpu(&mut gpu, &mut gpu_failed);
             match on_gpu(&mut gpu, &mut gpu_failed, &frame, Some(&alpha), &fx) {
                 Some(o) => (o, true),

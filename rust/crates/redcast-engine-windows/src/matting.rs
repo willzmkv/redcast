@@ -117,9 +117,15 @@ impl Matter {
             self.state[k].clear();
             self.state[k].extend_from_slice(data);
         }
-        let (_, pha) = out["pha"]
+        let (shape, pha) = out["pha"]
             .try_extract_tensor::<f32>()
             .map_err(err("matte"))?;
+        // a matte of another size would be drawn skewed over the picture: refuse it
+        if pha.len() != wh {
+            return Err(format!(
+                "the matte has shape {shape:?} but the frame is {w}x{h}"
+            ));
+        }
         Ok(pha.to_vec())
     }
 }
