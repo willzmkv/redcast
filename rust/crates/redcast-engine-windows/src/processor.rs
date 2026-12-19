@@ -4,6 +4,7 @@
 
 use crate::capture::Capture;
 use crate::effects::{self, Effects};
+use crate::gpu::GpuPost;
 use crate::matting::Matter;
 use crate::models;
 use redcast_server::Frame;
@@ -89,6 +90,8 @@ impl Drop for Processor {
 fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut matter: Option<Matter> = None;
     let mut matter_failed = false;
+    let mut gpu: Option<GpuPost> = None;
+    let mut gpu_failed = false;
     let mut seen = 0u64;
     // REDCAST_PROFILE=1 prints the average time of each stage once a second
     let profile = std::env::var_os("REDCAST_PROFILE").is_some();
@@ -103,6 +106,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
         let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
         let Some(fx) = fx else { continue };
         let t0 = Instant::now();
+        let mut mirrored = false;
         let mut out = if fx.needs_matte() {
             // The background effect is a promise: when the network cannot run, show nothing rather than the raw camera.
             if matter_failed {
@@ -127,13 +131,41 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
             {
                 Some(Ok(mut alpha)) => {
                     let t_r = Instant::now();
-                    effects::refine_alpha(&mut alpha, w, h, &fx.edge);
-                    let t_c = Instant::now();
-                    let out = effects::compose(&frame, &alpha, &fx);
+                    if gpu.is_none() && !gpu_failed {
+                        match GpuPost::new() {
+                            Ok(g) => {
+                                eprintln!("[redcastd] post-processing on the GPU ({})", g.adapter);
+                                gpu = Some(g);
+                            }
+                            Err(e) => {
+                                gpu_failed = true;
+                                eprintln!("[redcastd] GPU post-processing unavailable, using the CPU: {e}");
+                            }
+                        }
+                    }
+                    let on_gpu = match gpu.as_mut().map(|g| g.process(&frame, &alpha, &fx)) {
+                        Some(Ok(out)) => Some(out), // refined, composed and mirrored
+                        Some(Err(e)) => {
+                            gpu = None;
+                            gpu_failed = true;
+                            eprintln!("[redcastd] GPU post-processing failed, using the CPU: {e}");
+                            None
+                        }
+                        None => None,
+                    };
+                    let out = match on_gpu {
+                        Some(out) => {
+                            mirrored = true;
+                            out
+                        }
+                        None => {
+                            effects::refine_alpha(&mut alpha, w, h, &fx.edge);
+                            effects::compose(&frame, &alpha, &fx)
+                        }
+                    };
                     if profile {
                         acc[0] += (t_r - t_m).as_secs_f64() * 1000.0;
-                        acc[1] += (t_c - t_r).as_secs_f64() * 1000.0;
-                        acc[2] += t_c.elapsed().as_secs_f64() * 1000.0;
+                        acc[2] += t_r.elapsed().as_secs_f64() * 1000.0;
                     }
                     out
                 }
@@ -147,7 +179,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
         } else {
             (*frame).clone()
         };
-        if fx.mirror {
+        if fx.mirror && !mirrored {
             effects::mirror(&mut out);
         }
         if profile {
@@ -155,7 +187,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
             n_acc += 1;
             if since.elapsed().as_secs() >= 1 {
                 let n = n_acc.max(1) as f64;
-                eprintln!("[profile] matte {:.1} ms | refine {:.1} ms | compose {:.1} ms | frame total {:.1} ms | {} frames/s", acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n, n_acc);
+                eprintln!("[profile] matte {:.1} ms | post-processing {:.1} ms | frame total {:.1} ms | {} frames/s", acc[0] / n, acc[2] / n, acc[3] / n, n_acc);
                 (acc, n_acc, since) = ([0.0; 4], 0, Instant::now());
             }
         }

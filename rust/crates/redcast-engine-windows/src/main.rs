@@ -8,6 +8,8 @@ mod capture;
 #[cfg(windows)]
 mod effects;
 #[cfg(windows)]
+mod gpu;
+#[cfg(windows)]
 mod matting;
 #[cfg(windows)]
 mod models;

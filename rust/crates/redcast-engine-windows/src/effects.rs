@@ -222,7 +222,7 @@ fn blurred_background(frame: &Frame, f: usize, fx: &Effects) -> (Vec<f32>, usize
 }
 
 /// Cover-fit `img` to `w`x`h` (no distortion, centred crop), nearest neighbour.
-fn cover(img: &Image, w: usize, h: usize) -> Vec<u8> {
+pub(crate) fn cover(img: &Image, w: usize, h: usize) -> Vec<u8> {
     let (iw, ih) = (img.width as usize, img.height as usize);
     let scale = (w as f32 / iw as f32).max(h as f32 / ih as f32);
     let (ox, oy) = (

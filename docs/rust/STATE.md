@@ -74,15 +74,19 @@ Done and measured on the C922 and the RX 7700 XT (2026-12-20):
 | matting, `ort` + DirectML, no CPU fallback | 16 ms per frame (RVM MobileNetV3, ratio 0.5, including input copy) |
 | matte refinement (sigmoid, dilate, soften), **CPU reference** | 13 ms |
 | compositing (blurred / replaced / removed background), **CPU reference** | 14 ms |
-| whole pipeline with Background on | about 45 ms = 22 fps: the CPU post-processing is the bottleneck, not the GPU |
+| whole pipeline with Background on, CPU post-processing | about 45 ms = 22 fps: the CPU post-processing was the bottleneck |
+| post-processing in `wgpu` (D3D12) compute shaders: refine, blur, composite, mirror | **2.7 ms**; whole frame 19 ms, **28-32 fps with Background on (camera-limited)**, CPU about 75% of one core |
+
+The GPU shaders are checked against the CPU reference on the same input (`gpu::tests`): largest difference 1 colour level out of 255, mean 0.000, for blur (with and without mirror), remove and replace.
 
 `REDCAST_PROFILE=1 redcastd` prints these stage times every second. The model (15 MB, SHA-256 checked) is downloaded on
 first start and is the whole "prepare" step on Windows (`engine.ready` / `/prepare` describe it).
 With the background effect on, the engine never emits a frame that has not been through the network: if inference
 fails, the picture pauses and a toast says so.
 
-Next on Windows, in this order: post-processing in `wgpu` on the GPU (refine, blur, composite; the CPU version in
-`effects.rs` stays as the parity reference), lens correction, mirror/auto-frame, then the virtual camera spike.
+Next on Windows, in this order: lens correction on the GPU, auto-frame, a faster preview path (about 22 fps reach the UI
+while the engine runs at 30), then the virtual camera spike. The CPU post-processing stays as the reference and as the fallback
+when no GPU adapter opens.
 Not done yet on Windows: lens, auto-frame,
 eye contact, relighting, beauty, audio, recording, the virtual camera driver (the hard part: needs its own
 DirectShow/Media Foundation virtual camera), the capture/publish split (`/stream/capturing` vs `/stream/running`),
