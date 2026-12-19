@@ -19,12 +19,26 @@ from pathlib import Path
 _HSA_OVERRIDES = {"gfx90c": "9.0.0"}
 
 _PROBE_TIMEOUT_S = 120
+PRECISIONS = ("fp32", "fp16")
+_precision = "fp32"
+
+
+def set_precision(precision: str) -> None:
+    """Select the numeric precision used by MIGraphX sessions (default fp32)."""
+    global _precision
+    _precision = precision if precision in PRECISIONS else "fp32"
+
+
+def get_precision() -> str:
+    return _precision
+
 _MODEL_PROBE_TIMEOUT_S = 1200  # first MIGraphX graph compile of a 1024px model
 _MODEL_CHILD_CODE = (
     "import sys, numpy as np, onnxruntime as ort\n"
     "so = ort.SessionOptions(); so.log_severity_level = 3\n"
     "s = ort.InferenceSession(sys.argv[1], so, providers=[('MIGraphXExecutionProvider', "
-    "{'device_id': 0, 'migraphx_model_cache_dir': sys.argv[2]})])\n"
+    "{'device_id': 0, 'migraphx_fp16_enable': int(sys.argv[3] == 'fp16'), "
+    "'migraphx_model_cache_dir': sys.argv[2]})])\n"
     "assert s.get_providers()[0] == 'MIGraphXExecutionProvider'\n"
     "i = s.get_inputs()[0]\n"
     "shape = [d if isinstance(d, int) else 1 for d in i.shape]\n"
@@ -115,10 +129,10 @@ def migraphx_usable() -> tuple[bool, str]:
     return ok, detail
 
 
-def _model_usable(model_path: str, cache: Path, gfx: str) -> bool:
+def _model_usable(model_path: str, cache: Path, gfx: str, precision: str) -> bool:
     """Run the real model once in a child; a hard abort only kills the child."""
-    verdict_file = cache / "probe.json"
-    stamp = f"{Path(model_path).stat().st_size}|{gfx}"
+    verdict_file = cache / f"probe-{precision}.json"
+    stamp = f"{Path(model_path).stat().st_size}|{gfx}|{precision}"
     try:
         cached = json.loads(verdict_file.read_text(encoding="utf-8"))
         if cached.get("key") == stamp:
@@ -127,7 +141,7 @@ def _model_usable(model_path: str, cache: Path, gfx: str) -> bool:
         pass
     try:
         done = subprocess.run(
-            [sys.executable, "-c", _MODEL_CHILD_CODE, str(model_path), str(cache)],
+            [sys.executable, "-c", _MODEL_CHILD_CODE, str(model_path), str(cache), precision],
             env=child_env(gfx), capture_output=True, text=True,
             timeout=_MODEL_PROBE_TIMEOUT_S,
         )
@@ -141,21 +155,22 @@ def _model_usable(model_path: str, cache: Path, gfx: str) -> bool:
     return ok
 
 
-def migraphx_providers(model_path: str, fp16: bool = False) -> list | None:
+def migraphx_providers(model_path: str, precision: str | None = None) -> list | None:
     """Provider list [MIGraphX, CPU] for a heavy model, or None when unusable."""
     ok, _detail = migraphx_usable()
     if not ok:
         return None
     gfx = detect_gfx()
-    cache = _cache_dir() / Path(model_path).stem
+    precision = precision or _precision
+    cache = _cache_dir() / Path(model_path).stem / precision
     cache.mkdir(parents=True, exist_ok=True)
-    if not _model_usable(model_path, cache, gfx):
+    if not _model_usable(model_path, cache, gfx, precision):
         return None
     apply_hsa_override(gfx)
     return [
         ("MIGraphXExecutionProvider", {
             "device_id": 0,
-            "migraphx_fp16_enable": int(fp16),
+            "migraphx_fp16_enable": int(precision == "fp16"),
             "migraphx_model_cache_dir": str(cache),
         }),
         "CPUExecutionProvider",

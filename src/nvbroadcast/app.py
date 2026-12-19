@@ -1128,6 +1128,8 @@ class NVBroadcastApp(Adw.Application):
 
         # Restore model and quality preset
         self._video_effects._model_type = c.video.model
+        from nvbroadcast.video import amd_ep
+        amd_ep.set_precision(getattr(c.video, "ai_precision", "fp32"))
         self._video_effects._quality = c.video.quality_preset
         self._video_effects.set_gpu_index(c.compute_gpu)
         self._beautifier.set_gpu_index(c.compute_gpu)
@@ -2687,6 +2689,13 @@ class NVBroadcastApp(Adw.Application):
         save_config(self.config)
         if self._window:
             self._window.set_status(f"Model: {model}")
+
+    def set_precision(self, precision: str):
+        self.config.video.ai_precision = precision
+        self._video_effects.set_precision(precision)
+        save_config(self.config)
+        if self._window:
+            self._window.set_status(f"AI precision: {precision}")
 
     def set_quality(self, quality: str):
         self._video_effects.quality = quality

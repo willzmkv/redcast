@@ -529,6 +529,13 @@ def get_gst_camera_caps(
             f"video/x-raw,width={width},height={height},"
             f"framerate={fps}/1"
         )
+    if device == "bridge:stdin":
+        # MJPEG frames piped into stdin by a host-side process (WSL2 webcam).
+        return (
+            "fdsrc fd=0 do-timestamp=true ! jpegparse ! "
+            f"capssetter join=true caps=image/jpeg,framerate={fps}/1 ! "
+            f"image/jpeg,width={width},height={height},framerate={fps}/1"
+        )
     # Linux: use MMAP + fresh timestamps so the live path favors newest frames.
     if capture_format == "raw":
         return (

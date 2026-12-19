@@ -627,6 +627,8 @@ def _download_model(filename: str, url: str, sha256: str) -> Path:
 def _get_device_name(session: ort.InferenceSession, gpu_index: int) -> str:
     """Get a human-readable device name from session."""
     active = session.get_providers()[0]
+    if "MIGraphX" in active:
+        return "GPU (AMD)"
     if "CUDA" in active or "Tensorrt" in active:
         try:
             from nvbroadcast.core.gpu import detect_gpus
@@ -731,6 +733,13 @@ class _RVMBackend:
                 base_model_path, self._gpu_index, cpu_only=True,
             )
             print(f"[NV Broadcast] RVM GPU initialization failed; using CPU fallback: {exc}", flush=True)
+
+        if self.session.get_providers()[0] == "CPUExecutionProvider":
+            # AMD: run RVM on the GPU via MIGraphX (static-shape copies are
+            # compiled in the background; the CPU session covers the gap).
+            from nvbroadcast.video import amd_rvm
+            if amd_rvm.rvm_gpu_enabled():
+                self.session = amd_rvm.MigraphxRvmSession(str(base_model_path), self.session)
 
         cpu_fallback = not self._cpu_only and self.session.get_providers() == ["CPUExecutionProvider"]
         self._trt_disabled = cpu_fallback
@@ -2187,6 +2196,16 @@ class VideoEffects:
     def blur_desaturate(self, value: float):
         """Desaturate the blurred background (0 = full color, 1 = gray)."""
         self._blur_desaturate = max(0.0, min(1.0, value))
+
+    def set_precision(self, precision: str):
+        """Set AMD MIGraphX precision (fp32/fp16); rebuilds heavy-model sessions."""
+        from nvbroadcast.video import amd_ep
+        if precision == amd_ep.get_precision():
+            return
+        amd_ep.set_precision(precision)
+        if self._initialized and self._model_type in ("isnet", "birefnet"):
+            self._cleanup_backend()
+            self.initialize()
 
     def set_model(self, model_type: str):
         """Switch segmentation model."""

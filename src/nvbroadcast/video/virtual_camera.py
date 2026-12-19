@@ -473,11 +473,32 @@ def _parse_v4l2_format_modes(output: str) -> list[dict]:
     return result
 
 
+BRIDGE_DEVICE = "bridge:stdin"
+
+
+def camera_bridge_mode() -> tuple[int, int, int] | None:
+    """Parse REDCAST_CAMERA_BRIDGE='WxH@FPS' (MJPEG frames on stdin), else None.
+
+    Used where no /dev/video exists (WSL2): a host-side process pipes a
+    webcam's MJPEG stream into the app.
+    """
+    spec = os.environ.get("REDCAST_CAMERA_BRIDGE", "")
+    try:
+        size, fps = spec.split("@")
+        width, height = size.lower().split("x")
+        return int(width), int(height), int(fps)
+    except ValueError:
+        return None
+
+
 @lru_cache(maxsize=8)
 def list_camera_format_modes(device: str = "/dev/video0") -> list[dict]:
     """Query camera supported resolutions, FPS, and input formats."""
     if IS_MACOS:
         return []
+    if device == BRIDGE_DEVICE and (bridge := camera_bridge_mode()):
+        return [{"format": "MJPG", "width": bridge[0], "height": bridge[1],
+                 "fps": [bridge[2]]}]
 
     try:
         result = subprocess.run(
@@ -705,6 +726,8 @@ def is_usable_camera_device(device: str, name: str = "") -> bool:
     """Return whether a V4L2 node is a usable physical capture camera."""
     if IS_MACOS:
         return bool(device or name) and not _is_virtual_camera_name(name)
+    if device == BRIDGE_DEVICE:
+        return camera_bridge_mode() is not None
     if not device.startswith("/dev/video"):
         return False
     if _is_virtual_camera_name(name):
@@ -769,6 +792,8 @@ def list_camera_devices() -> list[dict[str, str]]:
         ]
 
     cameras = []
+    if camera_bridge_mode():
+        cameras.append({"device": BRIDGE_DEVICE, "name": "Host webcam (bridge)"})
     try:
         result = subprocess.run(
             ["v4l2-ctl", "--list-devices"],
@@ -785,7 +810,7 @@ def list_camera_devices() -> list[dict[str, str]]:
                 or error.startswith("Failed to open /dev/video0: ")
             )
             if result.returncode != 1 or not default_node_failed:
-                return []
+                return cameras
         lines = result.stdout.split("\n")
         current_name = ""
         is_loopback = False

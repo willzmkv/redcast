@@ -1069,6 +1069,16 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._model_selector.connect("device-changed", self._on_model_changed)
         bg_card.append(self._model_selector)
 
+        self._precision_selector = DeviceSelector("AI precision")
+        self._precision_selector.set_devices([
+            {"name": "fp32 - Full quality (default)", "device": "fp32"},
+            {"name": "fp16 - Faster, near-identical quality (AMD GPU)", "device": "fp16"},
+        ])
+        self._precision_selector.set_sensitive(False)
+        self._precision_selector.set_selected_index(0)
+        self._precision_selector.connect("device-changed", self._on_precision_changed)
+        bg_card.append(self._precision_selector)
+
         # Quality selector
         self._quality_selector = DeviceSelector("Quality")
         self._quality_selector.set_devices([
@@ -1610,6 +1620,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         for control in (
             self._quality_selector,
             self._model_selector,
+            self._precision_selector,
             self._edge_dilate,
             self._edge_blur,
             self._edge_strength,
@@ -2312,6 +2323,9 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
 
     def _on_model_changed(self, selector, model):
         self._app.set_model(model)
+
+    def _on_precision_changed(self, selector, precision):
+        self._app.set_precision(precision)
 
     def _on_quality_changed(self, selector, quality):
         self._app.set_quality(quality)
@@ -3415,6 +3429,8 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         model_map = {"rvm": 0, "isnet": 1, "birefnet": 2}
         if v.model in model_map:
             self._model_selector.set_selected_index(model_map[v.model])
+        self._precision_selector.set_selected_index(
+            1 if getattr(v, "ai_precision", "fp32") == "fp16" else 0)
 
         # Quality preset (0=perf, 1=balanced, 2=quality, 3=ultra)
         quality_map = {"performance": 0, "balanced": 1, "quality": 2, "ultra": 3}

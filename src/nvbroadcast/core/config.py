@@ -46,6 +46,7 @@ class VideoConfig:
     fps: int = 30
     output_format: str = "YUY2"
     model: str = "rvm"
+    ai_precision: str = "fp32"  # fp32 | fp16 (AMD MIGraphX heavy models)
     quality_preset: str = "quality"
     background_removal: bool = False
     background_mode: str = "blur"
@@ -428,6 +429,7 @@ def _config_to_toml(config: AppConfig) -> str:
         f"fps = {v.fps}",
         f'output_format = "{v.output_format}"',
         f'model = "{v.model}"',
+        f'ai_precision = "{v.ai_precision}"',
         f'quality_preset = "{v.quality_preset}"',
         f"background_removal = {_bool(v.background_removal)}",
         f'background_mode = "{v.background_mode}"',
