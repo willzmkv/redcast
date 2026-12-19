@@ -223,11 +223,7 @@ def _open_engine(cache, precision: str, gfx: str):
 
 
 class MigraphxRvmSession:
-    """Drop-in for the RVM ORT session: GPU engine when ready, CPU while compiling."""
-
-    # While an engine is compiling for the first time the CPU session only
-    # refreshes the matte every Nth frame; the other frames reuse the last one.
-    _CPU_REFRESH_EVERY = 4
+    """Drop-in for the RVM ORT session: GPU engine (CPU only if the engine failed)."""
 
     def __init__(self, base_path: str, cpu_session, precision: str | None = None):
         self._base = str(base_path)
@@ -236,8 +232,6 @@ class MigraphxRvmSession:
         self._gfx = amd_ep.detect_gfx()
         self._last_provider = "CPUExecutionProvider"
         self._last_key: tuple | None = None
-        self._held: dict[tuple, tuple] = {}
-        self._cpu_calls = 0
         self._closed = False
 
     # --- ORT-session surface used by the RVM backend ---
@@ -312,8 +306,8 @@ class MigraphxRvmSession:
         if entry is None:
             self._last_provider = "CPUExecutionProvider"
             if building:
-                return self._run_cpu_throttled(key, output_names, inputs)
-            return self._cpu.run(output_names, inputs)   # failed: full-rate CPU
+                return self._blank_outputs(output_names, inputs)
+            return self._cpu.run(output_names, inputs)   # engine failed: CPU fallback
         session, shapes = entry
         feeds = {"src": src}
         for i, shape in enumerate(shapes, 1):
@@ -329,18 +323,29 @@ class MigraphxRvmSession:
                 _failed[ekey] = str(exc)[:200]
             self._last_provider = "CPUExecutionProvider"
             return self._cpu.run(output_names, inputs)
-        self._held.pop(key, None)
         self._last_provider = "MIGraphXExecutionProvider"
         return outs
 
-    def _run_cpu_throttled(self, key, output_names, inputs):
-        names = tuple(output_names)
-        held = self._held.get(key)
-        self._cpu_calls += 1
-        if held is not None and held[0] == names and self._cpu_calls % self._CPU_REFRESH_EVERY:
-            return held[1]
-        outs = self._cpu.run(output_names, inputs)
-        self._held[key] = (names, outs)
+    @staticmethod
+    def _blank_outputs(output_names, inputs):
+        """Empty matte (nobody in frame) while the GPU engine opens.
+
+        The CPU never runs the network just to cover the few seconds an engine
+        needs to load; the background is simply hidden (privacy-safe) instead.
+        """
+        import numpy as np
+
+        height, width = int(inputs["src"].shape[2]), int(inputs["src"].shape[3])
+        outs = []
+        for name in output_names:
+            if name == "pha":
+                outs.append(np.zeros((1, 1, height, width), np.float32))
+            elif name == "fgr":
+                outs.append(np.zeros((1, 3, height, width), np.float32))
+            elif name.startswith("r") and name.endswith("o"):
+                outs.append(inputs[f"r{name[1:-1]}i"])
+            else:
+                outs.append(np.zeros((1, 1, height, width), np.float32))
         return outs
 
     def _build(self, key: tuple) -> None:

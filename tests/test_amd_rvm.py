@@ -50,9 +50,10 @@ def _ready(wrapper, session, shapes, key=(360, 640, 0.25)):
     amd_rvm._registry[wrapper._engine_key(key)] = (session, shapes)
 
 
-def test_unknown_size_runs_on_cpu_and_starts_one_build(monkeypatch):
+def test_unknown_size_starts_one_build_without_cpu_inference(monkeypatch):
     wrapper, cpu, started = _wrapper(monkeypatch)
-    assert wrapper.run(["pha"], _inputs()) == ["cpu"]
+    cpu.run = lambda names, feeds: pytest.fail("CPU must stay idle while the engine opens")
+    assert not wrapper.run(["pha"], _inputs())[0].any()
     assert wrapper.get_providers()[0] == "CPUExecutionProvider"
     wrapper.run(["pha"], _inputs())
     assert started == [(360, 640, 0.25)]
@@ -96,15 +97,15 @@ def test_gpu_failure_falls_back_to_full_rate_cpu(monkeypatch):
     assert len(calls) == 5                      # failed engine: no throttling
 
 
-def test_cpu_fallback_is_throttled_only_while_compiling(monkeypatch):
+def test_cpu_stays_idle_while_engine_opens(monkeypatch):
     wrapper, cpu, _ = _wrapper(monkeypatch)
     amd_rvm._building.add(wrapper._engine_key((360, 640, 0.25)))
     calls = []
-    real = cpu.run
-    cpu.run = lambda names, feeds: (calls.append(1), real(names, feeds))[1]
-    for _ in range(8):
-        assert wrapper.run(["pha"], _inputs()) == ["cpu"]
-    assert len(calls) == 3  # frames 1, 4 and 8 hit the CPU, the rest reuse the matte
+    cpu.run = lambda names, feeds: calls.append(1)
+    outs = wrapper.run(["pha", "r1o"], _inputs())
+    assert calls == []                          # no CPU inference while loading
+    assert outs[0].shape == (1, 1, 360, 640) and not outs[0].any()
+    assert outs[1].shape == (1, 1, 1, 1)         # recurrent state passes through
 
 
 def test_wait_gpu_ready_reports_ready_failed_and_cancel(monkeypatch):
