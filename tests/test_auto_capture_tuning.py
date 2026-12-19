@@ -50,6 +50,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         app._eye_contact = SimpleNamespace(enabled=True)
         app._relighter = SimpleNamespace(enabled=True)
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
 
         self.assertTrue(app._compute_inline_inference())
 
@@ -59,6 +60,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         app._eye_contact = SimpleNamespace(enabled=True)
         app._relighter = SimpleNamespace(enabled=True)
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
 
         # Relighting prioritizes current pose over the heavy-stack reuse budget.
         self.assertEqual(app._landmark_reuse_frames(), 1)
@@ -69,6 +71,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         app._eye_contact = SimpleNamespace(enabled=True)
         app._relighter = SimpleNamespace(enabled=False)
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
 
         self.assertEqual(app._landmark_reuse_frames(), 1)
 
@@ -84,6 +87,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         app._eye_contact = SimpleNamespace(enabled=True)
         app._relighter = SimpleNamespace(enabled=True)
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
 
         self.assertFalse(app._compute_inline_inference())
 
@@ -138,6 +142,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         app._autoframe = app._beautifier = app._eye_contact = app._relighter = (
             SimpleNamespace(enabled=False)
         )
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
         app._video_effects = SimpleNamespace(
             enabled=True,
             gpu_output_eligible=lambda: True,
@@ -430,6 +435,7 @@ class AutoCaptureTuningTests(unittest.TestCase):
         )
         app._relighter = SimpleNamespace(enabled=False, intensity=0.0)
         app._autoframe = SimpleNamespace(enabled=False, zoom_level=1.0)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
         app._video_pipeline = None
         app._vcam_available = False
         app._refresh_inference_policy = mock.Mock()

@@ -32,7 +32,7 @@ from pathlib import Path
 from nvbroadcast.video import amd_ep
 
 # Bump when the prewarm sweep changes shape.
-_SWEEP_VERSION = 4
+_SWEEP_VERSION = 5
 _PROBE_SIZE = 128
 
 
@@ -48,13 +48,15 @@ def _cupy_build() -> str:
 
 def stamp() -> str:
     """Identity of everything the prewarmed kernels depend on."""
-    from nvbroadcast.video import effects
+    from nvbroadcast.video import effects, lens
 
     names = ("_refine_alpha_full_gpu", "_fill_small_internal_holes_gpu",
              "_gpu_gaussian2d", "_temporal_smooth_gpu", "_gpu_blur_bgra",
              "_composite_fused_gpu", "_blend_cupy_on_device")
     digest = hashlib.sha256()
     digest.update(effects._FUSED_COMPOSITE_KERNEL.encode())
+    digest.update(lens._REMAP_KERNEL.encode())
+    digest.update(lens._SHARPEN_KERNEL.encode())
     for name in names:
         digest.update(inspect.getsource(getattr(effects.VideoEffects, name)).encode())
     digest.update(f"{_SWEEP_VERSION}|{_cupy_build()}|{amd_ep.detect_gfx()}".encode())
@@ -195,6 +197,20 @@ def sweep() -> int:
                 np.zeros((height, width, 4), np.uint8),
                 np.zeros((height, width), np.float32))
         fx.intensity = 0.7
+
+        # Lens correction: remap + sharpen kernels (shape independent, but run
+        # them at the real sizes anyway so the first live frame never compiles).
+        from nvbroadcast.video.lens import LensCorrector
+        for width, height in _frame_sizes():
+            lens_frame = np.random.randint(0, 255, (height, width, 4), dtype=np.uint8)
+            corrector = LensCorrector(fx._gpu_index)
+            corrector._gpu_tried, corrector._cupy = True, cp
+            corrector.configure(enabled=True, distortion=0.8, zoom=1.2,
+                                vignette=0.4, sharpen=0.5)
+            corrector.process_frame_array(lens_frame, width, height)
+            corrector.configure(vignette=0.0, sharpen=0.0)
+            corrector.process_frame_array(lens_frame, width, height)
+            calls += 2
 
         # Remaining pieces: mirror flip, matte download, blend, u8 conversion.
         fx._composite_fused_gpu(frame, alpha, size, size, mirror=True)

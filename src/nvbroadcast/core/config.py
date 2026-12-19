@@ -65,6 +65,13 @@ class VideoConfig:
     eye_contact_mode: str = "natural"
     relighting: bool = False
     relighting_intensity: float = 0.6
+    # Lens correction (video/lens.py): DSLR-like optics for webcams and phones
+    lens_enabled: bool = False
+    lens_preset: str = "custom"
+    lens_distortion: float = 0.0   # -1..1, positive undoes wide-angle barrel
+    lens_zoom: float = 1.0         # 1..2.5 equivalent-focal crop
+    lens_vignette: float = 0.0     # -1..1, positive darkens the corners
+    lens_sharpen: float = 0.0      # 0..1
     edge: EdgeConfig = field(default_factory=EdgeConfig)
     beauty: BeautyConfig = field(default_factory=BeautyConfig)
 
@@ -456,6 +463,12 @@ def _config_to_toml(config: AppConfig) -> str:
         f'eye_contact_mode = "{v.eye_contact_mode}"',
         f"relighting = {_bool(v.relighting)}",
         f"relighting_intensity = {v.relighting_intensity}",
+        f"lens_enabled = {_bool(v.lens_enabled)}",
+        f"lens_preset = {_toml_string(v.lens_preset)}",
+        f"lens_distortion = {v.lens_distortion}",
+        f"lens_zoom = {v.lens_zoom}",
+        f"lens_vignette = {v.lens_vignette}",
+        f"lens_sharpen = {v.lens_sharpen}",
         "",
         "[video.edge]",
         f"dilate_size = {e.dilate_size}",

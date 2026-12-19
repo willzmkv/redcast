@@ -137,6 +137,7 @@ class FusedOverlayFallbackTests(unittest.TestCase):
             fused_overlay_inputs=lambda *_args: self.overlay, process_frame_array=beautify)
         app._eye_contact = SimpleNamespace(enabled=False)
         app._relighter = app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
         app._video_effects = effects
         app._perf_monitor = SimpleNamespace(tick=lambda: None)
         app._mirror = False

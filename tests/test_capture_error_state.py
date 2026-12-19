@@ -46,7 +46,8 @@ class CaptureErrorStateTests(unittest.TestCase):
         )
         self.Pipeline = selected_class(
             "src/nvbroadcast/video/pipeline.py", "VideoPipeline",
-            {"__init__", "_on_error", "_fail_capture",
+            {"__init__", "_on_error", "_fail_capture", "_retry_network_source",
+             "_redact_source",
              "set_capture_error_callback", "_stop_recording_after_capture_error",
              "_queue_rebuild", "_cancel_rebuild", "_rebuild_pipeline",
              "stop", "_stop_preview_timer", "_poll_teardown", "is_recording"}, namespace,

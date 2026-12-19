@@ -32,6 +32,7 @@ from nvbroadcast.ui.controls import (
     HotkeyRow,
 )
 from nvbroadcast.ui.device_selector import DeviceSelector
+from nvbroadcast.video.lens import PRESET_LABELS as LENS_PRESET_LABELS
 from nvbroadcast.video.virtual_camera import (
     clear_camera_probe_cache, list_camera_devices, list_camera_modes,
     select_camera_mode,
@@ -1197,6 +1198,33 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._zoom_slider.connect("value-changed", self._on_zoom_changed)
         af_card.append(self._zoom_slider)
         box.append(self._build_collapsible_card("auto_frame", "Auto Frame", af_card, expanded=False))
+
+        # Lens card: DSLR-like optics for webcams and phones
+        lens_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._lens_toggle = EffectToggle(
+            "Lens correction", "Straighten wide-angle distortion, DSLR-style look")
+        self._lens_toggle.connect("toggled", self._on_lens_toggled)
+        lens_card.append(self._lens_toggle)
+        self._lens_preset_selector = DeviceSelector("Lens look")
+        self._lens_preset_selector.set_devices(
+            [{"name": label, "device": key} for key, label in LENS_PRESET_LABELS.items()]
+            + [{"name": "Custom", "device": "custom"}])
+        self._lens_preset_selector.connect("device-changed", self._on_lens_preset_changed)
+        lens_card.append(self._lens_preset_selector)
+        self._lens_sliders = {}
+        for key, label, default, low, high in (
+            ("distortion", "Distortion fix", 0.0, -1.0, 1.0),
+            ("zoom", "Zoom (focal crop)", 1.0, 1.0, 2.5),
+            ("vignette", "Vignette", 0.0, -1.0, 1.0),
+            ("sharpen", "Sharpen", 0.0, 0.0, 1.0),
+        ):
+            slider = EffectSlider(label, default, low, high)
+            slider.set_sensitive(False)
+            slider.connect("value-changed",
+                           lambda _s, v, k=key: self._on_lens_slider(k, v))
+            lens_card.append(slider)
+            self._lens_sliders[key] = slider
+        box.append(self._build_collapsible_card("lens", "Lens", lens_card, expanded=False))
 
         # Eye Contact card
         ec_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -2473,6 +2501,43 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
     def _on_zoom_changed(self, s, v):
         self._app.set_autoframe_zoom(v)
 
+    def _on_lens_toggled(self, t, active):
+        if self._updating_ui:
+            return
+        self._app.set_lens(active)
+        self._sync_lens_controls(self._app.config.video)
+
+    def _on_lens_preset_changed(self, selector, preset):
+        if self._updating_ui or preset == "custom":
+            return
+        self._app.set_lens_preset(preset)
+        self._sync_lens_controls(self._app.config.video)
+
+    def _on_lens_slider(self, name, value):
+        if self._updating_ui:
+            return
+        self._app.set_lens_param(name, value)
+        self._updating_ui = True
+        try:
+            self._lens_preset_selector.set_selected_device("custom")
+        finally:
+            self._updating_ui = False
+
+    def _sync_lens_controls(self, v) -> None:
+        """Reflect the saved lens settings in the card (no callbacks)."""
+        was_updating = self._updating_ui
+        self._updating_ui = True
+        try:
+            self._lens_toggle.active = v.lens_enabled
+            preset = v.lens_preset if v.lens_enabled else "off"
+            self._lens_preset_selector.set_selected_device(
+                preset if preset in LENS_PRESET_LABELS else "custom")
+            for key, slider in self._lens_sliders.items():
+                slider._scale.set_value(getattr(v, f"lens_{key}"))
+                slider.set_sensitive(v.lens_enabled)
+        finally:
+            self._updating_ui = was_updating
+
     def _on_autoframe_mode_changed(self, selector, mode):
         self._app.set_autoframe_mode(mode)
 
@@ -3139,6 +3204,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._autoframe_mode_selector.set_selected_index(mode_map.get(v.auto_frame_mode, 0))
         self._autoframe_mode_selector.set_sensitive(v.auto_frame)
         self._zoom_slider.set_sensitive(v.auto_frame)
+        self._sync_lens_controls(v)
         # Beauty
         self._beauty_toggle.active = v.beauty.enabled
         self._beauty_preset.set_sensitive(v.beauty.enabled)
@@ -3496,6 +3562,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._autoframe_mode_selector.set_selected_index(mode_map.get(v.auto_frame_mode, 0))
         self._autoframe_mode_selector.set_sensitive(v.auto_frame)
         self._zoom_slider.set_sensitive(v.auto_frame)
+        self._sync_lens_controls(v)
 
         # Advanced edge tuning
         self._edge_dilate._scale.set_value(v.edge.dilate_size)

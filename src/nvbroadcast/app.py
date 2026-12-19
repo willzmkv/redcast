@@ -32,6 +32,7 @@ from nvbroadcast.core import startup_trace
 from nvbroadcast.core.gpu import apply_cuda_blocking_sync
 from nvbroadcast.core.config import load_config, save_config
 from nvbroadcast.video.network_camera import label as camera_label
+from nvbroadcast.video.lens import LensCorrector, PRESETS as LENS_PRESETS
 from nvbroadcast.core.updates import (
     fetch_latest_release,
     is_newer_version,
@@ -200,6 +201,7 @@ class NVBroadcastApp(Adw.Application):
             compositing=self.config.compositing,
         )
         self._autoframe = AutoFrame(gpu_index=self.config.compute_gpu)
+        self._lens = LensCorrector(gpu_index=self.config.compute_gpu)
         self._beautifier = FaceBeautifier(
             compositing=self.config.compositing,
             gpu_index=self.config.compute_gpu,
@@ -1208,6 +1210,7 @@ class NVBroadcastApp(Adw.Application):
         self._autoframe.enabled = c.video.auto_frame
         self._autoframe.zoom_level = c.video.auto_frame_zoom
         self._autoframe.mode = c.video.auto_frame_mode
+        self._apply_lens_config(c.video)
         self._refresh_inference_policy()
 
         if self._audio_pipeline_should_publish() or c.audio.noise_removal or c.audio.voice_fx_enabled:
@@ -1610,6 +1613,7 @@ class NVBroadcastApp(Adw.Application):
         gpu_pure = (
             not face_fx
             and not self._autoframe.enabled
+            and not self._lens.enabled
             and self._video_effects.enabled
             and self._video_effects.gpu_output_eligible()
         )
@@ -1623,6 +1627,10 @@ class NVBroadcastApp(Adw.Application):
 
         self._perf_monitor.tick()
         frame = np.frombuffer(frame_data, dtype=np.uint8).reshape(height, width, 4)
+        if self._lens.enabled:
+            # First stage: matting, face landmarks and the composite all see
+            # the corrected image, so mattes line up with what is shown.
+            frame = self._lens.process_frame_array(frame, width, height)
 
         face_effects_active = (
             self._beautifier.enabled
@@ -1742,6 +1750,7 @@ class NVBroadcastApp(Adw.Application):
 
     def _any_video_effects_active(self) -> bool:
         return (self._video_effects.enabled or self._autoframe.enabled or
+                self._lens.enabled or
                 self._beautifier.enabled or self._eye_contact.enabled or
                 self._relighter.enabled)
 
@@ -1786,6 +1795,10 @@ class NVBroadcastApp(Adw.Application):
         mattes create a delayed edge.
         """
         if self.config.performance_profile in ("max_quality", "balanced"):
+            return True
+        if getattr(getattr(self, "_lens", None), "enabled", False):
+            # The async alpha worker sees the raw frame; with lens correction
+            # the matte must be computed on the corrected one.
             return True
         return (
             self.config.performance_profile == "performance"
@@ -2983,6 +2996,47 @@ class NVBroadcastApp(Adw.Application):
             return
         self._autoframe.enabled = enabled
         self.config.video.auto_frame = enabled
+        self._update_pipeline_mode()
+        save_config(self.config)
+
+    # --- Lens correction ---
+
+    def _apply_lens_config(self, video) -> None:
+        self._lens.configure(
+            enabled=video.lens_enabled, distortion=video.lens_distortion,
+            zoom=video.lens_zoom, vignette=video.lens_vignette,
+            sharpen=video.lens_sharpen)
+
+    def set_lens(self, enabled: bool):
+        if getattr(self, '_restoring', False):
+            return
+        self._lens.configure(enabled=enabled)
+        self.config.video.lens_enabled = bool(enabled)
+        self._refresh_inference_policy()
+        self._update_pipeline_mode()
+        save_config(self.config)
+
+    def set_lens_param(self, name: str, value: float):
+        """Set one lens slider (distortion, zoom, vignette, sharpen)."""
+        if name not in ("distortion", "zoom", "vignette", "sharpen"):
+            return
+        self._lens.configure(**{name: value})
+        setattr(self.config.video, f"lens_{name}", getattr(self._lens, name))
+        self.config.video.lens_preset = "custom"
+        save_config(self.config)
+
+    def set_lens_preset(self, preset: str):
+        """Apply a named lens preset; "off" turns the correction off."""
+        values = LENS_PRESETS.get(preset)
+        if values is None or getattr(self, '_restoring', False):
+            return
+        self._lens.configure(enabled=preset != "off", **values)
+        video = self.config.video
+        video.lens_preset = preset
+        video.lens_enabled = preset != "off"
+        for key, value in values.items():
+            setattr(video, f"lens_{key}", getattr(self._lens, key))
+        self._refresh_inference_policy()
         self._update_pipeline_mode()
         save_config(self.config)
 

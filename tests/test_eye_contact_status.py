@@ -21,6 +21,7 @@ class EyeContactAppStatusTests(unittest.TestCase):
         app._beautifier = SimpleNamespace(enabled=False)
         app._relighter = SimpleNamespace(enabled=False)
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
         app._video_effects = SimpleNamespace(enabled=False)
         app._mirror = False
         app._perf_monitor = SimpleNamespace(tick=mock.Mock())

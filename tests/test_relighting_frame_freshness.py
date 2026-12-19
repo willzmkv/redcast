@@ -157,6 +157,7 @@ class RelightingFrameFreshnessTests(unittest.TestCase):
         app._relighter = SimpleNamespace(enabled=relight,
                                          process_frame=face_stage("relight"))
         app._autoframe = SimpleNamespace(enabled=False)
+        app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
         app._mirror = False
         app._inline_inference = True
         app._video_pipeline = None
@@ -298,6 +299,7 @@ class RelightingFrameFreshnessTests(unittest.TestCase):
                 app._eye_contact = SimpleNamespace(enabled=eye)
                 app._relighter = SimpleNamespace(enabled=relight)
                 app._autoframe = SimpleNamespace(enabled=autoframe)
+                app._lens = SimpleNamespace(enabled=False, configure=lambda **kwargs: None)
                 expected = 1 if relight else prior[(beauty, eye, autoframe)]
                 self.assertEqual(app._landmark_reuse_frames(), expected)
 
