@@ -1,0 +1,7 @@
+[package]
+name = "redcast-synth"
+description = "Synthetic preview scene (never a camera frame), shared by the UI prototype and the mock engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true

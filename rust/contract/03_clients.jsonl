@@ -1,0 +1,30 @@
+{"server": {}}
+{"connect": "ui"}
+{"conn": "ui", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "ui", "expect": {"id": 1, "result": {"api": 1}}}
+{"note": "read-only client: may read, may not write, sees the patches"}
+{"connect": "ro", "query": "?readonly=1"}
+{"conn": "ro", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "ro", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "ro", "send": {"id": 2, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "ro", "expect": {"id": 2, "error": {"code": "unsupported"}}}
+{"conn": "ro", "send": {"id": 3, "method": "state.get"}}
+{"conn": "ro", "expect": {"id": 3, "result": {"api": 1}}}
+{"conn": "ro", "send": {"id": 4, "method": "logs.tail", "params": {"lines": 1}}}
+{"conn": "ro", "expect": {"id": 4, "result": {"lines": ["$any"]}}}
+{"conn": "ui", "expect_none": true, "within_ms": 300}
+{"conn": "ui", "send": {"id": 2, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "ui", "expect": {"id": 2, "result": {"ok": true, "applied": false}}}
+{"conn": "ui", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/mirror", "value": false}]}}
+{"conn": "ro", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/mirror", "value": false}]}}
+{"note": "a second UI gets busy and is closed"}
+{"connect": "ui2"}
+{"conn": "ui2", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "ui2", "expect": {"id": 1, "error": {"code": "busy"}}}
+{"conn": "ui2", "expect_closed": true}
+{"note": "when the UI leaves, the slot is free again"}
+{"close": "ui"}
+{"sleep_ms": 250}
+{"connect": "ui3"}
+{"conn": "ui3", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "ui3", "expect": {"id": 1, "result": {"api": 1}}}

@@ -37,6 +37,29 @@ dialog and the licence files, write pt-BR to the owner.
 * Agents are **not** dispatched until design and contracts are reviewed (owner, 2026-12-20).
 * Gemini work goes through the Antigravity CLI `agy`; 4 accounts (1 per Windows user), quota-limited. See `WORK_PACKAGES.md`.
 
+## Rust port: where it stands (2026-12-20)
+
+Workspace `rust/` (all gates green: `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, `cargo test --workspace`):
+
+| Crate | What it is | Verified by |
+|---|---|---|
+| `redcast-proto` | API v1 types, typed `EngineState` (defaults from `core/config.py`), the one table of settable paths, RFC 6902 patch + diff, preview header, JSON Schema export | 25 tests, including a test that parses Appendix B out of `API.md` and fails on any drift, and a committed-schema drift test |
+| `redcast-synth` | the synthetic scene (never a camera frame), shared by UI and mock | 2 tests |
+| `redcast-mock-engine` | fake engine speaking API v1 (sync `tungstenite`, threads), scripted failures | 8 unit tests + 9 contract scripts (`rust/contract/*.jsonl`) |
+| `redcast-ui` | Slint front (Canon design) | `redcast-ui --selftest`: 51 checks at 100 / 175 / 200 % |
+
+The contract scripts are data, not Rust: the Python engine must pass the same files (WP-1.4b). Semantics they pin down are in `API.md` 2.1.
+Running the mock for UI work: `cargo run --release -p redcast-mock-engine -- --print-token` (debug builds draw the preview slowly).
+
+Not done yet, on purpose:
+
+* `redcast-client` (WebSocket client, reconnect, optimistic set) and binding `redcast-ui` to it: next commit.
+* `xtask check-api-map` (grep `self._app.<name>` in the GTK window against Appendix A): WP-0.1 acceptance, still open.
+* `engine.json` is written with mode 0600 on unix only; that branch is untested on Windows and must be tried on CachyOS.
+* The mock uses blocking `tungstenite` and threads. The real Rust engine may choose another stack; the contract scripts are the only coupling.
+* Slider limits in the UI are still hard-coded; they should come from `redcast_proto::paths::table_json()`.
+* The UI uses 0-100 style units on its sliders; conversion to API units (0-1, +-1, 1-2.5) belongs in the binding layer, not in proto.
+
 ## Setting up CachyOS (untested checklist)
 
 ```

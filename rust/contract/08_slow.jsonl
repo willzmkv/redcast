@@ -1,0 +1,7 @@
+{"server": {"slow_ms": 400}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "state.get"}}
+{"conn": "a", "expect_none": true, "within_ms": 150}
+{"conn": "a", "expect": {"id": 2, "result": {"api": 1}}}

@@ -1,0 +1,11 @@
+{"server": {"busy_sets": true}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "a", "expect": {"id": 2, "error": {"code": "busy"}}}
+{"conn": "a", "send": {"id": 3, "method": "set.many", "params": {"items": [{"path": "/video/mirror", "value": false}]}}}
+{"conn": "a", "expect": {"id": 3, "error": {"code": "busy"}}}
+{"conn": "a", "send": {"id": 4, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 4, "result": {"video": {"mirror": true}}}}
+{"conn": "a", "expect_none": true, "within_ms": 300}

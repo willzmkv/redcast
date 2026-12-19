@@ -1,0 +1,67 @@
+{"server": {"cold": true}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 2, "error": {"code": "not_ready"}}}
+{"conn": "a", "send": {"id": 3, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 3, "result": {"engine": {"ready": false}, "prepare": {"needed": true, "progress": 0.0}}}}
+{"note": "rule 11: sets still work while not ready"}
+{"conn": "a", "send": {"id": 4, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "a", "expect": {"id": 4, "result": {"ok": true, "applied": false}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/mirror", "value": false}]}}
+{"note": "section 5: nothing is sent while the engine is not ready, even once configured"}
+{"conn": "a", "send": {"id": 5, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "jpeg"}}}
+{"conn": "a", "expect": {"id": 5, "result": {"max_fps": 30, "max_width": 320, "format": "jpeg", "compare": false}}}
+{"conn": "a", "expect_none": true, "within_ms": 500}
+{"conn": "a", "send": {"id": 6, "method": "preview.configure", "params": {"max_fps": 500, "max_width": 99999, "format": "jpeg"}}}
+{"conn": "a", "expect": {"id": 6, "result": {"max_fps": 60, "max_width": 3840, "format": "jpeg", "compare": false}}}
+{"conn": "a", "send": {"id": 7, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "png"}}}
+{"conn": "a", "expect": {"id": 7, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 8, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "jpeg"}}}
+{"conn": "a", "expect": {"id": 8, "result": {"max_fps": 30, "max_width": 320, "format": "jpeg", "compare": false}}}
+{"note": "prepare runs on ticks and ends ready"}
+{"conn": "a", "send": {"id": 9, "method": "engine.prepare"}}
+{"conn": "a", "expect": {"id": 9, "result": {"ok": true, "started": true}}}
+{"conn": "a", "send": {"id": 10, "method": "engine.prepare", "params": {"only": ["ghost"]}}}
+{"conn": "a", "expect": {"id": 10, "error": {"code": "invalid_value"}}}
+{"server_tick": 8}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 11, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 11, "result": {"engine": {"ready": true}, "prepare": {"needed": false, "progress": 1.0}}}}
+{"conn": "a", "send": {"id": 12, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 12, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/stream/running", "value": true}, {"op": "replace", "path": "/stream/vcam/live", "value": true}, {"op": "replace", "path": "/stream/fps", "value": 29.8}, {"op": "replace", "path": "/stream/latency_ms", "value": 38.0}]}}}
+{"note": "a processed frame arrives: header kind 1 = jpeg, stream byte 0"}
+{"conn": "a", "expect_binary": {"kind": 1, "stream": 0, "width": 320, "height": 180}}
+{"note": "no raw frames unless compare is on"}
+{"conn": "a", "expect_binary": {"stream": 0}}
+{"conn": "a", "send": {"id": 13, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "jpeg", "compare": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "expect_binary": {"kind": 1, "stream": 1, "width": 320, "height": 180}}
+{"conn": "a", "send": {"id": 14, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "bgra8"}}}
+{"conn": "a", "expect_binary": {"kind": 2, "stream": 0, "payload": 230400}}
+{"note": "stopping the stream stops the frames"}
+{"conn": "a", "send": {"id": 15, "method": "stream.stop"}}
+{"conn": "a", "drain": true}
+{"conn": "a", "expect_none": true, "within_ms": 500}
+{"note": "recording needs a running stream, and is busy when started twice"}
+{"conn": "a", "send": {"id": 16, "method": "recording.start"}}
+{"conn": "a", "expect": {"id": 16, "error": {"code": "not_ready"}}}
+{"conn": "a", "send": {"id": 17, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 17, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 18, "method": "recording.start"}}
+{"conn": "a", "expect": {"id": 18, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/recording/state", "value": "recording"}]}}
+{"conn": "a", "send": {"id": 19, "method": "recording.start"}}
+{"conn": "a", "expect": {"id": 19, "error": {"code": "busy"}}}
+{"conn": "a", "send": {"id": 20, "method": "recording.stop"}}
+{"conn": "a", "expect": {"id": 20, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/recording/state", "value": "finalizing"}]}}
+{"server_tick": 1}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 21, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 21, "result": {"recording": {"state": "idle", "last_path": "recordings/redcast-0001.mkv"}}}}
+{"conn": "a", "send": {"id": 22, "method": "recording.stop"}}
+{"conn": "a", "expect": {"id": 22, "error": {"code": "unavailable"}}}

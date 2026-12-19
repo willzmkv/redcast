@@ -1,0 +1,34 @@
+{"server": {}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"note": "rule 12: the address never comes back, in a result, a patch or the state"}
+{"conn": "a", "send": {"id": 2, "method": "camera.add", "params": {"name": "", "url": "rtsp://user:hunter2@192.168.1.50:554/live"}}}
+{"conn": "a", "expect": {"id": 2, "result": {"id": "net1", "label": "Phone / IP camera 1"}}, "not_contains": ["hunter2", "192.168"]}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/cameras", "value": ["$any", "$any", {"id": "net1", "label": "Phone / IP camera 1", "kind": "network", "health": "ok"}]}]}, "not_contains": ["hunter2", "192.168"]}
+{"conn": "a", "send": {"id": 3, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 3, "result": {"cameras": ["$any", "$any", {"id": "net1"}]}}, "not_contains": ["hunter2", "192.168", "rtsp"]}
+{"conn": "a", "send": {"id": 4, "method": "camera.probe", "params": {"url": "http://unreachable.local:8080/video"}}}
+{"conn": "a", "expect": {"id": 4, "result": {"ok": false, "message": "no route to host"}}, "not_contains": ["unreachable.local", "8080"]}
+{"conn": "a", "send": {"id": 5, "method": "camera.probe", "params": {"url": "rtsp://u:p@cam.local/s"}}}
+{"conn": "a", "expect": {"id": 5, "result": {"ok": true, "message": "$any"}}, "not_contains": ["cam.local", "u:p"]}
+{"conn": "a", "send": {"id": 6, "method": "camera.probe", "params": {"url": "ftp://x/y"}}}
+{"conn": "a", "expect": {"id": 6, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 7, "method": "camera.add", "params": {"name": "rtsp://x", "url": "rtsp://h/s"}}}
+{"conn": "a", "expect": {"id": 7, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 8, "method": "camera.add", "params": {"name": "Desk", "url": "nope"}}}
+{"conn": "a", "expect": {"id": 8, "error": {"code": "invalid_value"}}, "not_contains": ["nope"]}
+{"conn": "a", "send": {"id": 9, "method": "camera.add", "params": {"name": "Desk"}}}
+{"conn": "a", "expect": {"id": 9, "error": {"code": "invalid_params"}}}
+{"note": "select the new camera, then remove it: the selection falls back to dev0"}
+{"conn": "a", "send": {"id": 10, "method": "camera.select", "params": {"device": "net1"}}}
+{"conn": "a", "expect": {"id": 10, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/camera", "value": "net1"}]}}
+{"conn": "a", "send": {"id": 11, "method": "camera.remove", "params": {"id": "net1"}}}
+{"conn": "a", "expect": {"id": 11, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/cameras", "value": "$any"}, {"op": "replace", "path": "/video/camera", "value": "dev0"}]}}}
+{"conn": "a", "send": {"id": 12, "method": "camera.remove", "params": {"id": "dev0"}}}
+{"conn": "a", "expect": {"id": 12, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 13, "method": "camera.refresh"}}
+{"conn": "a", "expect": {"id": 13, "result": {"ok": true}}}
+{"conn": "a", "expect_none": true, "within_ms": 300}

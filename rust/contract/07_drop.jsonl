@@ -1,0 +1,10 @@
+{"server": {"drop_after": 2}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 2, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 3, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 3, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 4, "method": "state.get"}}
+{"conn": "a", "expect_closed": true}

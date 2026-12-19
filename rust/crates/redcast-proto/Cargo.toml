@@ -1,0 +1,13 @@
+[package]
+name = "redcast-proto"
+description = "RedCast engine API v1: message types, state, settable-path table, patches, preview header"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+schemars.workspace = true

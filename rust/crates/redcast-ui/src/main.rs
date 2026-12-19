@@ -7,76 +7,28 @@
 //   SLINT_SCALE_FACTOR=1.75 redcast-ui ...  emulate a 175 % display
 slint::include_modules!();
 
-use slint::{Image, ModelRc, Model, Rgba8Pixel, SharedPixelBuffer, SharedString, TimerMode, VecModel};
+use slint::{
+    Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, TimerMode, VecModel,
+};
 use std::cell::Cell;
 use std::rc::Rc;
 
-/// A synthetic scene (never a camera frame): room, shelf, window, string lights and a faceless figure.
 /// `soften` = the processed (blurred background) look; false = the sharper original.
 fn synthetic_preview(w: u32, h: u32, soften: bool) -> Image {
-    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
-    let px = buf.make_mut_slice();
-    let (wf, hf) = (w as f32, h as f32);
-    for y in 0..h {
-        for x in 0..w {
-            let (fx, fy) = (x as f32 / wf, y as f32 / hf);
-            // wall gradient
-            let mut c = [
-                (0x3a as f32 * (1.0 - fy) + 0x1d as f32 * fy) as u8,
-                (0x2c as f32 * (1.0 - fy) + 0x2a as f32 * fy) as u8,
-                (0x36 as f32 * (1.0 - fy) + 0x35 as f32 * fy) as u8,
-            ];
-            if fy > 0.83 {
-                c = [0x10, 0x16, 0x1c];
-            }
-            // window
-            if (0.58..0.79).contains(&fx) && (0.13..0.55).contains(&fy) {
-                c = [0xdd, 0x9c, 0x78];
-            }
-            // frames
-            if (0.27..0.37).contains(&fx) && (0.15..0.29).contains(&fy) {
-                c = [0xc9, 0xa1, 0x5a];
-            }
-            if (0.39..0.47).contains(&fx) && (0.11..0.32).contains(&fy) {
-                c = [0x5a, 0x7e, 0xa6];
-            }
-            // shelf
-            if fx > 0.82 && ((fy - 0.58).abs() < 0.008 || (fy - 0.73).abs() < 0.008) {
-                c = [0x7b, 0x6a, 0x74];
-            }
-            // soften the background (blur look) by a coarse blend toward the average
-            let k = if soften { 0.2 } else { 0.0 };
-            let soft = |v: u8| ((v as f32) * (1.0 - k) + 52.0 * k) as u8;
-            c = [soft(c[0]), soft(c[1]), soft(c[2])];
-            // figure
-            let cx = 0.497;
-            let head = ((fx - cx) / 0.07).powi(2) + ((fy - 0.46) / 0.155).powi(2) < 1.0;
-            let neck = (fx - cx).abs() < 0.026 && (0.56..0.70).contains(&fy);
-            let shoulders = {
-                let dx = (fx - cx) / 0.23;
-                fy > 0.69 && dx.abs() < 1.0 && fy > 0.69 + 0.28 * dx * dx * 0.55
-            };
-            let hair = ((fx - cx) / 0.075).powi(2) + ((fy - 0.40) / 0.12).powi(2) < 1.0 && fy < 0.43;
-            if shoulders {
-                c = [0x3b, 0x45, 0x60];
-            }
-            if neck {
-                c = [0xc9, 0x95, 0x78];
-            }
-            if head {
-                c = [0xd9, 0xa9, 0x8c];
-            }
-            if hair {
-                c = [0x2a, 0x1d, 0x1a];
-            }
-            px[(y * w + x) as usize] = Rgba8Pixel { r: c[0], g: c[1], b: c[2], a: 255 };
-        }
-    }
-    Image::from_rgba8(buf)
+    let rgba = redcast_synth::scene_rgba(w, h, soften, 0.0);
+    Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+        &rgba, w, h,
+    ))
 }
 
+type Step = (u64, Box<dyn Fn(&AppWindow)>);
+type Check = Rc<dyn Fn(&str, bool)>;
+type Results = Rc<std::cell::RefCell<Vec<(String, bool)>>>;
+
 fn arg_value(args: &[String], key: &str) -> Option<String> {
-    args.iter().position(|a| a == key).and_then(|i| args.get(i + 1).cloned())
+    args.iter()
+        .position(|a| a == key)
+        .and_then(|i| args.get(i + 1).cloned())
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -87,7 +39,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Sources. The address typed in the dialog is only validated: it is never stored, printed or shown
     // (it can carry credentials); the list shows a generic label, like network_camera.label() does.
-    let sources = Rc::new(VecModel::from(vec![SharedString::from("Logitech C922"), SharedString::from("Pixel 8 (phone)")]));
+    let sources = Rc::new(VecModel::from(vec![
+        SharedString::from("Logitech C922"),
+        SharedString::from("Pixel 8 (phone)"),
+    ]));
     ui.set_sources(ModelRc::from(sources.clone()));
     {
         let weak = ui.as_weak();
@@ -99,7 +54,8 @@ fn main() -> Result<(), slint::PlatformError> {
             } else if u.starts_with("http://") || u.starts_with("https://") {
                 "Phone / IP camera"
             } else {
-                return "Use an address that starts with http://, https://, rtsp:// or rtsps://.".into();
+                return "Use an address that starts with http://, https://, rtsp:// or rtsps://."
+                    .into();
             };
             let rest = u.split_once("://").map(|(_, r)| r).unwrap_or("");
             if rest.is_empty() || rest.starts_with('/') {
@@ -128,9 +84,10 @@ fn main() -> Result<(), slint::PlatformError> {
         use slint::platform::{Key, PointerEventButton, WindowEvent};
         use std::cell::RefCell;
         ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
-        ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
-        let results: Rc<RefCell<Vec<(String, bool)>>> = Rc::new(RefCell::new(Vec::new()));
-        let ck: Rc<dyn Fn(&str, bool)> = {
+        ui.window()
+            .set_position(slint::PhysicalPosition::new(-6000, -6000));
+        let results: Results = Rc::new(RefCell::new(Vec::new()));
+        let ck: Check = {
             let r = results.clone();
             Rc::new(move |name: &str, ok: bool| {
                 println!("{} {}", if ok { "PASS" } else { "FAIL" }, name);
@@ -138,109 +95,344 @@ fn main() -> Result<(), slint::PlatformError> {
             })
         };
         let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
-        let mv = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(x, y) });
-        let down = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerPressed { position: at(x, y), button: PointerEventButton::Left });
-        let up = move |ui: &AppWindow, x: f32, y: f32| ui.window().dispatch_event(WindowEvent::PointerReleased { position: at(x, y), button: PointerEventButton::Left });
-        let click = move |ui: &AppWindow, x: f32, y: f32| { mv(ui, x, y); down(ui, x, y); up(ui, x, y); };
+        let mv = move |ui: &AppWindow, x: f32, y: f32| {
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position: at(x, y) })
+        };
+        let down = move |ui: &AppWindow, x: f32, y: f32| {
+            ui.window().dispatch_event(WindowEvent::PointerPressed {
+                position: at(x, y),
+                button: PointerEventButton::Left,
+            })
+        };
+        let up = move |ui: &AppWindow, x: f32, y: f32| {
+            ui.window().dispatch_event(WindowEvent::PointerReleased {
+                position: at(x, y),
+                button: PointerEventButton::Left,
+            })
+        };
+        let click = move |ui: &AppWindow, x: f32, y: f32| {
+            mv(ui, x, y);
+            down(ui, x, y);
+            up(ui, x, y);
+        };
         let typ = move |ui: &AppWindow, s: &str| {
             for ch in s.chars() {
-                ui.window().dispatch_event(WindowEvent::KeyPressed { text: ch.to_string().into() });
-                ui.window().dispatch_event(WindowEvent::KeyReleased { text: ch.to_string().into() });
+                ui.window().dispatch_event(WindowEvent::KeyPressed {
+                    text: ch.to_string().into(),
+                });
+                ui.window().dispatch_event(WindowEvent::KeyReleased {
+                    text: ch.to_string().into(),
+                });
             }
         };
         let key = move |ui: &AppWindow, k: Key| {
-            ui.window().dispatch_event(WindowEvent::KeyPressed { text: k.into() });
-            ui.window().dispatch_event(WindowEvent::KeyReleased { text: k.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyPressed { text: k.into() });
+            ui.window()
+                .dispatch_event(WindowEvent::KeyReleased { text: k.into() });
         };
         let tip = |ui: &AppWindow| ui.global::<Tips>().get_shown();
 
-        let mut steps: Vec<(u64, Box<dyn Fn(&AppWindow)>)> = Vec::new();
+        let mut steps: Vec<Step> = Vec::new();
         let mut t = 500u64;
-        macro_rules! step { ($gap:expr, $f:expr) => {{ t += $gap; steps.push((t, Box::new($f))); }}; }
+        macro_rules! step {
+            ($gap:expr, $f:expr) => {{
+                t += $gap;
+                steps.push((t, Box::new($f)));
+            }};
+        }
 
         // quick effect cell toggles both ways
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 958.0, 175.0); ck("cell Background turns off", !ui.get_bg_on()); click(ui, 958.0, 175.0); ck("cell Background turns on", ui.get_bg_on()); }); }
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1085.0, 175.0); ck("cell Lens toggles", !ui.get_lens_on()); click(ui, 1085.0, 175.0); }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 958.0, 175.0);
+                ck("cell Background turns off", !ui.get_bg_on());
+                click(ui, 958.0, 175.0);
+                ck("cell Background turns on", ui.get_bg_on());
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 1085.0, 175.0);
+                ck("cell Lens toggles", !ui.get_lens_on());
+                click(ui, 1085.0, 175.0);
+            });
+        }
         // segmented control
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1083.0, 380.0); ck("segment Replace selects mode 1", ui.get_bg_mode() == 1); click(ui, 1203.0, 380.0); ck("segment Remove selects mode 2", ui.get_bg_mode() == 2); click(ui, 973.0, 380.0); ck("segment Blur selects mode 0", ui.get_bg_mode() == 0); }); }
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1203.0, 607.0); ck("quality Auto selects 3", ui.get_quality() == 3); click(ui, 969.0, 607.0); ck("quality Quality selects 0", ui.get_quality() == 0); }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 1083.0, 380.0);
+                ck("segment Replace selects mode 1", ui.get_bg_mode() == 1);
+                click(ui, 1203.0, 380.0);
+                ck("segment Remove selects mode 2", ui.get_bg_mode() == 2);
+                click(ui, 973.0, 380.0);
+                ck("segment Blur selects mode 0", ui.get_bg_mode() == 0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 1203.0, 607.0);
+                ck("quality Auto selects 3", ui.get_quality() == 3);
+                click(ui, 969.0, 607.0);
+                ck("quality Quality selects 0", ui.get_quality() == 0);
+            });
+        }
         // ruler: click, drag, clamp both ends
-        { let ck = ck.clone(); step!(200, move |ui| {
-            click(ui, 1062.0, 450.0);
-            ck("ruler click near 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
-            mv(ui, 931.0, 450.0); down(ui, 931.0, 450.0);
-            for x in [960.0, 1040.0, 1120.0, 1193.0, 1300.0] { mv(ui, x, 452.0); }
-            ck("ruler drag past the end clamps to 100", (ui.get_blur() - 100.0).abs() < 0.01);
-            for x in [1100.0, 1000.0, 900.0, 700.0] { mv(ui, x, 452.0); }
-            ck("ruler drag past the start clamps to 0", ui.get_blur().abs() < 0.01);
-            mv(ui, 1062.0, 452.0);
-            up(ui, 1062.0, 452.0);
-            ck("ruler follows the pointer back to 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
-            mv(ui, 1150.0, 452.0);
-            ck("ruler ignores the pointer after release", (ui.get_blur() - 50.0).abs() < 4.0);
-        }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 1062.0, 450.0);
+                ck("ruler click near 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
+                mv(ui, 931.0, 450.0);
+                down(ui, 931.0, 450.0);
+                for x in [960.0, 1040.0, 1120.0, 1193.0, 1300.0] {
+                    mv(ui, x, 452.0);
+                }
+                ck(
+                    "ruler drag past the end clamps to 100",
+                    (ui.get_blur() - 100.0).abs() < 0.01,
+                );
+                for x in [1100.0, 1000.0, 900.0, 700.0] {
+                    mv(ui, x, 452.0);
+                }
+                ck(
+                    "ruler drag past the start clamps to 0",
+                    ui.get_blur().abs() < 0.01,
+                );
+                mv(ui, 1062.0, 452.0);
+                up(ui, 1062.0, 452.0);
+                ck(
+                    "ruler follows the pointer back to 50 %",
+                    (ui.get_blur() - 50.0).abs() < 4.0,
+                );
+                mv(ui, 1150.0, 452.0);
+                ck(
+                    "ruler ignores the pointer after release",
+                    (ui.get_blur() - 50.0).abs() < 4.0,
+                );
+            });
+        }
         // tabs
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 1036.0, 69.0); ck("tab Lens", ui.get_tab() == 1); click(ui, 960.0, 69.0); ck("tab Effects", ui.get_tab() == 0); }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 1036.0, 69.0);
+                ck("tab Lens", ui.get_tab() == 1);
+                click(ui, 960.0, 69.0);
+                ck("tab Effects", ui.get_tab() == 0);
+            });
+        }
         // action bar toggles
-        { let ck = ck.clone(); step!(200, move |ui| {
-            click(ui, 580.0, 757.0); ck("Grid turns on", ui.get_grid_on()); click(ui, 580.0, 757.0); ck("Grid turns off", !ui.get_grid_on());
-            click(ui, 670.0, 757.0); ck("Mirror turns off", !ui.get_mirror_on()); click(ui, 670.0, 757.0); ck("Mirror turns on", ui.get_mirror_on());
-        }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 580.0, 757.0);
+                ck("Grid turns on", ui.get_grid_on());
+                click(ui, 580.0, 757.0);
+                ck("Grid turns off", !ui.get_grid_on());
+                click(ui, 670.0, 757.0);
+                ck("Mirror turns off", !ui.get_mirror_on());
+                click(ui, 670.0, 757.0);
+                ck("Mirror turns on", ui.get_mirror_on());
+            });
+        }
         // compare: toggle, drag the divider
-        { let ck = ck.clone(); step!(200, move |ui| {
-            click(ui, 480.0, 757.0); ck("Compare turns on", ui.get_compare_on());
-            mv(ui, 238.0, 300.0); down(ui, 238.0, 300.0);
-            ck("Compare divider jumps to the press", (ui.get_compare_x() - 0.25).abs() < 0.03);
-            mv(ui, 22.0 + 864.0 * 0.75, 300.0);
-            ck("Compare divider follows the drag", (ui.get_compare_x() - 0.75).abs() < 0.03);
-            up(ui, 22.0 + 864.0 * 0.75, 300.0);
-            click(ui, 480.0, 757.0); ck("Compare turns off", !ui.get_compare_on());
-        }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 480.0, 757.0);
+                ck("Compare turns on", ui.get_compare_on());
+                mv(ui, 238.0, 300.0);
+                down(ui, 238.0, 300.0);
+                ck(
+                    "Compare divider jumps to the press",
+                    (ui.get_compare_x() - 0.25).abs() < 0.03,
+                );
+                mv(ui, 22.0 + 864.0 * 0.75, 300.0);
+                ck(
+                    "Compare divider follows the drag",
+                    (ui.get_compare_x() - 0.75).abs() < 0.03,
+                );
+                up(ui, 22.0 + 864.0 * 0.75, 300.0);
+                click(ui, 480.0, 757.0);
+                ck("Compare turns off", !ui.get_compare_on());
+            });
+        }
         // record button
-        { let ck = ck.clone(); step!(200, move |ui| { click(ui, 860.0, 757.0); ck("record stops", !ui.get_live()); click(ui, 860.0, 757.0); ck("record starts", ui.get_live()); }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 860.0, 757.0);
+                ck("record stops", !ui.get_live());
+                click(ui, 860.0, 757.0);
+                ck("record starts", ui.get_live());
+            });
+        }
         // top bar chips
-        { let ck = ck.clone(); step!(200, move |ui| {
-            click(ui, 218.0, 24.0); ck("camera chip picks the next source", ui.get_source_idx() == 1);
-            click(ui, 218.0, 24.0); ck("camera chip wraps around", ui.get_source_idx() == 0);
-            click(ui, 415.0, 24.0); ck("GPU chip opens the Engine tab", ui.get_tab() == 3);
-            click(ui, 960.0, 69.0);
-        }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 218.0, 24.0);
+                ck(
+                    "camera chip picks the next source",
+                    ui.get_source_idx() == 1,
+                );
+                click(ui, 218.0, 24.0);
+                ck("camera chip wraps around", ui.get_source_idx() == 0);
+                click(ui, 415.0, 24.0);
+                ck("GPU chip opens the Engine tab", ui.get_tab() == 3);
+                click(ui, 960.0, 69.0);
+            });
+        }
         // dropdown: open, pick an option inside the window, selection sticks
-        step!(200, move |ui| { click(ui, 100.0, 757.0); });
-        { let ck = ck.clone(); step!(300, move |ui| { click(ui, 100.0, 711.0); ck("dropdown option picks the second source", ui.get_source_idx() == 1); click(ui, 100.0, 757.0); }); }
-        { let ck = ck.clone(); step!(300, move |ui| { click(ui, 100.0, 675.0); ck("dropdown picks the first source back", ui.get_source_idx() == 0); }); }
+        step!(200, move |ui| {
+            click(ui, 100.0, 757.0);
+        });
+        {
+            let ck = ck.clone();
+            step!(300, move |ui| {
+                click(ui, 100.0, 711.0);
+                ck(
+                    "dropdown option picks the second source",
+                    ui.get_source_idx() == 1,
+                );
+                click(ui, 100.0, 757.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(300, move |ui| {
+                click(ui, 100.0, 675.0);
+                ck(
+                    "dropdown picks the first source back",
+                    ui.get_source_idx() == 0,
+                );
+            });
+        }
         // add-camera dialog: bad address, then a good one with credentials
-        { let ck = ck.clone(); step!(200, move |ui| {
-            click(ui, 399.0, 757.0); ck("+ opens the dialog", ui.get_dialog_open());
-        }); }
-        { let ck = ck.clone(); step!(250, move |ui| {
-            typ(ui, "not-an-address"); key(ui, Key::Return);
-            ck("bad address keeps the dialog open", ui.get_dialog_open());
-            ck("bad address adds no source", ui.get_sources().row_count() == 2);
-            for _ in 0..14 { key(ui, Key::Backspace); }
-            typ(ui, "rtsp://user:secret@192.168.1.5/stream"); key(ui, Key::Return);
-            ck("good address closes the dialog", !ui.get_dialog_open());
-            ck("good address adds one source", ui.get_sources().row_count() == 3);
-            ck("new source is selected", ui.get_source_idx() == 2);
-            let label = ui.get_sources().row_data(2).unwrap_or_default().to_string();
-            ck("source label never shows the address or password", !label.contains("secret") && !label.contains("192.168") && !label.contains("rtsp"));
-        }); }
-        { let ck = ck.clone(); step!(250, move |ui| {
-            click(ui, 399.0, 757.0); ck("+ opens the dialog again", ui.get_dialog_open());
-            click(ui, 716.0, 434.0); ck("Cancel closes the dialog", !ui.get_dialog_open());
-            ck("Cancel adds nothing", ui.get_sources().row_count() == 3);
-            click(ui, 399.0, 757.0); click(ui, 100.0, 100.0); ck("click outside closes the dialog", !ui.get_dialog_open());
-        }); }
+        {
+            let ck = ck.clone();
+            step!(200, move |ui| {
+                click(ui, 399.0, 757.0);
+                ck("+ opens the dialog", ui.get_dialog_open());
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(250, move |ui| {
+                typ(ui, "not-an-address");
+                key(ui, Key::Return);
+                ck("bad address keeps the dialog open", ui.get_dialog_open());
+                ck(
+                    "bad address adds no source",
+                    ui.get_sources().row_count() == 2,
+                );
+                for _ in 0..14 {
+                    key(ui, Key::Backspace);
+                }
+                typ(ui, "rtsp://user:secret@192.168.1.5/stream");
+                key(ui, Key::Return);
+                ck("good address closes the dialog", !ui.get_dialog_open());
+                ck(
+                    "good address adds one source",
+                    ui.get_sources().row_count() == 3,
+                );
+                ck("new source is selected", ui.get_source_idx() == 2);
+                let label = ui.get_sources().row_data(2).unwrap_or_default().to_string();
+                ck(
+                    "source label never shows the address or password",
+                    !label.contains("secret")
+                        && !label.contains("192.168")
+                        && !label.contains("rtsp"),
+                );
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(250, move |ui| {
+                click(ui, 399.0, 757.0);
+                ck("+ opens the dialog again", ui.get_dialog_open());
+                click(ui, 716.0, 434.0);
+                ck("Cancel closes the dialog", !ui.get_dialog_open());
+                ck("Cancel adds nothing", ui.get_sources().row_count() == 3);
+                click(ui, 399.0, 757.0);
+                click(ui, 100.0, 100.0);
+                ck("click outside closes the dialog", !ui.get_dialog_open());
+            });
+        }
         // help overlay: opens once after the pause, not after a click, again after leaving
-        { step!(300, move |ui| { mv(ui, 1085.0, 175.0); }); }
-        { let ck = ck.clone(); step!(300, move |ui| { ck("help is not shown before the pause", !tip(ui)); }); }
-        { let ck = ck.clone(); step!(500, move |ui| { ck("help opens after the pause on a cell", tip(ui)); down(ui, 1085.0, 175.0); ck("help closes on press", !tip(ui)); up(ui, 1085.0, 175.0); }); }
-        { let ck = ck.clone(); step!(1000, move |ui| { ck("help does not reopen right after a click", !tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 1085.0, 175.0); }); }
-        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens again after leaving and re-entering", tip(ui)); mv(ui, 600.0, 400.0); ck("help closes when the pointer leaves", !tip(ui)); mv(ui, 1000.0, 380.0); }); }
-        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on a segment option", tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 120.0, 757.0); }); }
-        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on the Source dropdown", tip(ui)); mv(ui, 600.0, 400.0); mv(ui, 860.0, 757.0); }); }
-        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on the record button", tip(ui)); mv(ui, 1000.0, 450.0); }); }
-        { let ck = ck.clone(); step!(900, move |ui| { ck("help opens on a ruler", tip(ui)); mv(ui, 600.0, 400.0); }); }
+        {
+            step!(300, move |ui| {
+                mv(ui, 1085.0, 175.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(300, move |ui| {
+                ck("help is not shown before the pause", !tip(ui));
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(500, move |ui| {
+                ck("help opens after the pause on a cell", tip(ui));
+                down(ui, 1085.0, 175.0);
+                ck("help closes on press", !tip(ui));
+                up(ui, 1085.0, 175.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(1000, move |ui| {
+                ck("help does not reopen right after a click", !tip(ui));
+                mv(ui, 600.0, 400.0);
+                mv(ui, 1085.0, 175.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(900, move |ui| {
+                ck("help opens again after leaving and re-entering", tip(ui));
+                mv(ui, 600.0, 400.0);
+                ck("help closes when the pointer leaves", !tip(ui));
+                mv(ui, 1000.0, 380.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(900, move |ui| {
+                ck("help opens on a segment option", tip(ui));
+                mv(ui, 600.0, 400.0);
+                mv(ui, 120.0, 757.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(900, move |ui| {
+                ck("help opens on the Source dropdown", tip(ui));
+                mv(ui, 600.0, 400.0);
+                mv(ui, 860.0, 757.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(900, move |ui| {
+                ck("help opens on the record button", tip(ui));
+                mv(ui, 1000.0, 450.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(900, move |ui| {
+                ck("help opens on a ruler", tip(ui));
+                mv(ui, 600.0, 400.0);
+            });
+        }
         // finish
         {
             let results = results.clone();
@@ -248,8 +440,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 let r = results.borrow();
                 let failed: Vec<_> = r.iter().filter(|(_, ok)| !ok).collect();
                 println!("\n{} checks, {} failed", r.len(), failed.len());
-                for (n, _) in &failed { println!("  failed: {n}"); }
-                if !failed.is_empty() { std::process::exit(1); }
+                for (n, _) in &failed {
+                    println!("  failed: {n}");
+                }
+                if !failed.is_empty() {
+                    std::process::exit(1);
+                }
                 slint::quit_event_loop().ok();
             });
         }
@@ -258,7 +454,11 @@ fn main() -> Result<(), slint::PlatformError> {
             .map(|(ms, f)| {
                 let timer = slint::Timer::default();
                 let weak = ui.as_weak();
-                timer.start(TimerMode::SingleShot, std::time::Duration::from_millis(ms), move || f(&weak.unwrap()));
+                timer.start(
+                    TimerMode::SingleShot,
+                    std::time::Duration::from_millis(ms),
+                    move || f(&weak.unwrap()),
+                );
                 timer
             })
             .collect();
@@ -272,28 +472,84 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.iter().any(|a| a == "--drag") {
         use slint::platform::{PointerEventButton, WindowEvent};
         ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
-        ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
+        ui.window()
+            .set_position(slint::PhysicalPosition::new(-6000, -6000));
         let weak = ui.as_weak();
         // hover long enough for the help to open, then drag, then hover a cell and a button
         let step = |ms: u64, f: Box<dyn FnOnce(&AppWindow)>, weak: slint::Weak<AppWindow>| {
-            slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || f(&weak.unwrap()));
+            slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || {
+                f(&weak.unwrap())
+            });
         };
         let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
         let w1 = weak.clone();
-        step(600, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(1000.0, 450.0) }); }), w1);
-        step(1500, Box::new(move |ui| {
-            let w = ui.window();
-            w.dispatch_event(WindowEvent::PointerPressed { position: at(1000.0, 450.0), button: PointerEventButton::Left });
-            for x in [1020.0, 1060.0, 1100.0, 1150.0, 1180.0, 1230.0, 900.0, 1100.0] {
-                w.dispatch_event(WindowEvent::PointerMoved { position: at(x, 452.0) });
-            }
-            w.dispatch_event(WindowEvent::PointerReleased { position: at(1100.0, 452.0), button: PointerEventButton::Left });
-            println!("drag replayed; blur = {}", ui.get_blur());
-        }), weak.clone());
-        step(1700, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(980.0, 190.0) }); }), weak.clone());
-        step(2600, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(300.0, 757.0) }); }), weak.clone());
-        step(3500, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(1100.0, 455.0) }); }), weak.clone());
-        step(4400, Box::new(move |ui| { println!("hover sequence finished; blur = {}", ui.get_blur()); slint::quit_event_loop().ok(); }), weak.clone());
+        step(
+            600,
+            Box::new(move |ui| {
+                ui.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: at(1000.0, 450.0),
+                });
+            }),
+            w1,
+        );
+        step(
+            1500,
+            Box::new(move |ui| {
+                let w = ui.window();
+                w.dispatch_event(WindowEvent::PointerPressed {
+                    position: at(1000.0, 450.0),
+                    button: PointerEventButton::Left,
+                });
+                for x in [
+                    1020.0, 1060.0, 1100.0, 1150.0, 1180.0, 1230.0, 900.0, 1100.0,
+                ] {
+                    w.dispatch_event(WindowEvent::PointerMoved {
+                        position: at(x, 452.0),
+                    });
+                }
+                w.dispatch_event(WindowEvent::PointerReleased {
+                    position: at(1100.0, 452.0),
+                    button: PointerEventButton::Left,
+                });
+                println!("drag replayed; blur = {}", ui.get_blur());
+            }),
+            weak.clone(),
+        );
+        step(
+            1700,
+            Box::new(move |ui| {
+                ui.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: at(980.0, 190.0),
+                });
+            }),
+            weak.clone(),
+        );
+        step(
+            2600,
+            Box::new(move |ui| {
+                ui.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: at(300.0, 757.0),
+                });
+            }),
+            weak.clone(),
+        );
+        step(
+            3500,
+            Box::new(move |ui| {
+                ui.window().dispatch_event(WindowEvent::PointerMoved {
+                    position: at(1100.0, 455.0),
+                });
+            }),
+            weak.clone(),
+        );
+        step(
+            4400,
+            Box::new(move |ui| {
+                println!("hover sequence finished; blur = {}", ui.get_blur());
+                slint::quit_event_loop().ok();
+            }),
+            weak.clone(),
+        );
         ui.show()?;
         slint::run_event_loop()?;
         return Ok(());
@@ -304,7 +560,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let hover = arg_value(&args, "--hover");
         let size = slint::LogicalSize::new(1280.0, 800.0);
         ui.window().set_size(size);
-        ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
+        ui.window()
+            .set_position(slint::PhysicalPosition::new(-6000, -6000));
         let weak = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(700), move || {
             let ui = weak.unwrap();
@@ -322,8 +579,15 @@ fn main() -> Result<(), slint::PlatformError> {
                 });
             }
             // --hover x,y: park the pointer there so the help overlay is part of the picture
-            if let Some((x, y)) = hover.as_deref().and_then(|h| h.split_once(',')).and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
-                ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
+            if let Some((x, y)) = hover
+                .as_deref()
+                .and_then(|h| h.split_once(','))
+                .and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?)))
+            {
+                ui.window()
+                    .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+                        position: slint::LogicalPosition::new(x, y),
+                    });
             }
             let weak2 = ui.as_weak();
             let out = out.clone();
@@ -332,7 +596,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 match ui.window().take_snapshot() {
                     Ok(buf) => {
                         let (w, h) = (buf.width(), buf.height());
-                        image::save_buffer(&out, buf.as_bytes(), w, h, image::ColorType::Rgba8).expect("save png");
+                        image::save_buffer(&out, buf.as_bytes(), w, h, image::ColorType::Rgba8)
+                            .expect("save png");
                         println!("snapshot {}x{} -> {}", w, h, out);
                     }
                     Err(e) => eprintln!("snapshot failed: {e}"),
@@ -350,12 +615,16 @@ fn main() -> Result<(), slint::PlatformError> {
     let rec_timer = slint::Timer::default();
     {
         let weak = ui.as_weak();
-        rec_timer.start(TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
-            let ui = weak.unwrap();
-            secs.set(if ui.get_live() { secs.get() + 1 } else { 0 });
-            let s = secs.get();
-            ui.set_rec_time(format!("{:02}:{:02}", s / 60, s % 60).into());
-        });
+        rec_timer.start(
+            TimerMode::Repeated,
+            std::time::Duration::from_secs(1),
+            move || {
+                let ui = weak.unwrap();
+                secs.set(if ui.get_live() { secs.get() + 1 } else { 0 });
+                let s = secs.get();
+                ui.set_rec_time(format!("{:02}:{:02}", s / 60, s % 60).into());
+            },
+        );
     }
     ui.run()
 }

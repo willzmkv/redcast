@@ -1,0 +1,1815 @@
+{
+  "$comment": "Generated from redcast-proto. Regenerate with: UPDATE_SCHEMA=1 cargo test -p redcast-proto schema",
+  "EngineState": {
+    "$defs": {
+      "Advanced": {
+        "properties": {
+          "ema_weight": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "skip_interval": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "App": {
+        "properties": {
+          "auto_idle": {
+            "default": false,
+            "type": "boolean"
+          },
+          "autostart": {
+            "default": false,
+            "type": "boolean"
+          },
+          "check_updates": {
+            "default": false,
+            "type": "boolean"
+          },
+          "compute_focus": {
+            "default": "",
+            "type": "string"
+          },
+          "compute_gpu": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "language": {
+            "default": "",
+            "type": "string"
+          },
+          "minimize_on_close": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "Audio": {
+        "properties": {
+          "devices": {
+            "$ref": "#/$defs/AudioDevices",
+            "default": {
+              "inputs": [],
+              "outputs": []
+            }
+          },
+          "level_db": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "mic": {
+            "default": "",
+            "type": "string"
+          },
+          "noise_engine": {
+            "default": "",
+            "type": "string"
+          },
+          "noise_intensity": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "noise_removal": {
+            "default": false,
+            "type": "boolean"
+          },
+          "speaker": {
+            "default": "",
+            "type": "string"
+          },
+          "speaker_denoise": {
+            "default": false,
+            "type": "boolean"
+          },
+          "voice_fx": {
+            "$ref": "#/$defs/VoiceFx",
+            "default": {
+              "bass_boost": 0.0,
+              "compression": 0.0,
+              "enabled": false,
+              "gain": 0.0,
+              "gate_threshold": 0.0,
+              "preset": "",
+              "treble": 0.0,
+              "use_gpu": false,
+              "warmth": 0.0
+            }
+          }
+        },
+        "type": "object"
+      },
+      "AudioDevice": {
+        "properties": {
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AudioDevices": {
+        "properties": {
+          "inputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/AudioDevice"
+            },
+            "type": "array"
+          },
+          "outputs": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/AudioDevice"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "AutoFrame": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "",
+            "type": "string"
+          },
+          "zoom": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Background": {
+        "properties": {
+          "blur_desaturate": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "blur_dim": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "blur_intensity": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "edge": {
+            "$ref": "#/$defs/Edge",
+            "default": {
+              "blur_size": 0,
+              "dilate_size": 0,
+              "sigmoid_midpoint": 0.0,
+              "sigmoid_strength": 0.0
+            }
+          },
+          "edge_refine": {
+            "default": false,
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "image": {
+            "default": "",
+            "type": "string"
+          },
+          "mode": {
+            "default": "",
+            "description": "`blur`, `replace` or `remove`",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Beauty": {
+        "properties": {
+          "denoise": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "edge_darken": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "enhance": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "preset": {
+            "default": "",
+            "type": "string"
+          },
+          "sharpen": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "skin_smooth": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Camera": {
+        "properties": {
+          "health": {
+            "default": "",
+            "description": "`ok`, `busy` or `error`",
+            "type": "string"
+          },
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "kind": {
+            "default": "",
+            "description": "`usb`, `network` or `bridge`",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "type": "string"
+          },
+          "modes": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/CameraMode"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CameraMode": {
+        "properties": {
+          "fps": {
+            "default": [],
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "h": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "w": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Edge": {
+        "properties": {
+          "blur_size": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "dilate_size": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "sigmoid_midpoint": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "sigmoid_strength": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Engine": {
+        "properties": {
+          "features": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "gpu": {
+            "$ref": "#/$defs/Gpu",
+            "default": {
+              "backend": "",
+              "name": "",
+              "precision": "",
+              "vram_mb": 0
+            }
+          },
+          "modes": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/ModeInfo"
+            },
+            "type": "array"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "platform": {
+            "default": "",
+            "type": "string"
+          },
+          "ready": {
+            "default": false,
+            "type": "boolean"
+          },
+          "version": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EyeContact": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "intensity": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "mode": {
+            "default": "",
+            "type": "string"
+          },
+          "status": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Gpu": {
+        "properties": {
+          "backend": {
+            "default": "",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          },
+          "precision": {
+            "default": "",
+            "type": "string"
+          },
+          "vram_mb": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "HotkeyStatus": {
+        "properties": {
+          "active": {
+            "default": false,
+            "type": "boolean"
+          },
+          "display": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "type": "object"
+          },
+          "error": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Hotkeys": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/$defs/HotkeyStatus",
+            "default": {
+              "active": false,
+              "display": {},
+              "error": ""
+            }
+          },
+          "toggle_auto_frame": {
+            "default": "",
+            "type": "string"
+          },
+          "toggle_background": {
+            "default": "",
+            "type": "string"
+          },
+          "toggle_eye_contact": {
+            "default": "",
+            "type": "string"
+          },
+          "toggle_mic_noise": {
+            "default": "",
+            "type": "string"
+          },
+          "toggle_mirror": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Lens": {
+        "properties": {
+          "distortion": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "preset": {
+            "default": "",
+            "description": "read-only: `webcam`, `phone`, `portrait`, `custom` or `off`",
+            "type": "string"
+          },
+          "sharpen": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "vignette": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "zoom": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "ModeInfo": {
+        "properties": {
+          "available": {
+            "default": false,
+            "type": "boolean"
+          },
+          "key": {
+            "default": "",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PrepEngine": {
+        "properties": {
+          "id": {
+            "default": "",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "description": "`done`, `running`, `waiting` or `failed`",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Prepare": {
+        "properties": {
+          "engines": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/PrepEngine"
+            },
+            "type": "array"
+          },
+          "needed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "progress": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Quality": {
+        "properties": {
+          "mode": {
+            "default": "",
+            "description": "`quality`, `balanced`, `fast` or `auto`",
+            "type": "string"
+          },
+          "precision": {
+            "default": "",
+            "description": "`fp16` or `fp32`",
+            "type": "string"
+          },
+          "preset": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Recording": {
+        "properties": {
+          "error": {
+            "default": "",
+            "type": "string"
+          },
+          "has_audio": {
+            "default": false,
+            "type": "boolean"
+          },
+          "last_path": {
+            "default": "",
+            "type": "string"
+          },
+          "state": {
+            "default": "",
+            "description": "`idle`, `recording` or `finalizing`",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Relighting": {
+        "properties": {
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "intensity": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Stats": {
+        "properties": {
+          "compiles_live": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "cpu_pct": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "gpu_pct": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "Stream": {
+        "properties": {
+          "cpu_mode": {
+            "default": false,
+            "type": "boolean"
+          },
+          "engine_provider": {
+            "default": "",
+            "type": "string"
+          },
+          "fps": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "height": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "running": {
+            "default": false,
+            "type": "boolean"
+          },
+          "vcam": {
+            "$ref": "#/$defs/Vcam",
+            "default": {
+              "live": false,
+              "name": ""
+            }
+          },
+          "width": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Vcam": {
+        "properties": {
+          "live": {
+            "default": false,
+            "type": "boolean"
+          },
+          "name": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Video": {
+        "properties": {
+          "advanced": {
+            "$ref": "#/$defs/Advanced",
+            "default": {
+              "ema_weight": 0.0,
+              "skip_interval": 0
+            }
+          },
+          "auto_frame": {
+            "$ref": "#/$defs/AutoFrame",
+            "default": {
+              "enabled": false,
+              "mode": "",
+              "zoom": 0.0
+            }
+          },
+          "background": {
+            "$ref": "#/$defs/Background",
+            "default": {
+              "blur_desaturate": 0.0,
+              "blur_dim": 0.0,
+              "blur_intensity": 0.0,
+              "edge": {
+                "blur_size": 0,
+                "dilate_size": 0,
+                "sigmoid_midpoint": 0.0,
+                "sigmoid_strength": 0.0
+              },
+              "edge_refine": false,
+              "enabled": false,
+              "image": "",
+              "mode": ""
+            }
+          },
+          "beauty": {
+            "$ref": "#/$defs/Beauty",
+            "default": {
+              "denoise": 0.0,
+              "edge_darken": 0.0,
+              "enabled": false,
+              "enhance": 0.0,
+              "preset": "",
+              "sharpen": 0.0,
+              "skin_smooth": 0.0
+            }
+          },
+          "camera": {
+            "default": "",
+            "type": "string"
+          },
+          "eye_contact": {
+            "$ref": "#/$defs/EyeContact",
+            "default": {
+              "enabled": false,
+              "intensity": 0.0,
+              "mode": "",
+              "status": ""
+            }
+          },
+          "fps": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "height": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          },
+          "lens": {
+            "$ref": "#/$defs/Lens",
+            "default": {
+              "distortion": 0.0,
+              "enabled": false,
+              "preset": "",
+              "sharpen": 0.0,
+              "vignette": 0.0,
+              "zoom": 0.0
+            }
+          },
+          "mirror": {
+            "default": false,
+            "type": "boolean"
+          },
+          "model": {
+            "default": "",
+            "type": "string"
+          },
+          "output_format": {
+            "default": "",
+            "type": "string"
+          },
+          "quality": {
+            "$ref": "#/$defs/Quality",
+            "default": {
+              "mode": "",
+              "precision": "",
+              "preset": ""
+            }
+          },
+          "relighting": {
+            "$ref": "#/$defs/Relighting",
+            "default": {
+              "enabled": false,
+              "intensity": 0.0
+            }
+          },
+          "vcam_device": {
+            "default": "",
+            "type": "string"
+          },
+          "width": {
+            "default": 0,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "VoiceFx": {
+        "properties": {
+          "bass_boost": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "compression": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "enabled": {
+            "default": false,
+            "type": "boolean"
+          },
+          "gain": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "gate_threshold": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "preset": {
+            "default": "",
+            "type": "string"
+          },
+          "treble": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          },
+          "use_gpu": {
+            "default": false,
+            "type": "boolean"
+          },
+          "warmth": {
+            "default": 0.0,
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "api": {
+        "default": 0,
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "app": {
+        "$ref": "#/$defs/App",
+        "default": {
+          "auto_idle": false,
+          "autostart": false,
+          "check_updates": false,
+          "compute_focus": "",
+          "compute_gpu": 0,
+          "language": "",
+          "minimize_on_close": false
+        }
+      },
+      "audio": {
+        "$ref": "#/$defs/Audio",
+        "default": {
+          "devices": {
+            "inputs": [],
+            "outputs": []
+          },
+          "level_db": 0.0,
+          "mic": "",
+          "noise_engine": "",
+          "noise_intensity": 0.0,
+          "noise_removal": false,
+          "speaker": "",
+          "speaker_denoise": false,
+          "voice_fx": {
+            "bass_boost": 0.0,
+            "compression": 0.0,
+            "enabled": false,
+            "gain": 0.0,
+            "gate_threshold": 0.0,
+            "preset": "",
+            "treble": 0.0,
+            "use_gpu": false,
+            "warmth": 0.0
+          }
+        }
+      },
+      "cameras": {
+        "default": [],
+        "items": {
+          "$ref": "#/$defs/Camera"
+        },
+        "type": "array"
+      },
+      "engine": {
+        "$ref": "#/$defs/Engine",
+        "default": {
+          "features": [],
+          "gpu": {
+            "backend": "",
+            "name": "",
+            "precision": "",
+            "vram_mb": 0
+          },
+          "modes": [],
+          "name": "",
+          "platform": "",
+          "ready": false,
+          "version": ""
+        }
+      },
+      "hotkeys": {
+        "$ref": "#/$defs/Hotkeys",
+        "default": {
+          "enabled": false,
+          "status": {
+            "active": false,
+            "display": {},
+            "error": ""
+          },
+          "toggle_auto_frame": "",
+          "toggle_background": "",
+          "toggle_eye_contact": "",
+          "toggle_mic_noise": "",
+          "toggle_mirror": ""
+        }
+      },
+      "prepare": {
+        "$ref": "#/$defs/Prepare",
+        "default": {
+          "engines": [],
+          "needed": false,
+          "progress": 0.0
+        }
+      },
+      "recording": {
+        "$ref": "#/$defs/Recording",
+        "default": {
+          "error": "",
+          "has_audio": false,
+          "last_path": "",
+          "state": ""
+        }
+      },
+      "stats": {
+        "$ref": "#/$defs/Stats",
+        "default": {
+          "compiles_live": 0,
+          "cpu_pct": 0.0,
+          "gpu_pct": 0.0
+        }
+      },
+      "stream": {
+        "$ref": "#/$defs/Stream",
+        "default": {
+          "cpu_mode": false,
+          "engine_provider": "",
+          "fps": 0.0,
+          "height": 0,
+          "latency_ms": 0.0,
+          "running": false,
+          "vcam": {
+            "live": false,
+            "name": ""
+          },
+          "width": 0
+        }
+      },
+      "video": {
+        "$ref": "#/$defs/Video",
+        "default": {
+          "advanced": {
+            "ema_weight": 0.0,
+            "skip_interval": 0
+          },
+          "auto_frame": {
+            "enabled": false,
+            "mode": "",
+            "zoom": 0.0
+          },
+          "background": {
+            "blur_desaturate": 0.0,
+            "blur_dim": 0.0,
+            "blur_intensity": 0.0,
+            "edge": {
+              "blur_size": 0,
+              "dilate_size": 0,
+              "sigmoid_midpoint": 0.0,
+              "sigmoid_strength": 0.0
+            },
+            "edge_refine": false,
+            "enabled": false,
+            "image": "",
+            "mode": ""
+          },
+          "beauty": {
+            "denoise": 0.0,
+            "edge_darken": 0.0,
+            "enabled": false,
+            "enhance": 0.0,
+            "preset": "",
+            "sharpen": 0.0,
+            "skin_smooth": 0.0
+          },
+          "camera": "",
+          "eye_contact": {
+            "enabled": false,
+            "intensity": 0.0,
+            "mode": "",
+            "status": ""
+          },
+          "fps": 0,
+          "height": 0,
+          "lens": {
+            "distortion": 0.0,
+            "enabled": false,
+            "preset": "",
+            "sharpen": 0.0,
+            "vignette": 0.0,
+            "zoom": 0.0
+          },
+          "mirror": false,
+          "model": "",
+          "output_format": "",
+          "quality": {
+            "mode": "",
+            "precision": "",
+            "preset": ""
+          },
+          "relighting": {
+            "enabled": false,
+            "intensity": 0.0
+          },
+          "vcam_device": "",
+          "width": 0
+        }
+      }
+    },
+    "title": "EngineState",
+    "type": "object"
+  },
+  "Event": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "engine -> client, unsolicited (no id)",
+    "properties": {
+      "data": {
+        "default": null
+      },
+      "event": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "event"
+    ],
+    "title": "Event",
+    "type": "object"
+  },
+  "PatchOp": {
+    "$defs": {
+      "Op": {
+        "enum": [
+          "add",
+          "replace",
+          "remove"
+        ],
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+      "op": {
+        "$ref": "#/$defs/Op"
+      },
+      "path": {
+        "type": "string"
+      },
+      "value": true
+    },
+    "required": [
+      "op",
+      "path"
+    ],
+    "title": "PatchOp",
+    "type": "object"
+  },
+  "Request": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "client -> engine",
+    "properties": {
+      "id": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "method": {
+        "type": "string"
+      },
+      "params": {
+        "default": null
+      }
+    },
+    "required": [
+      "id",
+      "method"
+    ],
+    "title": "Request",
+    "type": "object"
+  },
+  "Response": {
+    "$defs": {
+      "ApiError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/ErrorCode"
+          },
+          "data": true,
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ErrorCode": {
+        "enum": [
+          "unauthorized",
+          "invalid_params",
+          "invalid_value",
+          "unsupported",
+          "busy",
+          "unavailable",
+          "not_ready",
+          "camera_error",
+          "internal"
+        ],
+        "type": "string"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "description": "engine -> client, answers exactly one request",
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ApiError"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "id": {
+        "format": "uint64",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "result": true
+    },
+    "required": [
+      "id"
+    ],
+    "title": "Response",
+    "type": "object"
+  },
+  "ServerMessage": {
+    "$defs": {
+      "ApiError": {
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/ErrorCode"
+          },
+          "data": true,
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ErrorCode": {
+        "enum": [
+          "unauthorized",
+          "invalid_params",
+          "invalid_value",
+          "unsupported",
+          "busy",
+          "unavailable",
+          "not_ready",
+          "camera_error",
+          "internal"
+        ],
+        "type": "string"
+      },
+      "Event": {
+        "description": "engine -> client, unsolicited (no id)",
+        "properties": {
+          "data": {
+            "default": null
+          },
+          "event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "type": "object"
+      },
+      "Response": {
+        "description": "engine -> client, answers exactly one request",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ApiError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "result": true
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "anyOf": [
+      {
+        "$ref": "#/$defs/Event"
+      },
+      {
+        "$ref": "#/$defs/Response"
+      }
+    ],
+    "description": "Any text frame the engine sends. A frame with an `event` key is an event, otherwise a response.",
+    "title": "ServerMessage"
+  },
+  "SettablePaths": [
+    {
+      "config_key": "video.camera_device",
+      "path": "/video/camera",
+      "setter": "switch_camera",
+      "type": "string"
+    },
+    {
+      "config_key": "video.width",
+      "max": 7680,
+      "min": 160,
+      "path": "/video/width",
+      "setter": "set_resolution",
+      "type": "int"
+    },
+    {
+      "config_key": "video.height",
+      "max": 4320,
+      "min": 120,
+      "path": "/video/height",
+      "setter": "set_resolution",
+      "type": "int"
+    },
+    {
+      "config_key": "video.fps",
+      "max": 60,
+      "min": 5,
+      "path": "/video/fps",
+      "setter": "set_fps",
+      "type": "int"
+    },
+    {
+      "config_key": "video.mirror",
+      "path": "/video/mirror",
+      "setter": "set_mirror",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.output_format",
+      "path": "/video/output_format",
+      "setter": "set_output_format",
+      "type": "enum",
+      "values": [
+        "YUY2",
+        "I420",
+        "NV12"
+      ]
+    },
+    {
+      "config_key": "video.vcam_device",
+      "path": "/video/vcam_device",
+      "setter": "set_vcam_device",
+      "type": "string"
+    },
+    {
+      "config_key": "video.model",
+      "path": "/video/model",
+      "setter": "set_model",
+      "type": "enum",
+      "values": [
+        "rvm",
+        "isnet",
+        "birefnet"
+      ]
+    },
+    {
+      "config_key": "mode_key",
+      "path": "/video/quality/mode",
+      "setter": "apply_mode_key",
+      "type": "enum",
+      "values": [
+        "quality",
+        "balanced",
+        "fast",
+        "auto"
+      ]
+    },
+    {
+      "config_key": "video.quality_preset",
+      "path": "/video/quality/preset",
+      "setter": "set_quality",
+      "type": "string"
+    },
+    {
+      "config_key": "video.ai_precision",
+      "path": "/video/quality/precision",
+      "setter": "set_precision",
+      "type": "enum",
+      "values": [
+        "fp16",
+        "fp32"
+      ]
+    },
+    {
+      "config_key": "video.background_removal",
+      "path": "/video/background/enabled",
+      "setter": "set_bg_removal",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.background_mode",
+      "path": "/video/background/mode",
+      "setter": "set_bg_mode",
+      "type": "enum",
+      "values": [
+        "blur",
+        "replace",
+        "remove"
+      ]
+    },
+    {
+      "config_key": "video.blur_intensity",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/background/blur_intensity",
+      "setter": "set_blur_intensity",
+      "type": "float"
+    },
+    {
+      "config_key": "video.blur_dim",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/background/blur_dim",
+      "setter": "set_blur_dim",
+      "type": "float"
+    },
+    {
+      "config_key": "video.blur_desaturate",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/background/blur_desaturate",
+      "setter": "set_blur_desaturate",
+      "type": "float"
+    },
+    {
+      "config_key": "video.edge.dilate_size",
+      "max": 15,
+      "min": 0,
+      "path": "/video/background/edge/dilate_size",
+      "setter": "set_edge_param(\"dilate_size\")",
+      "type": "int"
+    },
+    {
+      "config_key": "video.edge.blur_size",
+      "max": 25,
+      "min": 1,
+      "path": "/video/background/edge/blur_size",
+      "setter": "set_edge_param(\"blur_size\")",
+      "type": "int"
+    },
+    {
+      "config_key": "video.edge.sigmoid_strength",
+      "max": 40.0,
+      "min": 1.0,
+      "path": "/video/background/edge/sigmoid_strength",
+      "setter": "set_edge_param(...)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.edge.sigmoid_midpoint",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/background/edge/sigmoid_midpoint",
+      "setter": "set_edge_param(...)",
+      "type": "float"
+    },
+    {
+      "config_key": "premium_edge_refine",
+      "path": "/video/background/edge_refine",
+      "setter": "set_edge_refine",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.auto_frame",
+      "path": "/video/auto_frame/enabled",
+      "setter": "set_autoframe",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.auto_frame_zoom",
+      "max": 3.0,
+      "min": 1.0,
+      "path": "/video/auto_frame/zoom",
+      "setter": "set_autoframe_zoom",
+      "type": "float"
+    },
+    {
+      "config_key": "video.auto_frame_mode",
+      "path": "/video/auto_frame/mode",
+      "setter": "set_autoframe_mode",
+      "type": "enum",
+      "values": [
+        "center",
+        "stable"
+      ]
+    },
+    {
+      "config_key": "video.eye_contact",
+      "path": "/video/eye_contact/enabled",
+      "setter": "set_eye_contact",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.eye_contact_intensity",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/eye_contact/intensity",
+      "setter": "set_eye_contact_intensity",
+      "type": "float"
+    },
+    {
+      "config_key": "video.eye_contact_mode",
+      "path": "/video/eye_contact/mode",
+      "setter": "set_eye_contact_mode",
+      "type": "enum",
+      "values": [
+        "natural",
+        "gaze_lock"
+      ]
+    },
+    {
+      "config_key": "video.relighting",
+      "path": "/video/relighting/enabled",
+      "setter": "set_relighting",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.relighting_intensity",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/relighting/intensity",
+      "setter": "set_relighting_intensity",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.enabled",
+      "path": "/video/beauty/enabled",
+      "setter": "set_beautify",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.beauty.skin_smooth",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/beauty/skin_smooth",
+      "setter": "set_beautify_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.denoise",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/beauty/denoise",
+      "setter": "set_beautify_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.enhance",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/beauty/enhance",
+      "setter": "set_beautify_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.sharpen",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/beauty/sharpen",
+      "setter": "set_beautify_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.edge_darken",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/beauty/edge_darken",
+      "setter": "set_beautify_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "video.beauty.preset",
+      "path": "/video/beauty/preset",
+      "setter": "set_beautify_param(\"preset\")",
+      "type": "enum",
+      "values": [
+        "natural",
+        "broadcast",
+        "glamour",
+        "custom"
+      ]
+    },
+    {
+      "config_key": "video.lens_enabled",
+      "path": "/video/lens/enabled",
+      "setter": "set_lens",
+      "type": "bool"
+    },
+    {
+      "config_key": "video.lens_distortion",
+      "max": 1.0,
+      "min": -1.0,
+      "path": "/video/lens/distortion",
+      "setter": "set_lens_param(\"distortion\")",
+      "type": "float"
+    },
+    {
+      "config_key": "video.lens_zoom",
+      "max": 2.5,
+      "min": 1.0,
+      "path": "/video/lens/zoom",
+      "setter": "set_lens_param(\"zoom\")",
+      "type": "float"
+    },
+    {
+      "config_key": "video.lens_vignette",
+      "max": 1.0,
+      "min": -1.0,
+      "path": "/video/lens/vignette",
+      "setter": "set_lens_param(\"vignette\")",
+      "type": "float"
+    },
+    {
+      "config_key": "video.lens_sharpen",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/video/lens/sharpen",
+      "setter": "set_lens_param(\"sharpen\")",
+      "type": "float"
+    },
+    {
+      "config_key": "-",
+      "max": 0.5,
+      "min": 0.0,
+      "path": "/video/advanced/ema_weight",
+      "setter": "set_ema_weight",
+      "type": "float"
+    },
+    {
+      "config_key": "-",
+      "max": 10,
+      "min": 1,
+      "path": "/video/advanced/skip_interval",
+      "setter": "set_skip_interval",
+      "type": "int"
+    },
+    {
+      "config_key": "audio.mic_device",
+      "path": "/audio/mic",
+      "setter": "set_microphone",
+      "type": "string"
+    },
+    {
+      "config_key": "audio.speaker_device",
+      "path": "/audio/speaker",
+      "setter": "set_speaker_device",
+      "type": "string"
+    },
+    {
+      "config_key": "audio.noise_removal",
+      "path": "/audio/noise_removal",
+      "setter": "set_noise_removal",
+      "type": "bool"
+    },
+    {
+      "config_key": "audio.noise_intensity",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/audio/noise_intensity",
+      "setter": "set_noise_intensity",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.noise_engine",
+      "path": "/audio/noise_engine",
+      "setter": "set_noise_engine",
+      "type": "enum",
+      "values": [
+        "auto",
+        "rnnoise",
+        "deepfilter"
+      ]
+    },
+    {
+      "config_key": "audio.speaker_denoise",
+      "path": "/audio/speaker_denoise",
+      "setter": "set_speaker_denoise",
+      "type": "bool"
+    },
+    {
+      "config_key": "audio.voice_fx_enabled",
+      "path": "/audio/voice_fx/enabled",
+      "setter": "set_voice_fx_enabled",
+      "type": "bool"
+    },
+    {
+      "config_key": "audio.voice_fx_use_gpu",
+      "path": "/audio/voice_fx/use_gpu",
+      "setter": "set_voice_fx_use_gpu",
+      "type": "bool"
+    },
+    {
+      "config_key": "audio.voice_fx_preset",
+      "path": "/audio/voice_fx/preset",
+      "setter": "set_voice_fx_preset",
+      "type": "string"
+    },
+    {
+      "config_key": "audio.voice_fx_bass_boost",
+      "max": 1.0,
+      "min": -1.0,
+      "path": "/audio/voice_fx/bass_boost",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.voice_fx_treble",
+      "max": 1.0,
+      "min": -1.0,
+      "path": "/audio/voice_fx/treble",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.voice_fx_gain",
+      "max": 1.0,
+      "min": -1.0,
+      "path": "/audio/voice_fx/gain",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.voice_fx_warmth",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/audio/voice_fx/warmth",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.voice_fx_compression",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/audio/voice_fx/compression",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "audio.voice_fx_gate_threshold",
+      "max": 1.0,
+      "min": 0.0,
+      "path": "/audio/voice_fx/gate_threshold",
+      "setter": "set_voice_fx_param(name)",
+      "type": "float"
+    },
+    {
+      "config_key": "hotkeys.enabled",
+      "path": "/hotkeys/enabled",
+      "setter": "set_hotkeys_enabled",
+      "type": "bool"
+    },
+    {
+      "config_key": "hotkeys.toggle_background",
+      "path": "/hotkeys/toggle_background",
+      "setter": "set_hotkey_binding(name)",
+      "type": "string"
+    },
+    {
+      "config_key": "hotkeys.toggle_auto_frame",
+      "path": "/hotkeys/toggle_auto_frame",
+      "setter": "set_hotkey_binding(name)",
+      "type": "string"
+    },
+    {
+      "config_key": "hotkeys.toggle_eye_contact",
+      "path": "/hotkeys/toggle_eye_contact",
+      "setter": "set_hotkey_binding(name)",
+      "type": "string"
+    },
+    {
+      "config_key": "hotkeys.toggle_mirror",
+      "path": "/hotkeys/toggle_mirror",
+      "setter": "set_hotkey_binding(name)",
+      "type": "string"
+    },
+    {
+      "config_key": "hotkeys.toggle_mic_noise",
+      "path": "/hotkeys/toggle_mic_noise",
+      "setter": "set_hotkey_binding(name)",
+      "type": "string"
+    },
+    {
+      "config_key": "compute_gpu",
+      "max": 15,
+      "min": 0,
+      "path": "/app/compute_gpu",
+      "setter": "set_compute_gpu",
+      "type": "int"
+    },
+    {
+      "config_key": "compute_focus",
+      "path": "/app/compute_focus",
+      "setter": "set_compute_focus",
+      "type": "enum",
+      "values": [
+        "auto",
+        "gpu",
+        "cpu"
+      ]
+    },
+    {
+      "config_key": "auto_idle",
+      "path": "/app/auto_idle",
+      "setter": "set_auto_idle",
+      "type": "bool"
+    },
+    {
+      "config_key": "auto_start",
+      "path": "/app/autostart",
+      "setter": "config only",
+      "type": "bool"
+    },
+    {
+      "config_key": "minimize_on_close",
+      "path": "/app/minimize_on_close",
+      "setter": "config only",
+      "type": "bool"
+    },
+    {
+      "config_key": "check_for_updates",
+      "path": "/app/check_updates",
+      "setter": "config only",
+      "type": "bool"
+    },
+    {
+      "config_key": "language",
+      "path": "/app/language",
+      "setter": "config only",
+      "type": "enum",
+      "values": [
+        "en",
+        "pt-BR"
+      ]
+    }
+  ]
+}

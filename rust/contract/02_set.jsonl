@@ -1,0 +1,79 @@
+{"server": {}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"note": "rule 5: response first, then one patch, sender included"}
+{"conn": "a", "send": {"id": 2, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "a", "expect": {"id": 2, "result": {"ok": true, "applied": false}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/mirror", "value": false}]}}
+{"note": "rule 5: no change, ok and no patch"}
+{"conn": "a", "send": {"id": 3, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "a", "expect": {"id": 3, "result": {"ok": true, "applied": false}}}
+{"conn": "a", "expect_none": true, "within_ms": 300}
+{"note": "rule 2: never clamp, wrong type, unknown and read-only paths"}
+{"conn": "a", "send": {"id": 4, "method": "set", "params": {"path": "/video/lens/zoom", "value": 3}}}
+{"conn": "a", "expect": {"id": 4, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 5, "method": "set", "params": {"path": "/video/lens/zoom", "value": "2"}}}
+{"conn": "a", "expect": {"id": 5, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 6, "method": "set", "params": {"path": "/video/nope", "value": 1}}}
+{"conn": "a", "expect": {"id": 6, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 7, "method": "set", "params": {"path": "/stream/fps", "value": 1}}}
+{"conn": "a", "expect": {"id": 7, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 8, "method": "set", "params": {"path": 3}}}
+{"conn": "a", "expect": {"id": 8, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 9, "method": "set", "params": {"path": "/video/background/mode", "value": "Blur"}}}
+{"conn": "a", "expect": {"id": 9, "error": {"code": "invalid_value"}}}
+{"conn": "a", "expect_none": true, "within_ms": 300}
+{"note": "rule 3: integers"}
+{"conn": "a", "send": {"id": 10, "method": "set", "params": {"path": "/video/fps", "value": 24.0}}}
+{"conn": "a", "expect": {"id": 10, "result": {"ok": true, "applied": 24}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/fps", "value": 24}]}}
+{"conn": "a", "send": {"id": 11, "method": "set", "params": {"path": "/video/fps", "value": 24.5}}}
+{"conn": "a", "expect": {"id": 11, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 12, "method": "set", "params": {"path": "/video/fps", "value": 61}}}
+{"conn": "a", "expect": {"id": 12, "error": {"code": "invalid_value"}}}
+{"note": "enum"}
+{"conn": "a", "send": {"id": 13, "method": "set", "params": {"path": "/video/background/mode", "value": "replace"}}}
+{"conn": "a", "expect": {"id": 13, "result": {"ok": true, "applied": "replace"}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/background/mode", "value": "replace"}]}}
+{"note": "rule 8: width and height only together, as a real camera mode"}
+{"conn": "a", "send": {"id": 14, "method": "set", "params": {"path": "/video/width", "value": 1280}}}
+{"conn": "a", "expect": {"id": 14, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 15, "method": "set.many", "params": {"items": [{"path": "/video/width", "value": 640}]}}}
+{"conn": "a", "expect": {"id": 15, "error": {"code": "invalid_params", "data": {"index": 0}}}}
+{"conn": "a", "send": {"id": 16, "method": "set.many", "params": {"items": [{"path": "/video/width", "value": 641}, {"path": "/video/height", "value": 480}]}}}
+{"conn": "a", "expect": {"id": 16, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 17, "method": "set.many", "params": {"items": [{"path": "/video/width", "value": 640}, {"path": "/video/height", "value": 480}]}}}
+{"conn": "a", "expect": {"id": 17, "result": {"ok": true, "applied": [640, 480]}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/video/width", "value": 640}, {"op": "replace", "path": "/video/height", "value": 480}, {"op": "replace", "path": "/stream/width", "value": 640}, {"op": "replace", "path": "/stream/height", "value": 480}]}}}
+{"note": "rule 7: all or nothing, with the failing index"}
+{"conn": "a", "send": {"id": 18, "method": "set.many", "params": {"items": [{"path": "/video/mirror", "value": true}, {"path": "/video/lens/zoom", "value": 99}]}}}
+{"conn": "a", "expect": {"id": 18, "error": {"code": "invalid_value", "data": {"index": 1}}}}
+{"conn": "a", "expect_none": true, "within_ms": 300}
+{"conn": "a", "send": {"id": 19, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 19, "result": {"video": {"mirror": false}}}}
+{"note": "rule 7: a good batch is one patch"}
+{"conn": "a", "send": {"id": 20, "method": "set.many", "params": {"items": [{"path": "/video/mirror", "value": true}, {"path": "/video/background/blur_intensity", "value": 0.2}]}}}
+{"conn": "a", "expect": {"id": 20, "result": {"ok": true, "applied": [true, 0.2]}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/video/mirror", "value": true}, {"op": "replace", "path": "/video/background/blur_intensity", "value": 0.2}]}}}
+{"note": "rule 9: lens"}
+{"conn": "a", "send": {"id": 21, "method": "lens.preset", "params": {"name": "webcam"}}}
+{"conn": "a", "expect": {"id": 21, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/video/lens/distortion", "value": 0.45}, {"op": "replace", "path": "/video/lens/vignette", "value": -0.2}, {"op": "replace", "path": "/video/lens/sharpen", "value": 0.25}, {"op": "replace", "path": "/video/lens/preset", "value": "webcam"}]}}}
+{"conn": "a", "send": {"id": 22, "method": "set", "params": {"path": "/video/lens/sharpen", "value": 0.9}}}
+{"conn": "a", "expect": {"id": 22, "result": {"ok": true, "applied": 0.9}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/video/lens/sharpen", "value": 0.9}, {"op": "replace", "path": "/video/lens/preset", "value": "custom"}]}}}
+{"conn": "a", "send": {"id": 23, "method": "lens.preset", "params": {"name": "off"}}}
+{"conn": "a", "expect": {"id": 23, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/lens/preset", "value": "off"}]}}
+{"conn": "a", "send": {"id": 24, "method": "lens.preset", "params": {"name": "fisheye"}}}
+{"conn": "a", "expect": {"id": 24, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 25, "method": "set", "params": {"path": "/video/lens/enabled", "value": true}}}
+{"conn": "a", "expect": {"id": 25, "result": {"ok": true, "applied": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/lens/enabled", "value": true}]}}
+{"note": "rule 10: camera"}
+{"conn": "a", "send": {"id": 26, "method": "set", "params": {"path": "/video/camera", "value": "ghost"}}}
+{"conn": "a", "expect": {"id": 26, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 27, "method": "camera.select", "params": {"device": "dev1"}}}
+{"conn": "a", "expect": {"id": 27, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/camera", "value": "dev1"}]}}

@@ -1,0 +1,41 @@
+{"server": {}}
+{"note": "token in hello, state.get, a second hello is refused"}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1, "engine": "redcast-mock-engine", "version": "$any", "platform": "$any", "features": ["lens", "network_camera", "gpu_post", "compare"]}}}
+{"conn": "a", "send": {"id": 2, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 2, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 3, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 3, "result": {"api": 1, "video": {"camera": "dev0", "mirror": true, "background": {"enabled": false}, "lens": {"enabled": false, "preset": "custom"}}}}}
+{"close": "a"}
+{"sleep_ms": 150}
+{"note": "wrong token"}
+{"connect": "b"}
+{"conn": "b", "send": {"id": 1, "method": "hello", "params": {"api": 1, "token": "nope"}}}
+{"conn": "b", "expect": {"id": 1, "error": {"code": "unauthorized"}}}
+{"conn": "b", "expect_closed": true}
+{"note": "no token"}
+{"connect": "c"}
+{"conn": "c", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1}}}
+{"conn": "c", "expect": {"id": 1, "error": {"code": "unauthorized"}}}
+{"conn": "c", "expect_closed": true}
+{"note": "first message is not hello"}
+{"connect": "d"}
+{"conn": "d", "send": {"id": 1, "method": "state.get"}}
+{"conn": "d", "expect": {"id": 1, "error": {"code": "unauthorized"}}}
+{"conn": "d", "expect_closed": true}
+{"note": "api version"}
+{"connect": "e"}
+{"conn": "e", "send": {"id": 1, "method": "hello", "params": {"api": 2, "token": "$TOKEN"}}}
+{"conn": "e", "expect": {"id": 1, "error": {"code": "unsupported"}}}
+{"conn": "e", "expect_closed": true}
+{"note": "a browser or file:// page sends Origin and is refused before the websocket opens"}
+{"connect": "f", "origin": "null", "expect_status": 403}
+{"connect": "g", "origin": "http://evil.example", "expect_status": 403}
+{"note": "token as websocket subprotocol: hello needs no token"}
+{"connect": "h", "subprotocol_token": true}
+{"conn": "h", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1}}}
+{"conn": "h", "expect": {"id": 1, "result": {"api": 1}}}
+{"close": "h"}
+{"sleep_ms": 150}
+{"connect": "i", "subprotocol_token": false, "expect_status": 401}

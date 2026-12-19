@@ -1,0 +1,16 @@
+[package]
+name = "redcast-mock-engine"
+description = "A fake RedCast engine speaking API v1, for UI development and for the contract scripts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+redcast-proto = { path = "../redcast-proto" }
+redcast-synth = { path = "../redcast-synth" }
+serde.workspace = true
+serde_json.workspace = true
+tungstenite = "0.26"
+getrandom = "0.3"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }

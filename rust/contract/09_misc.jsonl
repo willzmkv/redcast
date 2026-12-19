@@ -1,0 +1,32 @@
+{"server": {}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "no.such.method"}}
+{"conn": "a", "expect": {"id": 2, "error": {"code": "unsupported"}}}
+{"conn": "a", "send_text": "not json"}
+{"conn": "a", "expect": {"id": 0, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 3, "method": "camera.select"}}
+{"conn": "a", "expect": {"id": 3, "error": {"code": "invalid_params"}}}
+{"conn": "a", "send": {"id": 4, "method": "background.image", "params": {"path": "notes.txt"}}}
+{"conn": "a", "expect": {"id": 4, "error": {"code": "invalid_value"}}}
+{"conn": "a", "send": {"id": 5, "method": "background.image", "params": {"path": "/home/u/pic.PNG"}}}
+{"conn": "a", "expect": {"id": 5, "result": {"ok": true, "image": "cache/pic.PNG"}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/background/image", "value": "cache/pic.PNG"}]}}
+{"conn": "a", "send": {"id": 6, "method": "logs.tail", "params": {"lines": 2}}}
+{"conn": "a", "expect": {"id": 6, "result": {"lines": ["$any", "$any"]}}}
+{"note": "config.reload brings settings back from disk: a changed setting returns to its saved value"}
+{"conn": "a", "send": {"id": 7, "method": "set", "params": {"path": "/video/mirror", "value": false}}}
+{"conn": "a", "expect": {"id": 7, "result": {"ok": true, "applied": false}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": [{"op": "replace", "path": "/video/mirror", "value": false}]}}
+{"conn": "a", "send": {"id": 8, "method": "config.reload"}}
+{"conn": "a", "expect": {"id": 8, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/video/mirror", "value": true}, {"op": "replace", "path": "/video/background/image", "value": ""}]}}}
+{"conn": "a", "send": {"id": 9, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 9, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 10, "method": "stream.stop"}}
+{"conn": "a", "expect": {"id": 10, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 11, "method": "shutdown"}}
+{"conn": "a", "expect": {"id": 11, "result": {"ok": true}}}
