@@ -18,9 +18,9 @@ from urllib.request import Request, urlopen
 from nvbroadcast.core.platform import running_in_flatpak
 
 
-LATEST_RELEASE_URL = "https://api.github.com/repos/Hkshoonya/nvidia-broadcast-linux/releases/latest"
+LATEST_RELEASE_URL = "https://api.github.com/repos/willzmkv/redcast/releases/latest"
 DEFAULT_CHECK_INTERVAL_SECONDS = 6 * 60 * 60
-SNAP_STORE_URL = "https://snapcraft.io/nvbroadcast"
+SNAP_STORE_URL = "https://github.com/willzmkv/redcast/releases"
 
 
 @dataclass(frozen=True)

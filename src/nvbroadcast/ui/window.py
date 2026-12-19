@@ -1065,7 +1065,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         self._model_selector.set_devices([
             {"name": "RVM - Person Matting (fastest)", "device": "rvm"},
             {"name": "IS-Net - General Objects", "device": "isnet"},
-            {"name": "BiRefNet - Best Quality (heavy, CPU fallback)", "device": "birefnet"},
+            {"name": "BiRefNet - Best Quality (NVIDIA GPU; very slow on CPU)", "device": "birefnet"},
         ])
         self._model_selector.set_sensitive(False)
         self._model_selector.set_selected_index(0)
@@ -1078,6 +1078,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             {"name": "fp16 - Faster, near-identical quality (AMD GPU)", "device": "fp16"},
         ])
         self._precision_selector.set_sensitive(False)
+        self._precision_selector.set_visible(False)   # shown only with an AMD GPU engine
         self._precision_selector.set_selected_index(0)
         self._precision_selector.connect("device-changed", self._on_precision_changed)
         bg_card.append(self._precision_selector)
@@ -3444,6 +3445,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             self._model_selector.set_selected_index(model_map[v.model])
         self._precision_selector.set_selected_index(
             1 if getattr(v, "ai_precision", "fp32") == "fp16" else 0)
+        self._precision_selector.set_visible(bool(self._app._amd_gpu_inference()))
 
         # Quality preset (0=perf, 1=balanced, 2=quality, 3=ultra)
         quality_map = {"performance": 0, "balanced": 1, "quality": 2, "ultra": 3}
@@ -3638,7 +3640,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
             developer_name="willzmkv",
             website="https://github.com/willzmkv/redcast",
             support_url="https://github.com/sponsors/Hkshoonya",
-            issue_url="https://github.com/Hkshoonya/nvidia-broadcast-linux/issues",
+            issue_url="https://github.com/willzmkv/redcast/issues",
             license_type=Gtk.License.GPL_3_0,
             copyright=("Copyright (c) 2026 willzmkv (RedCast changes). "
                        "Copyright (c) 2026 doczeus (original NV Broadcast)."),

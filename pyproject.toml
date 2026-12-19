@@ -55,8 +55,9 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://nvbroadcast.com"
-Repository = "https://github.com/Hkshoonya/nvidia-broadcast-linux"
-Issues = "https://github.com/Hkshoonya/nvidia-broadcast-linux/issues"
+Repository = "https://github.com/willzmkv/redcast"
+Issues = "https://github.com/willzmkv/redcast/issues"
+Upstream = "https://github.com/Hkshoonya/nvidia-broadcast-linux"
 
 [project.optional-dependencies]
 dev = ["pytest>=9.0.3", "jsonschema==4.26.0"]

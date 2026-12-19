@@ -753,6 +753,13 @@ else
     echo "Core packages and ${SELECTED_RUNTIME_VARIANT} runtime installed."
 fi
 
+# RedCast: AMD GPU acceleration (Vulkan compositing, optional ROCm engines). Never fatal.
+if [ "$SELECTED_RUNTIME_VARIANT" = "cpu" ] && [ -x "$SCRIPT_DIR/scripts/install_amd_gpu.sh" ]; then
+    echo ""
+    echo "Checking AMD GPU acceleration..."
+    "$SCRIPT_DIR/scripts/install_amd_gpu.sh" "$VENV_DIR" ||         echo "WARNING: AMD GPU setup did not complete; RedCast will use the CPU."
+fi
+
 # Verify critical Python packages
 echo ""
 echo "Verifying core dependencies..."
