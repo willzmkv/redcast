@@ -135,6 +135,13 @@ _MODE_QUALITY_PRESETS = {
 }
 
 
+_AMD_GPU_MODE_QUALITY_PRESETS = {
+    "vulkan_quality": "quality",
+    "vulkan_balanced": "balanced",
+    "vulkan_fast": "performance",
+}
+
+
 class NVBroadcastApp(Adw.Application):
     def __init__(self):
         super().__init__(
@@ -1997,11 +2004,11 @@ class NVBroadcastApp(Adw.Application):
             isinstance(snapshot, tuple) and len(snapshot) == 2
             and isinstance(snapshot[1], dict) and "has_vulkan" in snapshot[1]
         ):
-            return bool(snapshot[1]["has_vulkan"])
+            return bool(snapshot[1]["has_vulkan"] or snapshot[1].get("has_amd_inference"))
         try:
             from nvbroadcast.core.config import detect_system_capabilities
             caps = detect_system_capabilities(self.config.compute_gpu, probe_cuda=False)
-            return bool(caps.get("has_vulkan"))
+            return bool(caps.get("has_vulkan") or caps.get("has_amd_inference"))
         except Exception:
             return False
 
@@ -2034,6 +2041,10 @@ class NVBroadcastApp(Adw.Application):
             else:
                 preferred = ["cuda_balanced", "cuda_perf", "doczeus"]
             preferred.extend(["cpu_quality", "cpu_light", "cpu_low"])
+        elif caps.get("has_amd_inference"):
+            # RedCast: AMD GPU runs the matting network (MIGraphX) at full quality.
+            preferred = ["vulkan_quality", "vulkan_balanced", "vulkan_fast",
+                         "cpu_light", "cpu_quality", "cpu_low"]
         elif caps.get("has_vulkan"):
             # RedCast: AMD / Intel GPU without CUDA.
             preferred = ["vulkan_balanced", "vulkan_quality", "vulkan_fast",
@@ -2087,7 +2098,18 @@ class NVBroadcastApp(Adw.Application):
 
     def _mode_quality_preset(self, mode_key: str) -> str | None:
         """Return the expected RVM quality preset for a stable named mode."""
+        if mode_key in _VULKAN_AUTO_MODES and self._amd_gpu_inference():
+            # The GPU runs the network, so no preset is held back for CPU cost.
+            return _AMD_GPU_MODE_QUALITY_PRESETS[mode_key]
         return _MODE_QUALITY_PRESETS.get(mode_key)
+
+    @staticmethod
+    def _amd_gpu_inference() -> bool:
+        try:
+            from nvbroadcast.video.amd_ep import gpu_inference_available
+            return bool(gpu_inference_available())
+        except Exception:
+            return False
 
     def _profile_infer_height(
         self,
@@ -2119,7 +2141,7 @@ class NVBroadcastApp(Adw.Application):
         # RedCast: Vulkan modes (AMD / Intel) still run the matting network on the
         # CPU. Measured on a Ryzen 7 5825U + Vega 8 at 720p capture, 720p inference
         # gave ~6 fps while 360p / 270p reach ~30 fps, so cap the inference height.
-        if self.config.compositing == "vulkan":
+        if self.config.compositing == "vulkan" and not self._amd_gpu_inference():
             infer_h = min(infer_h, _VULKAN_INFER_HEIGHT_CAP.get(profile_name, 360))
         return infer_h
 

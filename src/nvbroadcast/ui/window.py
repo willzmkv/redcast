@@ -706,6 +706,8 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
                 self._preview_restore_position = preview_position
             self._responsive_preview_position = preview_position
             self._set_tiny_preview(tiny_preview)
+            if not compact and preview_position == 450:
+                preview_position = self._desktop_preview_position()
             paned.set_position(40 if self._hide_btn.get_active() else preview_position)
 
         def reconcile_layout(*_args):
@@ -727,6 +729,7 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
         if self._responsive_breakpoints:
             self.connect("notify::current-breakpoint", reconcile_layout)
             self.connect("map", reconcile_layout)
+            self.connect("notify::default-height", reconcile_layout)
             for breakpoint, _compact, _position in breakpoints:
                 breakpoint.connect("apply", reconcile_layout)
                 breakpoint.connect("unapply", reconcile_layout)
@@ -2323,6 +2326,11 @@ class NVBroadcastWindow(Adw.ApplicationWindow):
 
     def _on_model_changed(self, selector, model):
         self._app.set_model(model)
+
+    def _desktop_preview_position(self) -> int:
+        """Preview height for the desktop layout: half the window on tall windows."""
+        height = self.get_height() or self.get_default_size()[1]
+        return max(450, int(height * 0.5)) if height > 0 else 450
 
     def _on_precision_changed(self, selector, precision):
         self._app.set_precision(precision)

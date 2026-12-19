@@ -11,6 +11,7 @@ still compiling for the first time.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -106,6 +107,8 @@ class MigraphxRvmSession:
 
     # ORT-session surface used by the RVM backend
     def get_providers(self):
+        if self._last_provider == "CPUExecutionProvider":
+            return ["CPUExecutionProvider"]
         return [self._last_provider, "CPUExecutionProvider"]
 
     def get_inputs(self):
@@ -164,6 +167,8 @@ class MigraphxRvmSession:
                      self._precision, str(meta)],
                     env=amd_ep.child_env(self._gfx), capture_output=True, text=True,
                     timeout=amd_ep._MODEL_PROBE_TIMEOUT_S,
+                    # Compiling uses every core; stay below the live pipeline.
+                    preexec_fn=(lambda: os.nice(15)) if hasattr(os, "nice") else None,
                 )
                 if "REDCAST_MIGRAPHX_OK" not in done.stdout:
                     raise RuntimeError(f"code {done.returncode}: {done.stderr.strip()[-200:]}")
@@ -192,11 +197,7 @@ class MigraphxRvmSession:
 
 def rvm_gpu_enabled() -> bool:
     """True when RVM should run on a ROCm GPU through MIGraphX."""
-    import os
-
-    if os.environ.get("REDCAST_AMD_EP", "1") == "0":
-        return False
-    return amd_ep.migraphx_usable()[0]
+    return amd_ep.gpu_inference_available()
 
 
 if __name__ == "__main__":

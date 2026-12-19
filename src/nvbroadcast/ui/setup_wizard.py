@@ -321,7 +321,8 @@ class SetupWizard(Adw.Window):
         available = True
         reason = ""
         needs_gpu = mode["needs_gl"] or mode["needs_cupy"]
-        if mode["compositing"] == "vulkan" and not caps.get("has_vulkan"):
+        if mode["compositing"] == "vulkan" and not (
+                caps.get("has_vulkan") or caps.get("has_amd_inference")):
             available = False
             reason = " [needs a Vulkan GPU]"
         elif needs_gpu and not caps["has_nvidia"]:
@@ -349,6 +350,8 @@ class SetupWizard(Adw.Window):
             gpu_text = f"GPU: {caps['gpu_name']} ({caps['gpu_vram_mb']} MB)"
         elif caps.get("has_vulkan"):
             gpu_text = f"GPU: {caps['vulkan_name']} (Vulkan)"
+        elif caps.get("has_amd_inference"):
+            gpu_text = "GPU: AMD (ROCm)"
         else:
             gpu_text = "GPU: None detected"
         self._system_gpu_label.set_text(gpu_text)

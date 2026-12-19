@@ -699,6 +699,7 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
         "has_gl_compositor": False,
         "has_cupy": False,
         "has_vulkan": False,
+        "has_amd_inference": False,
         "vulkan_name": "",
         "recommended_mode": "auto",
         "recommended_resolved_mode": "cpu_quality",
@@ -762,6 +763,14 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
     except Exception:
         pass
 
+    # RedCast: ROCm (MIGraphX) neural inference on an AMD GPU.
+    if not caps["has_nvidia"]:
+        try:
+            from nvbroadcast.video.amd_ep import gpu_inference_available
+            caps["has_amd_inference"] = bool(gpu_inference_available())
+        except Exception:
+            pass
+
     # Auto-recommend based on hardware
     if caps["has_nvidia"]:
         if caps["has_cupy"]:
@@ -772,6 +781,9 @@ def detect_system_capabilities(device_id: int = 0, *, probe_cuda: bool = True) -
             caps["recommended_resolved_mode"] = "gpu_balanced"  # Can install GL
         else:
             caps["recommended_resolved_mode"] = "cpu_quality"
+    elif caps["has_amd_inference"] and not caps["has_linux_arm64"]:
+        # AMD GPU runs the matting network itself: full-quality GPU mode.
+        caps["recommended_resolved_mode"] = "vulkan_quality"
     elif caps["has_vulkan"] and caps["cpu_cores"] >= 4 and not caps["has_linux_arm64"]:
         # No CUDA: Vulkan compositing (AMD / Intel) beats pure CPU at the same quality.
         caps["recommended_resolved_mode"] = "vulkan_balanced"

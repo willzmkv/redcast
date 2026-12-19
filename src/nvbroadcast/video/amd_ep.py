@@ -7,6 +7,7 @@ and the verdict is cached on disk per (onnxruntime build, gfx target).
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
@@ -64,6 +65,7 @@ def _cache_dir() -> Path:
     return path
 
 
+@functools.lru_cache(maxsize=1)
 def detect_gfx() -> str:
     """Return the first AMD gfx target reported by rocminfo ('' if none)."""
     exe = shutil.which("rocminfo") or "/opt/rocm/bin/rocminfo"
@@ -91,6 +93,14 @@ def apply_hsa_override(gfx: str) -> None:
     override = _HSA_OVERRIDES.get(gfx)
     if override:
         os.environ.setdefault("HSA_OVERRIDE_GFX_VERSION", override)
+
+
+@functools.lru_cache(maxsize=1)
+def gpu_inference_available() -> bool:
+    """True when neural inference can run on a ROCm GPU through MIGraphX."""
+    if os.environ.get("REDCAST_AMD_EP", "1") == "0":
+        return False
+    return migraphx_usable()[0]
 
 
 def migraphx_usable() -> tuple[bool, str]:

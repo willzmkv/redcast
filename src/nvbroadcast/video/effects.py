@@ -723,6 +723,13 @@ class _RVMBackend:
                 use_tensorrt=False,
                 cpu_only=self._cpu_only,
             )
+            if self.session.get_providers()[0] == "CPUExecutionProvider":
+                # AMD: run RVM on the GPU via MIGraphX (static-shape copies are
+                # compiled in the background; the CPU session covers the gap).
+                from nvbroadcast.video import amd_rvm
+                if amd_rvm.rvm_gpu_enabled():
+                    self.session = amd_rvm.MigraphxRvmSession(
+                        str(base_model_path), self.session)
         except Exception as exc:
             if self._cpu_only or not self._is_cuda_runtime_error(exc):
                 raise
@@ -733,13 +740,6 @@ class _RVMBackend:
                 base_model_path, self._gpu_index, cpu_only=True,
             )
             print(f"[NV Broadcast] RVM GPU initialization failed; using CPU fallback: {exc}", flush=True)
-
-        if self.session.get_providers()[0] == "CPUExecutionProvider":
-            # AMD: run RVM on the GPU via MIGraphX (static-shape copies are
-            # compiled in the background; the CPU session covers the gap).
-            from nvbroadcast.video import amd_rvm
-            if amd_rvm.rvm_gpu_enabled():
-                self.session = amd_rvm.MigraphxRvmSession(str(base_model_path), self.session)
 
         cpu_fallback = not self._cpu_only and self.session.get_providers() == ["CPUExecutionProvider"]
         self._trt_disabled = cpu_fallback

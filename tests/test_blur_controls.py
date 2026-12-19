@@ -289,6 +289,7 @@ class BackgroundControlSensitivityTests(unittest.TestCase):
             "_bg_image_picker",
             "_quality_selector",
             "_model_selector",
+            "_precision_selector",
             "_edge_dilate",
             "_edge_blur",
             "_edge_strength",
@@ -341,6 +342,7 @@ class BackgroundControlSensitivityTests(unittest.TestCase):
                 for control in (
                     window._quality_selector,
                     window._model_selector,
+                    window._precision_selector,
                     window._edge_dilate,
                     window._edge_blur,
                     window._edge_strength,
