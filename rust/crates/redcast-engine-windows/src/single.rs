@@ -95,6 +95,76 @@ pub(crate) fn to_probability(alpha: &mut [f32]) {
     }
 }
 
+/// A matte of 1024x1024 squeezed onto the frame is soft and blobby: its edge sits somewhere in a band around the real
+/// outline. The guided filter (He et al.) fits, in every neighbourhood, a line from the picture's brightness to the
+/// matte, so the matte follows the picture's own edges and the band closes around them. Computed on a half-size copy
+/// (the "fast" variant) and applied at full size. Not part of the original app.
+pub(crate) fn guided_filter(rgba: &[u8], alpha: &mut [f32], w: usize, h: usize) {
+    const S: usize = 2;
+    const EPS: f32 = 1e-3;
+    let (sw, sh) = (w.div_ceil(S), h.div_ceil(S));
+    let luma = |i: usize| {
+        (0.299 * rgba[i * 4] as f32
+            + 0.587 * rgba[i * 4 + 1] as f32
+            + 0.114 * rgba[i * 4 + 2] as f32)
+            / 255.0
+    };
+    // half-size guide and matte: the mean of each block
+    let (mut gi, mut gp) = (vec![0.0f32; sw * sh], vec![0.0f32; sw * sh]);
+    for y in 0..sh {
+        for x in 0..sw {
+            let (mut si, mut sp, mut n) = (0.0, 0.0, 0.0);
+            for yy in (y * S)..((y + 1) * S).min(h) {
+                for xx in (x * S)..((x + 1) * S).min(w) {
+                    let i = yy * w + xx;
+                    si += luma(i);
+                    sp += alpha[i];
+                    n += 1.0;
+                }
+            }
+            gi[y * sw + x] = si / n;
+            gp[y * sw + x] = sp / n;
+        }
+    }
+    // the window has to reach across the band the matte is unsure about, or the fit sees a flat patch and keeps it
+    let r = ((h / 16).max(8) / S).max(1);
+    let n = sw * sh;
+    let (mut tmp, mut buf) = (vec![0.0f32; n], vec![0.0f32; n]);
+    let mut blur = |src: &[f32]| -> Vec<f32> {
+        crate::effects::box_blur_plane(src, sw, sh, r, &mut tmp, &mut buf);
+        buf.clone()
+    };
+    let mean_i = blur(&gi);
+    let mean_p = blur(&gp);
+    let ii: Vec<f32> = gi.iter().map(|v| v * v).collect();
+    let ip: Vec<f32> = gi.iter().zip(&gp).map(|(i, p)| i * p).collect();
+    let corr_i = blur(&ii);
+    let corr_ip = blur(&ip);
+    let (mut ca, mut cb) = (vec![0.0f32; n], vec![0.0f32; n]);
+    for k in 0..n {
+        let var = corr_i[k] - mean_i[k] * mean_i[k];
+        let cov = corr_ip[k] - mean_i[k] * mean_p[k];
+        ca[k] = cov / (var + EPS);
+        cb[k] = mean_p[k] - ca[k] * mean_i[k];
+    }
+    let ma = blur(&ca);
+    let mb = blur(&cb);
+    // apply at full size: bilinear a and b, the full-size guide
+    let xs: Vec<_> = (0..w).map(|x| taps(x, w, sw)).collect();
+    for y in 0..h {
+        let (y0, y1, wy) = taps(y, h, sh);
+        for (x, &(x0, x1, wx)) in xs.iter().enumerate() {
+            let at = |m: &[f32]| {
+                let top = m[y0 * sw + x0] * (1.0 - wx) + m[y0 * sw + x1] * wx;
+                let bot = m[y1 * sw + x0] * (1.0 - wx) + m[y1 * sw + x1] * wx;
+                top * (1.0 - wy) + bot * wy
+            };
+            let i = y * w + x;
+            alpha[i] = (at(&ma) * luma(i) + at(&mb)).clamp(0.0, 1.0);
+        }
+    }
+}
+
 pub struct SingleMatter {
     session: Session,
     input: String,
@@ -207,7 +277,13 @@ impl SingleWorker {
                     };
                     let t = Instant::now();
                     match matter.matte(&frame.rgba, frame.width as usize, frame.height as usize) {
-                        Ok(alpha) => {
+                        Ok(mut alpha) => {
+                            guided_filter(
+                                &frame.rgba,
+                                &mut alpha,
+                                frame.width as usize,
+                                frame.height as usize,
+                            );
                             s2.infer_x10.store(
                                 (t.elapsed().as_secs_f64() * 10_000.0) as u64,
                                 Ordering::Relaxed,
@@ -326,5 +402,82 @@ mod tests {
         let mut p = vec![0.0, 0.3, 1.0];
         to_probability(&mut p);
         assert_eq!(p, vec![0.0, 0.3, 1.0]);
+    }
+
+    #[test]
+    fn the_guided_filter_pulls_a_wide_soft_matte_onto_the_real_edge() {
+        // a bright person (a disc) on a dark room; the "network" matte is the same disc with a soft edge about 7% of
+        // the picture height wide, the kind a 1024x1024 squeezed single-frame model gives
+        let (w, h) = (320usize, 180usize);
+        let (cx, cy, rad) = (160.0f32, 90.0f32, 50.0f32);
+        let dist = |x: usize, y: usize| ((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+        let mut rgba = vec![255u8; w * h * 4];
+        let mut alpha = vec![0.0f32; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let d = dist(x, y);
+                let v = if d < rad { 200u8 } else { 40u8 };
+                let o = (y * w + x) * 4;
+                rgba[o] = v;
+                rgba[o + 1] = v;
+                rgba[o + 2] = v;
+                alpha[y * w + x] = (0.5 - (d - rad) / 14.0).clamp(0.0, 1.0);
+            }
+        }
+        // what the engine does next with every matte: the edge curve (sigmoid, as in the Edge settings)
+        let steepen = |a: &[f32]| {
+            let mut a = a.to_vec();
+            let e = crate::effects::Edge {
+                dilate: 0,
+                blur: 0,
+                strength: 14.0,
+                midpoint: 0.45,
+            };
+            crate::effects::refine_alpha(&mut a, w, h, &e);
+            a
+        };
+        // width of the partly transparent band along the row through the centre, both edges together
+        let band = |a: &[f32]| {
+            (0..w)
+                .filter(|x| (0.1..0.9).contains(&a[90 * w + x]))
+                .count()
+        };
+        let before = band(&steepen(&alpha));
+        guided_filter(&rgba, &mut alpha, w, h);
+        let after = steepen(&alpha);
+        assert!(
+            before >= 8,
+            "the test matte should start with a visible band: {before}"
+        );
+        assert!(
+            band(&after) * 2 <= before,
+            "the band did not close: {before} -> {} px",
+            band(&after)
+        );
+        // and it sits on the real edge: well inside the disc is solid, well outside is empty
+        assert!(after[90 * w + (160 + 30)] > 0.95, "inside");
+        assert!(after[90 * w + (160 + 70)] < 0.05, "outside");
+        let right = (160..w).find(|x| after[90 * w + x] < 0.5).unwrap();
+        assert!(
+            (right as f32 - (cx + rad)).abs() <= 3.0,
+            "edge at {right}, true {}",
+            cx + rad
+        );
+    }
+
+    #[test]
+    fn the_guided_filter_is_cheap_enough_for_the_worker_at_720p() {
+        let (w, h) = (1280usize, 720usize);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|i| [(i % 251) as u8, (i % 241) as u8, (i % 239) as u8, 255])
+            .collect();
+        let mut alpha: Vec<f32> = (0..w * h).map(|i| ((i % w) as f32 / w as f32)).collect();
+        let t = std::time::Instant::now();
+        for _ in 0..5 {
+            guided_filter(&rgba, &mut alpha, w, h);
+        }
+        let ms = t.elapsed().as_secs_f64() * 1000.0 / 5.0;
+        println!("guided filter at 1280x720: {ms:.1} ms");
+        assert!(ms < 150.0, "too slow for the worker: {ms:.1} ms");
     }
 }
