@@ -3593,7 +3593,10 @@ class VideoEffects:
                 self._latest_final_matte_size = (width, height)
 
         # Fused CUDA kernel path (DocZeus/Killer) — single GPU pass
-        if self._gpu_fused_active():
+        # On the AMD GPU path only Blur is device-resident; Remove/Replace
+        # mattes stay on the CPU helpers and use the GPU just for the blend.
+        if self._gpu_fused_active() and (
+                not self._gpu_post or self._bg_mode == "blur"):
             result = self._composite_fused(
                 frame, alpha, width, height, mirror=mirror, source_alpha=source_alpha)
             if result is not None:
