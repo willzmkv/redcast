@@ -1,0 +1,442 @@
+//! Matte refinement and compositing, on the CPU. This is the *reference* implementation: simple, readable, and the
+//! thing a GPU version (wgpu) has to match. Nothing here knows about cameras or inference.
+
+use redcast_proto::state::EngineState;
+use redcast_server::Frame;
+use std::sync::Arc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Blur,
+    Replace,
+    Remove,
+}
+
+/// A decoded background picture (RGBA8).
+#[derive(Debug, Clone)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Edge {
+    /// widens the person mask by about this many pixels (0 = off)
+    pub dilate: u32,
+    /// softens the edge by about this many pixels (0 = off)
+    pub blur: u32,
+    /// steepness of the edge curve
+    pub strength: f32,
+    /// where the curve crosses 0.5 (lower keeps more of the person)
+    pub midpoint: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Effects {
+    pub background: bool,
+    pub mode: Mode,
+    /// 0..1
+    pub blur: f32,
+    /// 0..1, darkens the blurred background
+    pub dim: f32,
+    /// 0..1, removes colour from the blurred background
+    pub desaturate: f32,
+    pub edge: Edge,
+    pub mirror: bool,
+    /// RVM `downsample_ratio`: lower is faster and coarser
+    pub ratio: f32,
+    pub image: Option<Arc<Image>>,
+}
+
+impl Effects {
+    pub fn from_state(st: &EngineState, image: Option<Arc<Image>>) -> Effects {
+        let bg = &st.video.background;
+        Effects {
+            background: bg.enabled,
+            mode: match bg.mode.as_str() {
+                "replace" => Mode::Replace,
+                "remove" => Mode::Remove,
+                _ => Mode::Blur,
+            },
+            blur: bg.blur_intensity as f32,
+            dim: bg.blur_dim as f32,
+            desaturate: bg.blur_desaturate as f32,
+            edge: Edge {
+                dilate: bg.edge.dilate_size.max(0) as u32,
+                blur: bg.edge.blur_size.max(0) as u32,
+                strength: bg.edge.sigmoid_strength as f32,
+                midpoint: bg.edge.sigmoid_midpoint as f32,
+            },
+            mirror: st.video.mirror,
+            ratio: match st.video.quality.mode.as_str() {
+                "fast" => 0.25,
+                "balanced" => 0.375,
+                "quality" => 0.5,
+                _ => 0.375,
+            },
+            image,
+        }
+    }
+
+    /// Whether the neural network has to run for this frame.
+    pub fn needs_matte(&self) -> bool {
+        self.background
+    }
+}
+
+fn sigmoid(x: f32) -> f32 {
+    1.0 / (1.0 + (-x).exp())
+}
+
+/// Box blur of one plane, radius `r`, edges clamped. Separable, running sums.
+fn box_blur_plane(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], dst: &mut [f32]) {
+    if r == 0 {
+        dst.copy_from_slice(src);
+        return;
+    }
+    let n = (2 * r + 1) as f32;
+    for y in 0..h {
+        let row = &src[y * w..(y + 1) * w];
+        let out = &mut tmp[y * w..(y + 1) * w];
+        let mut sum = row[0] * r as f32;
+        for i in 0..=r {
+            sum += row[i.min(w - 1)];
+        }
+        for x in 0..w {
+            out[x] = sum / n;
+            sum += row[(x + r + 1).min(w - 1)] - row[x.saturating_sub(r)];
+        }
+    }
+    for x in 0..w {
+        let mut sum = tmp[x] * r as f32;
+        for i in 0..=r {
+            sum += tmp[i.min(h - 1) * w + x];
+        }
+        for y in 0..h {
+            dst[y * w + x] = sum / n;
+            sum += tmp[(y + r + 1).min(h - 1) * w + x] - tmp[y.saturating_sub(r) * w + x];
+        }
+    }
+}
+
+fn max_filter(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], dst: &mut [f32]) {
+    for y in 0..h {
+        for x in 0..w {
+            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
+            tmp[y * w + x] = src[y * w + a..=y * w + b]
+                .iter()
+                .cloned()
+                .fold(0.0, f32::max);
+        }
+    }
+    for y in 0..h {
+        let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
+        for x in 0..w {
+            let mut m = 0.0f32;
+            for yy in a..=b {
+                m = m.max(tmp[yy * w + x]);
+            }
+            dst[y * w + x] = m;
+        }
+    }
+}
+
+/// Sharpen the matte edge with a sigmoid, then widen and soften it (the `edge` settings).
+pub fn refine_alpha(alpha: &mut [f32], w: usize, h: usize, e: &Edge) {
+    let (k, mid) = (e.strength, e.midpoint);
+    let (s0, s1) = (sigmoid(k * (0.0 - mid)), sigmoid(k * (1.0 - mid)));
+    let scale = 1.0 / (s1 - s0).max(1e-6);
+    for a in alpha.iter_mut() {
+        *a = ((sigmoid(k * (*a - mid)) - s0) * scale).clamp(0.0, 1.0);
+    }
+    let mut tmp = vec![0.0; w * h];
+    let mut out = vec![0.0; w * h];
+    if e.dilate > 0 {
+        max_filter(
+            alpha,
+            w,
+            h,
+            (e.dilate / 2).max(1) as usize,
+            &mut tmp,
+            &mut out,
+        );
+        alpha.copy_from_slice(&out);
+    }
+    if e.blur > 0 {
+        box_blur_plane(
+            alpha,
+            w,
+            h,
+            (e.blur / 2).max(1) as usize,
+            &mut tmp,
+            &mut out,
+        );
+        alpha.copy_from_slice(&out);
+    }
+}
+
+/// The blurred, dimmed, desaturated background at 1/`f` size (RGB, 0..255).
+fn blurred_background(frame: &Frame, f: usize, fx: &Effects) -> (Vec<f32>, usize, usize) {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let (sw, sh) = ((w / f).max(1), (h / f).max(1));
+    let mut planes = vec![vec![0.0f32; sw * sh]; 3];
+    for sy in 0..sh {
+        let (y0, y1) = (sy * h / sh, ((sy + 1) * h / sh).max(sy * h / sh + 1).min(h));
+        for sx in 0..sw {
+            let (x0, x1) = (sx * w / sw, ((sx + 1) * w / sw).max(sx * w / sw + 1).min(w));
+            let mut acc = [0.0f32; 3];
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = (y * w + x) * 4;
+                    acc[0] += frame.rgba[i] as f32;
+                    acc[1] += frame.rgba[i + 1] as f32;
+                    acc[2] += frame.rgba[i + 2] as f32;
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as f32;
+            for c in 0..3 {
+                planes[c][sy * sw + sx] = acc[c] / n;
+            }
+        }
+    }
+    // radius in full-size pixels grows with the setting; three box passes approximate a gaussian
+    let radius = ((2.0 + fx.blur * 38.0) / f as f32).round().max(1.0) as usize;
+    let (mut tmp, mut dst) = (vec![0.0; sw * sh], vec![0.0; sw * sh]);
+    for p in &mut planes {
+        for _ in 0..3 {
+            box_blur_plane(p, sw, sh, radius, &mut tmp, &mut dst);
+            p.copy_from_slice(&dst);
+        }
+    }
+    let mut out = vec![0.0f32; sw * sh * 3];
+    let keep = 1.0 - fx.dim * 0.8;
+    for i in 0..sw * sh {
+        let (r, g, b) = (planes[0][i], planes[1][i], planes[2][i]);
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        for (c, v) in [r, g, b].into_iter().enumerate() {
+            out[i * 3 + c] = (v + (luma - v) * fx.desaturate) * keep;
+        }
+    }
+    (out, sw, sh)
+}
+
+/// Cover-fit `img` to `w`x`h` (no distortion, centred crop), nearest neighbour.
+fn cover(img: &Image, w: usize, h: usize) -> Vec<u8> {
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let scale = (w as f32 / iw as f32).max(h as f32 / ih as f32);
+    let (ox, oy) = (
+        (iw as f32 * scale - w as f32) / 2.0,
+        (ih as f32 * scale - h as f32) / 2.0,
+    );
+    let mut out = vec![255u8; w * h * 4];
+    for y in 0..h {
+        let sy = (((y as f32 + oy) / scale) as usize).min(ih - 1);
+        for x in 0..w {
+            let sx = (((x as f32 + ox) / scale) as usize).min(iw - 1);
+            let (s, d) = ((sy * iw + sx) * 4, (y * w + x) * 4);
+            out[d..d + 3].copy_from_slice(&img.rgba[s..s + 3]);
+        }
+    }
+    out
+}
+
+/// Put the person (`alpha`, 0..1 per pixel, already refined) over the chosen background.
+pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let mut out = frame.rgba.clone();
+    let f = 4usize;
+    enum Bg {
+        Blur(Vec<f32>, usize, usize),
+        Image(Vec<u8>),
+        Black,
+    }
+    let bg = match (fx.mode, &fx.image) {
+        (Mode::Blur, _) => {
+            let (b, sw, sh) = blurred_background(frame, f, fx);
+            Bg::Blur(b, sw, sh)
+        }
+        (Mode::Replace, Some(img)) => Bg::Image(cover(img, w, h)),
+        _ => Bg::Black,
+    };
+    // bilinear column indices for the small blurred background
+    let cols: Vec<(usize, usize, f32)> = match &bg {
+        Bg::Blur(_, sw, _) => (0..w)
+            .map(|x| {
+                let fx_ = ((x as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (*sw - 1) as f32);
+                let x0 = fx_.floor() as usize;
+                (x0, (x0 + 1).min(*sw - 1), fx_ - x0 as f32)
+            })
+            .collect(),
+        _ => vec![],
+    };
+    for y in 0..h {
+        let (y0, y1, wy) = match &bg {
+            Bg::Blur(_, _, sh) => {
+                let fy = ((y as f32 + 0.5) / f as f32 - 0.5).clamp(0.0, (*sh - 1) as f32);
+                let y0 = fy.floor() as usize;
+                (y0, (y0 + 1).min(*sh - 1), fy - y0 as f32)
+            }
+            _ => (0, 0, 0.0),
+        };
+        for x in 0..w {
+            let a = alpha[y * w + x];
+            if a >= 0.999 {
+                continue;
+            }
+            let o = (y * w + x) * 4;
+            let bgc: [f32; 3] = match &bg {
+                Bg::Blur(b, sw, _) => {
+                    let (x0, x1, wx) = cols[x];
+                    let mut c = [0.0; 3];
+                    for (k, v) in c.iter_mut().enumerate() {
+                        let top =
+                            b[(y0 * sw + x0) * 3 + k] * (1.0 - wx) + b[(y0 * sw + x1) * 3 + k] * wx;
+                        let bot =
+                            b[(y1 * sw + x0) * 3 + k] * (1.0 - wx) + b[(y1 * sw + x1) * 3 + k] * wx;
+                        *v = top * (1.0 - wy) + bot * wy;
+                    }
+                    c
+                }
+                Bg::Image(img) => [img[o] as f32, img[o + 1] as f32, img[o + 2] as f32],
+                Bg::Black => [0.0; 3],
+            };
+            for (k, b) in bgc.iter().enumerate() {
+                out[o + k] = (frame.rgba[o + k] as f32 * a + b * (1.0 - a))
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    Frame {
+        width: frame.width,
+        height: frame.height,
+        rgba: out,
+    }
+}
+
+pub fn mirror(frame: &mut Frame) {
+    let w = frame.width as usize;
+    for row in frame.rgba.chunks_exact_mut(w * 4) {
+        for x in 0..w / 2 {
+            for c in 0..4 {
+                row.swap(x * 4 + c, (w - 1 - x) * 4 + c);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Frame {
+        let mut rgba = vec![255u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let c = f(x, y);
+                let i = ((y * w + x) * 4) as usize;
+                rgba[i..i + 3].copy_from_slice(&c);
+            }
+        }
+        Frame {
+            width: w,
+            height: h,
+            rgba,
+        }
+    }
+
+    fn fx(mode: Mode) -> Effects {
+        let st = EngineState::config_defaults();
+        let mut e = Effects::from_state(&st, None);
+        e.background = true;
+        e.mode = mode;
+        e
+    }
+
+    #[test]
+    fn fully_opaque_alpha_keeps_the_frame_exactly() {
+        let f = frame(32, 16, |x, y| [x as u8 * 7, y as u8 * 9, 40]);
+        let out = compose(&f, &vec![1.0; 32 * 16], &fx(Mode::Blur));
+        assert_eq!(out.rgba, f.rgba);
+    }
+
+    #[test]
+    fn remove_makes_the_background_black_and_keeps_the_person() {
+        let f = frame(16, 16, |_, _| [200, 100, 50]);
+        let alpha: Vec<f32> = (0..256)
+            .map(|i| if i % 16 < 8 { 1.0 } else { 0.0 })
+            .collect();
+        let out = compose(&f, &alpha, &fx(Mode::Remove));
+        assert_eq!(&out.rgba[0..3], &[200, 100, 50]);
+        assert_eq!(&out.rgba[(15 * 4)..(15 * 4 + 3)], &[0, 0, 0]);
+    }
+
+    #[test]
+    fn replace_uses_the_picture_cover_fitted() {
+        let f = frame(16, 8, |_, _| [200, 200, 200]);
+        let img = Arc::new(Image {
+            width: 2,
+            height: 2,
+            rgba: vec![
+                255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255,
+            ],
+        });
+        let mut e = fx(Mode::Replace);
+        e.image = Some(img);
+        let out = compose(&f, &vec![0.0; 16 * 8], &e);
+        assert_eq!(&out.rgba[0..3], &[255, 0, 0]);
+    }
+
+    #[test]
+    fn blur_of_a_flat_background_stays_flat_and_a_checker_gets_smoother() {
+        let flat = frame(64, 32, |_, _| [90, 90, 90]);
+        let out = compose(&flat, &vec![0.0; 64 * 32], &fx(Mode::Blur));
+        assert!(out.rgba.chunks(4).all(|p| (p[0] as i32 - 90).abs() <= 1));
+        let checker = frame(64, 32, |x, y| {
+            if (x / 2 + y / 2) % 2 == 0 {
+                [255, 255, 255]
+            } else {
+                [0, 0, 0]
+            }
+        });
+        let out = compose(&checker, &vec![0.0; 64 * 32], &fx(Mode::Blur));
+        let spread = |f: &Frame| {
+            let v: Vec<f32> = f.rgba.chunks(4).map(|p| p[0] as f32).collect();
+            let m = v.iter().sum::<f32>() / v.len() as f32;
+            v.iter().map(|x| (x - m).powi(2)).sum::<f32>() / v.len() as f32
+        };
+        assert!(spread(&out) < spread(&checker) / 4.0);
+    }
+
+    #[test]
+    fn refine_keeps_the_ends_and_softens_a_hard_edge() {
+        let (w, h) = (32, 8);
+        let mut a: Vec<f32> = (0..w * h)
+            .map(|i| if i % w < w / 2 { 1.0 } else { 0.0 })
+            .collect();
+        let e = Edge {
+            dilate: 0,
+            blur: 4,
+            strength: 14.0,
+            midpoint: 0.45,
+        };
+        refine_alpha(&mut a, w, h, &e);
+        assert!(a[0] > 0.99 && a[w - 1] < 0.01);
+        let mid = a[w / 2 - 1];
+        assert!(
+            mid > 0.0 && mid < 1.0 || a[w / 2] > 0.0 && a[w / 2] < 1.0,
+            "the edge is soft"
+        );
+    }
+
+    #[test]
+    fn mirror_swaps_left_and_right() {
+        let mut f = frame(4, 1, |x, _| [x as u8 * 10, 0, 0]);
+        mirror(&mut f);
+        assert_eq!(
+            [f.rgba[0], f.rgba[4], f.rgba[8], f.rgba[12]],
+            [30, 20, 10, 0]
+        );
+    }
+}

@@ -6,7 +6,15 @@
 #[cfg(windows)]
 mod capture;
 #[cfg(windows)]
+mod effects;
+#[cfg(windows)]
+mod matting;
+#[cfg(windows)]
+mod models;
+#[cfg(windows)]
 mod platform;
+#[cfg(windows)]
+mod processor;
 #[cfg(windows)]
 mod settings;
 

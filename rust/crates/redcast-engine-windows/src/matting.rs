@@ -1,0 +1,115 @@
+//! RobustVideoMatting through ONNX Runtime + DirectML. One `Matter` keeps the recurrent state of the network, so it
+//! belongs to one picture stream; a change of size or ratio resets it.
+
+use ort::ep;
+use ort::session::{OutputSelector, RunOptions, Session};
+use ort::value::TensorRef;
+use std::path::Path;
+
+pub struct Matter {
+    session: Session,
+    // the environment must outlive the session
+    _env: ort::environment::Environment,
+    options: RunOptions<ort::session::HasSelectedOutputs>,
+    state: Vec<Vec<f32>>,
+    shapes: Vec<Vec<usize>>,
+    size: (usize, usize),
+    ratio: f32,
+    input: Vec<f32>,
+}
+
+fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
+    move |e| format!("{what}: {e}")
+}
+
+impl Matter {
+    /// Open the model on the GPU. `error_on_failure` makes a DirectML problem an error instead of a silent CPU run.
+    pub fn new(model: &Path, device_id: i32) -> Result<Matter, String> {
+        let env = ort::init().build().map_err(err("onnx runtime"))?;
+        let session = Session::builder(&env)
+            .map_err(err("session"))?
+            .with_execution_providers([ep::DirectML::default()
+                .with_device_id(device_id)
+                .build()
+                .error_on_failure()])
+            .map_err(err("directml"))?
+            .with_memory_pattern(false) // DirectML requirement
+            .map_err(err("session options"))?
+            .commit_from_file(model)
+            .map_err(err("load model"))?;
+        // only the matte and the recurrent state are used: skip the 11 MB foreground output
+        let options = RunOptions::new().map_err(err("run options"))?.with_outputs(
+            OutputSelector::no_default()
+                .with("pha")
+                .with("r1o")
+                .with("r2o")
+                .with("r3o")
+                .with("r4o"),
+        );
+        Ok(Matter {
+            session,
+            _env: env,
+            options,
+            state: vec![vec![0.0]; 4],
+            shapes: vec![vec![1, 1, 1, 1]; 4],
+            size: (0, 0),
+            ratio: 0.0,
+            input: Vec::new(),
+        })
+    }
+
+    fn reset(&mut self) {
+        self.state = vec![vec![0.0]; 4];
+        self.shapes = vec![vec![1, 1, 1, 1]; 4];
+    }
+
+    /// The person matte for one RGBA frame: `w * h` values in 0..1.
+    pub fn matte(
+        &mut self,
+        rgba: &[u8],
+        w: usize,
+        h: usize,
+        ratio: f32,
+    ) -> Result<Vec<f32>, String> {
+        if self.size != (w, h) || (self.ratio - ratio).abs() > f32::EPSILON {
+            self.reset();
+            self.size = (w, h);
+            self.ratio = ratio;
+        }
+        let wh = w * h;
+        self.input.resize(3 * wh, 0.0);
+        let (r, rest) = self.input.split_at_mut(wh);
+        let (g, b) = rest.split_at_mut(wh);
+        for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate().take(wh) {
+            r[i] = px[0] as f32 * (1.0 / 255.0);
+            g[i] = px[1] as f32 * (1.0 / 255.0);
+            b[i] = px[2] as f32 * (1.0 / 255.0);
+        }
+        let ds = [ratio];
+        let mk = |e: ort::Error| format!("input: {e}");
+        let inputs = ort::inputs![
+            "src" => TensorRef::from_array_view(([1usize, 3, h, w], &self.input[..])).map_err(mk)?,
+            "downsample_ratio" => TensorRef::from_array_view(([1usize], &ds[..])).map_err(mk)?,
+            "r1i" => TensorRef::from_array_view((self.shapes[0].clone(), &self.state[0][..])).map_err(mk)?,
+            "r2i" => TensorRef::from_array_view((self.shapes[1].clone(), &self.state[1][..])).map_err(mk)?,
+            "r3i" => TensorRef::from_array_view((self.shapes[2].clone(), &self.state[2][..])).map_err(mk)?,
+            "r4i" => TensorRef::from_array_view((self.shapes[3].clone(), &self.state[3][..])).map_err(mk)?,
+        ];
+        let out = self
+            .session
+            .run_with_options(inputs, &self.options)
+            .map_err(err("inference"))?;
+        for k in 0..4 {
+            let (shape, data) = out[format!("r{}o", k + 1).as_str()]
+                .try_extract_tensor::<f32>()
+                .map_err(err("state"))?;
+            self.shapes[k] = shape.iter().map(|d| *d as usize).collect();
+            self.state[k].clear();
+            self.state[k].extend_from_slice(data);
+        }
+        let (_, pha) = out["pha"]
+            .try_extract_tensor::<f32>()
+            .map_err(err("matte"))?;
+        Ok(pha.to_vec())
+    }
+}

@@ -65,8 +65,25 @@ rust	argeteleaseedcast-ui.exe --engine      # the window (starts the preview b
 rust	argeteleaseedcastd.exe --probe-camera  # lists cameras and modes, captures 4 s, prints fps and brightness only
 ```
 
-Done and measured on the C922 and the RX 7700 XT: native capture 1280x720 at 28-32 fps, preview about 22 fps to the UI.
-Not done yet on Windows: matting (S1-win proved the model runs), background blur/replace/remove, lens, auto-frame,
+Done and measured on the C922 and the RX 7700 XT (2026-12-20):
+
+| Stage | Result |
+|---|---|
+| capture, Media Foundation, 1280x720 | 28-32 fps |
+| preview to the UI (JPEG 640 px) | about 22 fps |
+| matting, `ort` + DirectML, no CPU fallback | 16 ms per frame (RVM MobileNetV3, ratio 0.5, including input copy) |
+| matte refinement (sigmoid, dilate, soften), **CPU reference** | 13 ms |
+| compositing (blurred / replaced / removed background), **CPU reference** | 14 ms |
+| whole pipeline with Background on | about 45 ms = 22 fps: the CPU post-processing is the bottleneck, not the GPU |
+
+`REDCAST_PROFILE=1 redcastd` prints these stage times every second. The model (15 MB, SHA-256 checked) is downloaded on
+first start and is the whole "prepare" step on Windows (`engine.ready` / `/prepare` describe it).
+With the background effect on, the engine never emits a frame that has not been through the network: if inference
+fails, the picture pauses and a toast says so.
+
+Next on Windows, in this order: post-processing in `wgpu` on the GPU (refine, blur, composite; the CPU version in
+`effects.rs` stays as the parity reference), lens correction, mirror/auto-frame, then the virtual camera spike.
+Not done yet on Windows: lens, auto-frame,
 eye contact, relighting, beauty, audio, recording, the virtual camera driver (the hard part: needs its own
 DirectShow/Media Foundation virtual camera), the capture/publish split (`/stream/capturing` vs `/stream/running`),
 GPU load reading. `vcam.live` is always false and the engine says so.

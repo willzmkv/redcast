@@ -1,0 +1,169 @@
+//! The picture pipeline: newest camera frame -> (matte -> refine -> compose) -> mirror -> newest output frame.
+//! It runs on its own thread, always on the newest frame (frames that arrive while it is busy are skipped, never
+//! queued), and keeps nothing on disk.
+
+use crate::capture::Capture;
+use crate::effects::{self, Effects};
+use crate::matting::Matter;
+use crate::models;
+use redcast_server::Frame;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+struct Shared {
+    effects: RwLock<Option<Effects>>,
+    output: Mutex<Option<Arc<Frame>>>,
+    frames: AtomicU64,
+    /// milliseconds x 10 of the last frame's processing
+    latency_x10: AtomicU64,
+    error: Mutex<Option<String>>,
+    stop: AtomicBool,
+}
+
+pub struct Processor {
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Processor {
+    pub fn start(capture: Arc<Capture>, effects: Effects) -> Processor {
+        let shared = Arc::new(Shared::default());
+        *shared.effects.write().unwrap_or_else(|p| p.into_inner()) = Some(effects);
+        let s2 = shared.clone();
+        let thread = thread::Builder::new()
+            .name("redcast-processor".into())
+            .spawn(move || run(capture, s2))
+            .expect("spawn processor");
+        Processor {
+            shared,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn set_effects(&self, effects: Effects) {
+        *self
+            .shared
+            .effects
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Some(effects);
+    }
+
+    pub fn latest(&self) -> Option<Arc<Frame>> {
+        self.shared
+            .output
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.shared.frames.load(Ordering::Relaxed)
+    }
+
+    pub fn latency_ms(&self) -> f64 {
+        self.shared.latency_x10.load(Ordering::Relaxed) as f64 / 10.0
+    }
+
+    /// A problem the pipeline hit (for example DirectML failing to open); taken once.
+    pub fn take_error(&self) -> Option<String> {
+        self.shared
+            .error
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+    }
+}
+
+impl Drop for Processor {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
+    let mut matter: Option<Matter> = None;
+    let mut matter_failed = false;
+    let mut seen = 0u64;
+    // REDCAST_PROFILE=1 prints the average time of each stage once a second
+    let profile = std::env::var_os("REDCAST_PROFILE").is_some();
+    let (mut acc, mut n_acc, mut since) = ([0.0f64; 4], 0u32, Instant::now());
+    while !sh.stop.load(Ordering::SeqCst) {
+        let n = capture.frames();
+        let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        };
+        seen = n;
+        let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let Some(fx) = fx else { continue };
+        let t0 = Instant::now();
+        let mut out = if fx.needs_matte() {
+            // The background effect is a promise: when the network cannot run, show nothing rather than the raw camera.
+            if matter_failed {
+                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
+                continue;
+            }
+            if matter.is_none() {
+                match Matter::new(&models::rvm_path(), 0) {
+                    Ok(m) => matter = Some(m),
+                    Err(e) => {
+                        matter_failed = true;
+                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                        continue;
+                    }
+                }
+            }
+            let (w, h) = (frame.width as usize, frame.height as usize);
+            let t_m = Instant::now();
+            match matter
+                .as_mut()
+                .map(|m| m.matte(&frame.rgba, w, h, fx.ratio))
+            {
+                Some(Ok(mut alpha)) => {
+                    let t_r = Instant::now();
+                    effects::refine_alpha(&mut alpha, w, h, &fx.edge);
+                    let t_c = Instant::now();
+                    let out = effects::compose(&frame, &alpha, &fx);
+                    if profile {
+                        acc[0] += (t_r - t_m).as_secs_f64() * 1000.0;
+                        acc[1] += (t_c - t_r).as_secs_f64() * 1000.0;
+                        acc[2] += t_c.elapsed().as_secs_f64() * 1000.0;
+                    }
+                    out
+                }
+                Some(Err(e)) => {
+                    matter_failed = true;
+                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                    continue;
+                }
+                None => continue,
+            }
+        } else {
+            (*frame).clone()
+        };
+        if fx.mirror {
+            effects::mirror(&mut out);
+        }
+        if profile {
+            acc[3] += t0.elapsed().as_secs_f64() * 1000.0;
+            n_acc += 1;
+            if since.elapsed().as_secs() >= 1 {
+                let n = n_acc.max(1) as f64;
+                eprintln!("[profile] matte {:.1} ms | refine {:.1} ms | compose {:.1} ms | frame total {:.1} ms | {} frames/s", acc[0] / n, acc[1] / n, acc[2] / n, acc[3] / n, n_acc);
+                (acc, n_acc, since) = ([0.0; 4], 0, Instant::now());
+            }
+        }
+        sh.latency_x10.store(
+            (t0.elapsed().as_secs_f64() * 10_000.0) as u64,
+            Ordering::Relaxed,
+        );
+        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+        sh.frames.fetch_add(1, Ordering::Relaxed);
+    }
+}

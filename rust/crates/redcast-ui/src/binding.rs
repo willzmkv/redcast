@@ -543,6 +543,9 @@ fn toast_text(key: &str, args: &Value) -> String {
     let n = |k: &str| args.get(k).and_then(Value::as_i64).unwrap_or(0);
     match key {
         "camera.reconnecting" => format!("Camera lost, reconnecting ({} of {})", n("n"), n("of")),
+        "camera.failed" => "The camera stopped. Check that no other app is using it.".to_string(),
+        "matting.failed" => "The AI model could not run on the GPU, so the picture is paused instead of showing your room.".to_string(),
+        "model.download_failed" => "The AI model could not be downloaded. Check your connection and try again.".to_string(),
         other => other.to_string(),
     }
 }

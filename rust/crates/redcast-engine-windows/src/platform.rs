@@ -1,13 +1,18 @@
-//! The Windows [`Platform`]: Media Foundation capture, DXGI for the GPU name, settings on disk.
+//! The Windows [`Platform`]: Media Foundation capture, ONNX Runtime + DirectML matting, DXGI for the GPU name,
+//! settings on disk.
 
 use crate::capture::{self, CameraInfo, Capture};
-use crate::settings;
+use crate::effects::{Effects, Image};
+use crate::processor::Processor;
+use crate::{models, settings};
 use redcast_engine_core::Platform;
 use redcast_proto::msg::{ApiError, ErrorCode, Event};
-use redcast_proto::state::{Camera, CameraMode, EngineState};
+use redcast_proto::state::{Camera, CameraMode, EngineState, PrepEngine};
 use redcast_server::{Frame, HelloInfo};
 use serde_json::json;
 use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Graphics::Dxgi::{
@@ -17,10 +22,23 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 /// Modes offered when a camera could not be opened to ask (for example, another program holds it).
 const FALLBACK_MODES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 480)];
+const MODEL_ENGINE_ID: &str = "rvm-mobilenetv3";
+
+#[derive(Debug, Clone)]
+enum Download {
+    Idle,
+    Running(f32),
+    Done,
+    Failed(String),
+}
 
 pub struct WinPlatform {
     cameras: Vec<CameraInfo>,
-    capture: Option<Capture>,
+    capture: Option<Arc<Capture>>,
+    processor: Option<Processor>,
+    download: Arc<Mutex<Download>>,
+    reported_failure: bool,
+    image: Option<(String, Arc<Image>)>,
     log: VecDeque<String>,
     last_tick: Instant,
     last_frames: u64,
@@ -73,12 +91,31 @@ fn process_cpu_seconds() -> f64 {
     }
 }
 
+fn backgrounds_dir() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
+        .join("RedCast")
+        .join("backgrounds")
+}
+
+fn load_image(path: &str) -> Result<Arc<Image>, String> {
+    let img = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
+    Ok(Arc::new(Image {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    }))
+}
+
 impl WinPlatform {
     pub fn new() -> Self {
         let (gpu_name, vram_mb) = adapter();
         let mut p = Self {
             cameras: capture::list_cameras(),
             capture: None,
+            processor: None,
+            download: Arc::new(Mutex::new(Download::Idle)),
+            reported_failure: false,
+            image: None,
             log: VecDeque::new(),
             last_tick: Instant::now(),
             last_frames: 0,
@@ -91,6 +128,11 @@ impl WinPlatform {
             p.cameras.len(),
             p.gpu_name
         ));
+        if models::rvm_ok() {
+            *p.download.lock().unwrap_or_else(|e| e.into_inner()) = Download::Done;
+        } else {
+            p.start_download();
+        }
         p
     }
 
@@ -99,6 +141,29 @@ impl WinPlatform {
             self.log.pop_front();
         }
         self.log.push_back(line);
+    }
+
+    fn start_download(&mut self) {
+        {
+            let mut d = self.download.lock().unwrap_or_else(|e| e.into_inner());
+            if matches!(*d, Download::Running(_) | Download::Done) {
+                return;
+            }
+            *d = Download::Running(0.0);
+        }
+        self.reported_failure = false;
+        self.note("downloading the matting model".into());
+        let shared = self.download.clone();
+        std::thread::Builder::new()
+            .name("redcast-model".into())
+            .spawn(move || {
+                let set = |d: Download| *shared.lock().unwrap_or_else(|e| e.into_inner()) = d;
+                match models::download_rvm(|p| set(Download::Running(p))) {
+                    Ok(()) => set(Download::Done),
+                    Err(e) => set(Download::Failed(e)),
+                }
+            })
+            .expect("spawn model download");
     }
 
     fn camera_entries(&self) -> Vec<Camera> {
@@ -147,6 +212,18 @@ impl WinPlatform {
         self.cameras.get(i).map(|c| c.link.clone())
     }
 
+    fn effects(&mut self, state: &EngineState) -> Effects {
+        let path = state.video.background.image.clone();
+        let wants_image = state.video.background.mode == "replace" && !path.is_empty();
+        if wants_image && self.image.as_ref().map(|(p, _)| p != &path).unwrap_or(true) {
+            match load_image(&path) {
+                Ok(img) => self.image = Some((path, img)),
+                Err(e) => self.note(format!("background image: {e}")),
+            }
+        }
+        Effects::from_state(state, self.image.as_ref().map(|(_, i)| i.clone()))
+    }
+
     fn open(&mut self, state: &EngineState) -> Result<(), ApiError> {
         let link = self.link_of(&state.video.camera).ok_or_else(|| {
             ApiError::new(
@@ -154,13 +231,18 @@ impl WinPlatform {
                 "the selected camera is not available",
             )
         })?;
-        self.capture = None; // release first: a camera opens once
-        self.capture = Some(Capture::start(
+        // release first: a camera opens once
+        self.processor = None;
+        self.capture = None;
+        let capture = Arc::new(Capture::start(
             &link,
             state.video.width as u32,
             state.video.height as u32,
             state.video.fps as u32,
         ));
+        let fx = self.effects(state);
+        self.processor = Some(Processor::start(capture.clone(), fx));
+        self.capture = Some(capture);
         self.last_frames = 0;
         Ok(())
     }
@@ -171,7 +253,7 @@ impl Platform for WinPlatform {
         HelloInfo {
             engine: "redcast-engine-windows".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            features: vec!["preview".into()],
+            features: vec!["preview".into(), "matting".into()],
             platform: "windows".into(),
         }
     }
@@ -185,8 +267,6 @@ impl Platform for WinPlatform {
         st.engine.gpu.backend = "directml".into();
         st.engine.gpu.precision = "fp32".into();
         st.engine.gpu.vram_mb = self.vram_mb;
-        // DirectML needs no ahead-of-time engines: nothing to prepare
-        st.engine.ready = true;
         st.engine.features = self.info().features;
         st.engine.modes = ["quality", "balanced", "fast", "auto"]
             .iter()
@@ -198,6 +278,21 @@ impl Platform for WinPlatform {
             .collect();
         st.stream.engine_provider = "DmlExecutionProvider".into();
         st.stream.vcam.live = false;
+        // DirectML compiles nothing ahead of time; the only thing to prepare is the model file
+        let done = matches!(
+            *self.download.lock().unwrap_or_else(|e| e.into_inner()),
+            Download::Done
+        );
+        st.engine.ready = done;
+        st.prepare.needed = !done;
+        st.prepare.progress = if done { 1.0 } else { 0.0 };
+        if !done {
+            st.prepare.engines = vec![PrepEngine {
+                id: MODEL_ENGINE_ID.into(),
+                label: "Person matting model (15 MB)".into(),
+                state: "running".into(),
+            }];
+        }
         st.cameras = self.camera_entries();
         settings::load_into(&mut st);
         // the camera and its mode come from the hardware found now
@@ -232,7 +327,13 @@ impl Platform for WinPlatform {
             )
         });
         if restart && self.capture.is_some() {
-            self.open(state)?;
+            return self.open(state);
+        }
+        if self.processor.is_some() {
+            let fx = self.effects(state);
+            if let Some(p) = &self.processor {
+                p.set_effects(fx);
+            }
         }
         Ok(())
     }
@@ -247,6 +348,7 @@ impl Platform for WinPlatform {
     }
 
     fn stop_stream(&mut self, state: &mut EngineState) {
+        self.processor = None;
         self.capture = None;
         state.stream.running = false;
         state.stream.vcam.live = false;
@@ -265,6 +367,44 @@ impl Platform for WinPlatform {
         }
     }
 
+    fn prepare(
+        &mut self,
+        state: &mut EngineState,
+        _only: Option<&[String]>,
+    ) -> Result<bool, ApiError> {
+        let before = matches!(
+            *self.download.lock().unwrap_or_else(|e| e.into_inner()),
+            Download::Running(_)
+        );
+        self.start_download();
+        if let Some(e) = state.prepare.engines.first_mut() {
+            e.state = "running".into();
+        }
+        Ok(!before)
+    }
+
+    fn cache_background(&mut self, path: &str) -> Result<String, ApiError> {
+        let src = PathBuf::from(path);
+        if !src.is_file() {
+            return Err(ApiError::invalid_value(
+                "the background image file was not found",
+            ));
+        }
+        load_image(path)
+            .map_err(|_| ApiError::invalid_value("the background image could not be read"))?;
+        let dir = backgrounds_dir();
+        std::fs::create_dir_all(&dir).map_err(|_| {
+            ApiError::new(ErrorCode::Internal, "cannot create the backgrounds folder")
+        })?;
+        let dest = dir.join(src.file_name().unwrap_or_default());
+        if src != dest {
+            std::fs::copy(&src, &dest).map_err(|_| {
+                ApiError::new(ErrorCode::Internal, "cannot copy the background image")
+            })?;
+        }
+        Ok(dest.to_string_lossy().into_owned())
+    }
+
     fn logs(&self, lines: usize) -> Vec<String> {
         let skip = self.log.len().saturating_sub(lines);
         self.log.iter().skip(skip).cloned().collect()
@@ -278,10 +418,59 @@ impl Platform for WinPlatform {
         let cpu = process_cpu_seconds();
         state.stats.cpu_pct = (((cpu - self.last_cpu) / dt) * 1000.0).round() / 10.0;
         self.last_cpu = cpu;
-        if let Some(cap) = &self.capture {
-            let frames = cap.frames();
-            state.stream.fps = (((frames - self.last_frames) as f64 / dt) * 10.0).round() / 10.0;
+
+        // model download -> prepare / ready
+        let dl = self
+            .download
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        match dl {
+            Download::Running(p) => {
+                state.prepare.needed = true;
+                state.prepare.progress = ((p * 100.0).round() / 100.0) as f64;
+                if let Some(e) = state.prepare.engines.first_mut() {
+                    e.state = "running".into();
+                }
+            }
+            Download::Done if !state.engine.ready => {
+                state.prepare.needed = false;
+                state.prepare.progress = 1.0;
+                if let Some(e) = state.prepare.engines.first_mut() {
+                    e.state = "done".into();
+                }
+                state.engine.ready = true;
+                self.note("matting model ready".into());
+            }
+            Download::Failed(msg) if !self.reported_failure => {
+                self.reported_failure = true;
+                if let Some(e) = state.prepare.engines.first_mut() {
+                    e.state = "failed".into();
+                }
+                self.note(format!("model download failed: {msg}"));
+                events.push(Event::new(
+                    "toast",
+                    json!({"level": "error", "key": "model.download_failed", "args": {}}),
+                ));
+            }
+            _ => {}
+        }
+
+        if let Some(proc) = &self.processor {
+            let frames = proc.frames();
+            state.stream.fps =
+                (((frames.saturating_sub(self.last_frames)) as f64 / dt) * 10.0).round() / 10.0;
             self.last_frames = frames;
+            state.stream.latency_ms = (proc.latency_ms() * 10.0).round() / 10.0;
+            if let Some(e) = proc.take_error() {
+                self.note(format!("processing error: {e}"));
+                events.push(Event::new(
+                    "toast",
+                    json!({"level": "error", "key": "matting.failed", "args": {}}),
+                ));
+            }
+        }
+        if let Some(cap) = &self.capture {
             if let Some(err) = cap.error() {
                 // the camera stopped: report it and fall back to idle
                 self.note(format!("capture ended: {err}"));
@@ -296,6 +485,7 @@ impl Platform for WinPlatform {
                 {
                     c.health = "error".into();
                 }
+                self.processor = None;
                 self.capture = None;
                 state.stream.running = false;
                 state.stream.fps = 0.0;
@@ -304,25 +494,10 @@ impl Platform for WinPlatform {
         events
     }
 
-    fn frame(&mut self, state: &EngineState, max_width: u32, _t: f32) -> Option<Frame> {
-        let _ = max_width;
-        let cap = self.capture.as_ref()?;
-        let f = cap.latest()?;
-        let mut rgba = f.rgba.clone();
-        if state.video.mirror {
-            let w = f.width as usize;
-            for row in rgba.chunks_exact_mut(w * 4) {
-                for x in 0..w / 2 {
-                    for c in 0..4 {
-                        row.swap(x * 4 + c, (w - 1 - x) * 4 + c);
-                    }
-                }
-            }
-        }
-        Some(Frame {
-            width: f.width,
-            height: f.height,
-            rgba,
-        })
+    fn frame(&mut self, state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
+        // with the background effect on, never send a picture that has not been through the network
+        let f = self.processor.as_ref()?.latest()?;
+        let _ = state;
+        Some((*f).clone())
     }
 }
