@@ -160,9 +160,10 @@ fn on_gpu(
     failed: &mut bool,
     frame: &Frame,
     alpha: Option<&[f32]>,
+    fg: Option<&[u8]>,
     fx: &Effects,
 ) -> Option<Frame> {
-    match gpu.as_mut().map(|g| g.process(frame, alpha, fx)) {
+    match gpu.as_mut().map(|g| g.process_with(frame, alpha, fg, fx)) {
         Some(Ok(o)) => Some(o), // refined, composed, mirrored and lens-corrected
         Some(Err(e)) => {
             *gpu = None;
@@ -221,8 +222,8 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 .get_mut(&fx.model)
                 .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
             matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
-            let mut alpha = match matte {
-                Some(Ok(a)) => a,
+            let (mut alpha, fgr) = match matte {
+                Some(Ok(m)) => (m.pha, m.fgr),
                 Some(Err(e)) => {
                     matter_failed = true;
                     *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
@@ -230,6 +231,32 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 }
                 None => continue,
             };
+            if profile && n.is_multiple_of(30) {
+                // how far the network's foreground colour is from the camera colour: inside the person and on the edge
+                let (mut inner, mut ni, mut edge, mut ne) = (0u64, 0u64, 0u64, 0u64);
+                for i in (0..w * h).step_by(7) {
+                    let d: u64 = (0..3)
+                        .map(|c| {
+                            (fgr[i * 4 + c] as i32 - frame.rgba[i * 4 + c] as i32).unsigned_abs()
+                                as u64
+                        })
+                        .sum();
+                    if alpha[i] > 0.99 {
+                        inner += d;
+                        ni += 1;
+                    } else if alpha[i] > 0.05 {
+                        edge += d;
+                        ne += 1;
+                    }
+                }
+                eprintln!(
+                    "[profile] foreground vs camera (mean |diff| per channel, 0..255): inside {:.2} ({} px), edge {:.2} ({} px)",
+                    inner as f64 / (3 * ni.max(1)) as f64,
+                    ni,
+                    edge as f64 / (3 * ne.max(1)) as f64,
+                    ne
+                );
+            }
             if show_matte {
                 let out = matte_picture(&frame, &alpha, &fx.edge, show_band);
                 sh.latency_x10.store(
@@ -241,16 +268,23 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 continue;
             }
             ensure_gpu(&mut gpu, &mut gpu_failed);
-            match on_gpu(&mut gpu, &mut gpu_failed, &frame, Some(&alpha), &fx) {
+            match on_gpu(
+                &mut gpu,
+                &mut gpu_failed,
+                &frame,
+                Some(&alpha),
+                Some(&fgr),
+                &fx,
+            ) {
                 Some(o) => (o, true),
                 None => {
                     effects::refine_alpha(&mut alpha, w, h, &fx.edge);
-                    (effects::compose(&frame, &alpha, &fx), false)
+                    (effects::compose_with(&frame, &fgr, &alpha, &fx), false)
                 }
             }
         } else if fx.needs_lens() {
             ensure_gpu(&mut gpu, &mut gpu_failed);
-            match on_gpu(&mut gpu, &mut gpu_failed, &frame, None, &fx) {
+            match on_gpu(&mut gpu, &mut gpu_failed, &frame, None, None, &fx) {
                 Some(o) => (o, true),
                 None => (effects::lens(&frame, &fx.lens), false),
             }

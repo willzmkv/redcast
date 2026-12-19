@@ -311,7 +311,14 @@ pub(crate) fn cover(img: &Image, w: usize, h: usize) -> Vec<u8> {
 }
 
 /// Put the person (`alpha`, 0..1 per pixel, already refined) over the chosen background.
+#[cfg(test)]
 pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
+    compose_with(frame, &frame.rgba, alpha, fx)
+}
+
+/// Like [`compose`], but the person's colour where the matte is not solid comes from `fg` (RGBA8, the network's
+/// foreground estimate) instead of the camera pixel, which at the edge is mixed with the room behind it.
+pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Frame {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let mut out = frame.rgba.clone();
     let f = 4usize;
@@ -388,7 +395,7 @@ pub fn compose(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
                 Bg::Black => [0.0; 3],
             };
             for (k, b) in bgc.iter().enumerate() {
-                out[o + k] = (frame.rgba[o + k] as f32 * a + b * (1.0 - a))
+                out[o + k] = (fg[o + k] as f32 * a + b * (1.0 - a))
                     .round()
                     .clamp(0.0, 255.0) as u8;
             }
@@ -616,5 +623,25 @@ mod tests {
             "the background lost its colour: {:?}",
             &out.rgba[o..o + 3]
         );
+    }
+
+    #[test]
+    fn an_edge_pixel_takes_the_person_colour_and_not_the_mixed_camera_colour() {
+        // a half-transparent pixel: the camera sees person (red) mixed with a bright blue room, the network knows
+        // the person is red
+        let (w, h) = (4u32, 4u32);
+        let f = frame(w, h, |_, _| [130, 0, 120]);
+        let mut fg = f.rgba.clone();
+        for px in fg.chunks_mut(4) {
+            px[0] = 220;
+            px[2] = 0;
+        }
+        let alpha = vec![0.5; (w * h) as usize];
+        let out = compose_with(&f, &fg, &alpha, &fx(Mode::Remove));
+        // Remove: 0.5 * person + 0.5 * black; with the person's own colour, no blue is left
+        assert_eq!(&out.rgba[..3], &[110, 0, 0]);
+        // with the mixed camera colour the blue would still show
+        let mixed = compose(&f, &alpha, &fx(Mode::Remove));
+        assert_eq!(&mixed.rgba[..3], &[65, 0, 60]);
     }
 }

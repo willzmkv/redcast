@@ -75,6 +75,7 @@ Done and measured on the C922 and the RX 7700 XT (2026-12-20):
 | matte refinement (sigmoid, dilate, soften), **CPU reference** | 13 ms |
 | compositing (blurred / replaced / removed background), **CPU reference** | 14 ms |
 | **quality modes** (same pairs as the original app's presets): Quality = ResNet50 at ratio 0.375, Balanced = MobileNetV3 at 0.5, Fast = MobileNetV3 at 0.25; Auto = Balanced for now | matte 19 / 15 / 11 ms, frame 22 / 18 / 13 ms: all three hold 28-32 fps. **Edge quality of the three has not been compared on real footage**: judge it by eye in the window (Balanced vs Quality on hair), nothing was assumed |
+| **edge colour**: the person's edge pixels are composed with the network's foreground estimate (`fgr`), not with the camera colour mixed with the room (beyond the original app, which reserves the output but never uses it). Measured: `fgr` is 0.3/255 from the camera inside the person, 14-35/255 on the edge | cost in Quality: +5 ms per frame (read 1.1, pack on 4 threads 2.5, release 1.3); inference unchanged. 30 fps holds at 1280x720, may not at 1600x896. Not yet judged by eye |
 | whole pipeline with Background on, CPU post-processing | about 45 ms = 22 fps: the CPU post-processing was the bottleneck |
 | post-processing in `wgpu` (D3D12) compute shaders: refine, blur, composite, mirror | **2.7 ms**; whole frame 19 ms, **28-32 fps with Background on (camera-limited)**, CPU about 75% of one core |
 

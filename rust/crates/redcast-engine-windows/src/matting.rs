@@ -19,6 +19,17 @@ fn environment() -> Result<ort::environment::Environment, String> {
     .clone()
 }
 
+/// Matte values below this are edge or background pixels: they get the network's foreground colour.
+const EDGE_BELOW: f32 = 0.99;
+
+/// What one frame gives back: the person matte and the foreground colour the network estimated for it.
+pub struct Matte {
+    /// `w * h` values in 0..1
+    pub pha: Vec<f32>,
+    /// the foreground colour as RGBA8, same layout as a camera frame (the camera colour where the matte is solid)
+    pub fgr: Vec<u8>,
+}
+
 pub struct Matter {
     session: Session,
     options: RunOptions<ort::session::HasSelectedOutputs>,
@@ -31,6 +42,30 @@ pub struct Matter {
 
 fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
     move |e| format!("{what}: {e}")
+}
+
+/// Write the foreground colour (planar floats `fgr`, 0..1) into `packed` (RGBA8) for the pixels whose matte is below
+/// [`EDGE_BELOW`]. Split over a few threads: on one it costs several milliseconds a frame.
+fn pack_edge(packed: &mut [u8], pha: &[f32], fgr: &[f32], wh: usize) {
+    const PARTS: usize = 4;
+    let per = wh.div_ceil(PARTS);
+    let to8 = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+    std::thread::scope(|sc| {
+        for (part, chunk) in packed.chunks_mut(per * 4).enumerate() {
+            let start = part * per;
+            sc.spawn(move || {
+                for (k, px) in chunk.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let i = start + k;
+                    if pha[i] < EDGE_BELOW {
+                        px[0] = to8(fgr[i]);
+                        px[1] = to8(fgr[wh + i]);
+                        px[2] = to8(fgr[2 * wh + i]);
+                        px[3] = 255;
+                    }
+                }
+            });
+        }
+    });
 }
 
 impl Matter {
@@ -48,10 +83,12 @@ impl Matter {
             .map_err(err("session options"))?
             .commit_from_file(model)
             .map_err(err("load model"))?;
-        // only the matte and the recurrent state are used: skip the 11 MB foreground output
+        // the matte, the foreground colour (edge pixels are composed with it, not with the mixed camera colour)
+        // and the recurrent state
         let options = RunOptions::new().map_err(err("run options"))?.with_outputs(
             OutputSelector::no_default()
                 .with("pha")
+                .with("fgr")
                 .with("r1o")
                 .with("r2o")
                 .with("r3o")
@@ -73,14 +110,8 @@ impl Matter {
         self.shapes = vec![vec![1, 1, 1, 1]; 4];
     }
 
-    /// The person matte for one RGBA frame: `w * h` values in 0..1.
-    pub fn matte(
-        &mut self,
-        rgba: &[u8],
-        w: usize,
-        h: usize,
-        ratio: f32,
-    ) -> Result<Vec<f32>, String> {
+    /// The person matte and foreground colour for one RGBA frame.
+    pub fn matte(&mut self, rgba: &[u8], w: usize, h: usize, ratio: f32) -> Result<Matte, String> {
         if self.size != (w, h) || (self.ratio - ratio).abs() > f32::EPSILON {
             self.reset();
             self.size = (w, h);
@@ -126,6 +157,19 @@ impl Matter {
                 "the matte has shape {shape:?} but the frame is {w}x{h}"
             ));
         }
-        Ok(pha.to_vec())
+        let pha = pha.to_vec();
+        let (fshape, fgr) = out["fgr"]
+            .try_extract_tensor::<f32>()
+            .map_err(err("foreground"))?;
+        if fgr.len() != 3 * wh {
+            return Err(format!(
+                "the foreground has shape {fshape:?} but the frame is {w}x{h}"
+            ));
+        }
+        // Inside the person the foreground colour is the camera colour (measured: 0.3/255 apart), so only the edge
+        // pixels are converted from the planar floats; everywhere else the camera pixel stays.
+        let mut packed = rgba[..4 * wh].to_vec();
+        pack_edge(&mut packed, &pha, fgr, wh);
+        Ok(Matte { pha, fgr: packed })
     }
 }

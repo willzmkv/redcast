@@ -12,7 +12,7 @@ struct Params {
   b: vec4<u32>,   // mode, mirror, dilate radius, blur radius
   c: vec4<u32>,   // small blur radius, downscale factor, no matte (1 = the whole picture is the person), lens on
   d: vec4<f32>,   // sigmoid k, midpoint, s0, scale
-  e: vec4<f32>,   // keep (1 - dim), desaturate, 0, 0
+  e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), 0
   f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
   g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, 0, 0
 };
@@ -24,6 +24,7 @@ struct Params {
 @group(0) @binding(5) var<storage, read_write> small_b: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> image: array<u32>;
 @group(0) @binding(7) var<storage, read_write> outp: array<u32>;
+@group(0) @binding(8) var<storage, read_write> fgimg: array<u32>;   // the person's colour at the edge (when e.z = 1)
 
 fn unpack(p: u32) -> vec3<f32> {
   return vec3<f32>(f32(p & 255u), f32((p >> 8u) & 255u), f32((p >> 16u) & 255u));
@@ -161,7 +162,8 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
     } else if (P.b.x == 1u) {
       bg = unpack(image[i]);
     }
-    rgb = clamp(round(fg * a + bg * (1.0 - a)), vec3<f32>(0.0), vec3<f32>(255.0));
+    let person = select(fg, unpack(fgimg[i]), P.e.z > 0.5);
+    rgb = clamp(round(person * a + bg * (1.0 - a)), vec3<f32>(0.0), vec3<f32>(255.0));
   }
   outp[g.y * w + g.x] = u32(rgb.r) | (u32(rgb.g) << 8u) | (u32(rgb.b) << 16u) | (255u << 24u);
 }
@@ -238,6 +240,7 @@ struct Resources {
     alpha_a: wgpu::Buffer,
     image: wgpu::Buffer,
     out: wgpu::Buffer,
+    fg: wgpu::Buffer,
     staging: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
@@ -297,7 +300,7 @@ impl GpuPost {
             },
             count: None,
         }];
-        entries.extend((1..=7).map(storage));
+        entries.extend((1..=8).map(storage));
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post bindings"),
             entries: &entries,
@@ -353,6 +356,7 @@ impl GpuPost {
         let small_b = buf(d, "small b", (sw * sh) as u64 * 16, st);
         let image = buf(d, "image", px * 4, st | wgpu::BufferUsages::COPY_DST);
         let out = buf(d, "out", px * 4, st | wgpu::BufferUsages::COPY_SRC);
+        let fg = buf(d, "foreground", px * 4, st | wgpu::BufferUsages::COPY_DST);
         let staging = buf(
             d,
             "staging",
@@ -360,7 +364,7 @@ impl GpuPost {
             wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         );
         let all = [
-            &params, &frame, &alpha_a, &alpha_b, &small_a, &small_b, &image, &out,
+            &params, &frame, &alpha_a, &alpha_b, &small_a, &small_b, &image, &out, &fg,
         ];
         let entries: Vec<wgpu::BindGroupEntry> = all
             .iter()
@@ -385,6 +389,7 @@ impl GpuPost {
             alpha_a,
             image,
             out,
+            fg,
             staging,
             bind_group,
         });
@@ -393,10 +398,22 @@ impl GpuPost {
 
     /// Refine the matte, build the background, compose and (if asked) mirror: the GPU equivalent of
     /// `effects::refine_alpha` + `effects::compose` + `effects::mirror`.
+    #[cfg(test)]
     pub fn process(
         &mut self,
         frame: &Frame,
         alpha: Option<&[f32]>,
+        fx: &Effects,
+    ) -> Result<Frame, String> {
+        self.process_with(frame, alpha, None, fx)
+    }
+
+    /// [`process`](Self::process) with the network's foreground colour (RGBA8) for the person at the edge.
+    pub fn process_with(
+        &mut self,
+        frame: &Frame,
+        alpha: Option<&[f32]>,
+        fg: Option<&[u8]>,
         fx: &Effects,
     ) -> Result<Frame, String> {
         let (w, h) = (frame.width, frame.height);
@@ -459,7 +476,7 @@ impl GpuPost {
             1.0 / (s1 - s0).max(1e-6),
             1.0 - fx.dim * 0.8,
             fx.desaturate,
-            0.0,
+            fg.is_some() as u32 as f32,
             0.0,
             k1,
             k2,
@@ -477,6 +494,9 @@ impl GpuPost {
         if let Some(alpha) = alpha {
             self.queue
                 .write_buffer(&r.alpha_a, 0, bytemuck::cast_slice(alpha));
+        }
+        if let Some(fg) = fg {
+            self.queue.write_buffer(&r.fg, 0, fg);
         }
 
         let mut order: Vec<&str> = Vec::new();
@@ -581,6 +601,10 @@ mod tests {
     }
 
     fn cpu(frame: &Frame, alpha: &[f32], fx: &Effects) -> Frame {
+        cpu_with(frame, &frame.rgba, alpha, fx)
+    }
+
+    fn cpu_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Frame {
         let mut a = alpha.to_vec();
         effects::refine_alpha(
             &mut a,
@@ -588,7 +612,7 @@ mod tests {
             frame.height as usize,
             &fx.edge,
         );
-        let mut out = effects::compose(frame, &a, fx);
+        let mut out = effects::compose_with(frame, fg, &a, fx);
         if fx.mirror {
             effects::mirror(&mut out);
         }
@@ -666,6 +690,45 @@ mod tests {
             assert!(
                 max <= 3 && mean < 0.2,
                 "{mode:?} mirror={mirror}: GPU and CPU pictures differ (max {max}, mean {mean:.3})"
+            );
+        }
+    }
+
+    #[test]
+    fn the_gpu_composes_the_edge_with_the_foreground_colour_like_the_cpu_does() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (320u32, 180u32);
+        let (frame, alpha) = (scene(w, h), blob(w, h));
+        // a foreground that is clearly not the camera colour
+        let mut fg = frame.rgba.clone();
+        for px in fg.chunks_mut(4) {
+            px[0] = px[0].saturating_add(60);
+            px[2] /= 2;
+        }
+        for (mode, mirror) in [(Mode::Blur, false), (Mode::Remove, true)] {
+            let fx = effects_for(mode, mirror);
+            let (c, g) = (
+                cpu_with(&frame, &fg, &alpha, &fx),
+                gpu.process_with(&frame, Some(&alpha), Some(&fg), &fx)
+                    .expect("gpu runs"),
+            );
+            let (max, mean) = diff(&c, &g);
+            println!("foreground {mode:?} mirror={mirror}: max diff {max}, mean diff {mean:.3}");
+            assert!(
+                max <= 3 && mean < 0.2,
+                "{mode:?} mirror={mirror}: GPU and CPU differ with a foreground (max {max}, mean {mean:.3})"
+            );
+            // and it really is used: the picture differs from the one made with the camera colour
+            let plain = cpu(&frame, &alpha, &fx);
+            assert!(
+                diff(&c, &plain).1 > 0.5,
+                "the foreground colour was ignored"
             );
         }
     }
