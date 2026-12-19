@@ -1,0 +1,88 @@
+/* ============================================================
+   4  CANON  chosen by the owner: the category standard, refined with physical controls
+      Keys have a bevel (light top edge, dark under-edge), channels are recessed, readouts are recessed,
+      the broadcast button is a shutter. No coloured glows anywhere.
+   ============================================================ */
+[data-skin=canon]{
+  --bg:#0e0f11;--panel:#16171a;--raised:#212327;--raised2:#2a2d32;--border:#0a0b0c;--border2:#3b3e44;
+  --text:#eceef1;--dim:#adb4bd;--faint:#8e969f;--accent:#e5484d;--accent-ink:#fff;--live:#f0382c;--ok:#3ecf8e;--warn:#ffb020;
+  --r:9px;--r-sm:6px;--font-display:"Geist",system-ui,sans-serif;--stage-bg:#07080a;
+  --key:linear-gradient(180deg,#2f3238 0%,#26282d 52%,#202226 100%);
+  --key-hover:linear-gradient(180deg,#363940 0%,#2c2f35 52%,#25272c 100%);
+  --key-hi:inset 0 1px 0 rgba(255,255,255,.11),inset 0 0 0 1px rgba(255,255,255,.025);
+  --key-drop:0 1px 0 rgba(255,255,255,.04),0 2px 5px -1px rgba(0,0,0,.65);
+  --well:inset 0 2px 5px rgba(0,0,0,.72),0 1px 0 rgba(255,255,255,.05);
+}
+[data-skin=canon] .logo{font-weight:650}
+[data-skin=canon] .top{box-shadow:inset 0 -1px 0 rgba(255,255,255,.035);background:linear-gradient(180deg,#1a1b1f,#16171a)}
+[data-skin=canon] .bar{box-shadow:inset 0 1px 0 rgba(255,255,255,.04);background:linear-gradient(180deg,#191a1e,#16171a)}
+[data-skin=canon] .side{box-shadow:inset 1px 0 0 rgba(255,255,255,.03)}
+
+/* raised keys: buttons, selects, bordered icon buttons */
+[data-skin=canon] .btn,[data-skin=canon] .select,[data-skin=canon] button.chip,[data-skin=canon] .bar .ibtn{
+  background:var(--key);border:1px solid #08090a;box-shadow:var(--key-hi),var(--key-drop);text-shadow:0 -1px 0 rgba(0,0,0,.35)}
+[data-skin=canon] .btn:hover,[data-skin=canon] .select:hover,[data-skin=canon] button.chip:hover,[data-skin=canon] .bar .ibtn:hover{background:var(--key-hover)}
+[data-skin=canon] .btn:active,[data-skin=canon] .select:active,[data-skin=canon] button.chip:active,[data-skin=canon] .bar .ibtn:active,
+[data-skin=canon] .btn[aria-pressed=true]{background:#1b1d20;box-shadow:inset 0 2px 5px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.04);transform:none;color:var(--text)}
+[data-skin=canon] .btn[aria-pressed=true]{border-color:#2d1315}
+[data-skin=canon] .btn.ghost{background:var(--key)}
+[data-skin=canon] .btn.ghost[aria-pressed=true]{background:#1b1d20}
+[data-skin=canon] .btn.primary{background:linear-gradient(180deg,#f0595d 0%,#e5484d 50%,#c93a3f 100%);border-color:#5b1417;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 1px 0 rgba(255,255,255,.04),0 2px 5px -1px rgba(0,0,0,.7);text-shadow:0 -1px 0 rgba(0,0,0,.3)}
+[data-skin=canon] .btn.primary:active{background:#b63a3f;box-shadow:inset 0 2px 5px rgba(0,0,0,.55)}
+[data-skin=canon] .select[aria-expanded=true]{background:#1b1d20;box-shadow:inset 0 2px 5px rgba(0,0,0,.7);border-color:#08090a}
+
+/* readouts are recessed glass, not pills */
+[data-skin=canon] .chip:not(button){background:#0b0c0e;border:1px solid #050506;border-radius:6px;box-shadow:var(--well)}
+[data-skin=canon] button.chip{border-radius:6px}
+[data-skin=canon] .stat{background:#0b0c0e;border:1px solid #050506;box-shadow:var(--well)}
+[data-skin=canon] .meter{background:#0b0c0e;box-shadow:var(--well);height:10px}
+[data-skin=canon] .prog{background:#0b0c0e;box-shadow:var(--well);height:10px}
+[data-skin=canon] .prog i{background:linear-gradient(180deg,#f0595d,#c93a3f);box-shadow:inset 0 1px 0 rgba(255,255,255,.3)}
+[data-skin=canon] .input{background:#0b0c0e;border:1px solid #050506;box-shadow:var(--well)}
+[data-skin=canon] .input:focus{border-color:var(--accent)}
+
+/* segmented control: recessed channel, selected option is a raised key */
+[data-skin=canon] .seg{background:#0b0c0e;border:1px solid #050506;box-shadow:var(--well);padding:3px;border-radius:8px}
+[data-skin=canon] .seg button{border-radius:5px;border:1px solid transparent}
+[data-skin=canon] .seg button[aria-checked=true]{background:var(--key);border-color:#08090a;box-shadow:var(--key-hi),0 2px 4px -1px rgba(0,0,0,.7);color:#fff;text-shadow:0 -1px 0 rgba(0,0,0,.35)}
+
+/* quick-effect tiles are keys with an indicator lamp; pressed = recessed + lit lamp */
+[data-skin=canon] .tile{background:var(--key);border:1px solid #08090a;box-shadow:var(--key-hi),var(--key-drop)}
+[data-skin=canon] .tile:hover{background:var(--key-hover);border-color:#08090a}
+[data-skin=canon] .tile .sw{width:10px;height:10px;border-radius:50%;background:#1a0f10;box-shadow:inset 0 1px 2px rgba(0,0,0,.9),0 0 0 2px #0a0b0c,0 0 0 3px rgba(255,255,255,.09)}
+[data-skin=canon] .tile .sw::after{display:none}
+[data-skin=canon] .tile .sw.on{background:radial-gradient(circle at 38% 32%,#ffb3b0 0,#ff6a6e 35%,#d83a40 100%);box-shadow:inset 0 -1px 1px rgba(0,0,0,.35),0 0 0 2px #0a0b0c,0 0 0 3px rgba(255,255,255,.12)}
+[data-skin=canon] .tile[aria-pressed=true]{background:linear-gradient(180deg,#1b1d21,#202226);border-color:#08090a;box-shadow:inset 0 2px 6px rgba(0,0,0,.75),0 1px 0 rgba(255,255,255,.05)}
+[data-skin=canon] .tile[aria-pressed=true] .t{color:#ffb4b6}
+[data-skin=canon] .tile:active{box-shadow:inset 0 2px 6px rgba(0,0,0,.75)}
+
+/* the real switch: recessed track, raised knob */
+[data-skin=canon] button.sw{width:38px;height:22px;background:#0b0c0e;box-shadow:var(--well);border:1px solid #050506!important}
+[data-skin=canon] button.sw::after{left:2px;top:2px;width:16px;height:16px;background:linear-gradient(180deg,#e9ecef,#9aa0a6);box-shadow:0 1px 2px rgba(0,0,0,.7),inset 0 1px 0 #fff}
+[data-skin=canon] button.sw.on{background:#2b1012}
+[data-skin=canon] button.sw.on::after{transform:translateX(16px);background:linear-gradient(180deg,#ff8b8e,#e5484d)}
+
+/* sliders: recessed channel, metal knob */
+[data-skin=canon] input[type=range]::-webkit-slider-runnable-track{height:7px;border-radius:7px;border:1px solid #050506;box-shadow:var(--well);
+  background:linear-gradient(90deg,#e5484d var(--p,50%),#0b0c0e var(--p,50%))}
+[data-skin=canon] input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-7px;border-radius:50%;border:1px solid #0a0b0c;
+  background:radial-gradient(circle at 38% 28%,#ffffff 0,#d3d7dc 45%,#8f959c 100%);box-shadow:0 2px 4px rgba(0,0,0,.7),inset 0 1px 0 #fff}
+[data-skin=canon] input[type=range]:active::-webkit-slider-thumb{background:radial-gradient(circle at 38% 28%,#eceff2 0,#bfc4ca 45%,#848a91 100%)}
+
+/* the picture sits in a monitor bezel */
+[data-skin=canon] .preview{border:1px solid #000;border-radius:7px;box-shadow:0 0 0 5px #121316,0 0 0 6px #2b2e33,0 10px 28px -8px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.03)}
+[data-skin=canon] .pwrap{padding:22px}
+
+/* the broadcast button is a shutter: metal ring, red dome; pressed = square dome sunk in */
+[data-skin=canon] .golive{position:relative;width:68px;height:68px;border:0;padding:0;border-radius:50%;
+  background:conic-gradient(from 210deg,#f1f3f5,#8e949a,#e6e9ec,#767c82,#f1f3f5);box-shadow:0 2px 6px rgba(0,0,0,.7),inset 0 0 0 1px rgba(0,0,0,.45)}
+[data-skin=canon] .golive::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#101114;box-shadow:inset 0 2px 5px rgba(0,0,0,.9),0 1px 0 rgba(255,255,255,.25)}
+[data-skin=canon] .golive i{position:relative;z-index:1;width:48px;height:48px;background:radial-gradient(circle at 38% 28%,#ff9a92 0,#f0382c 48%,#9c1d15 100%);box-shadow:inset 0 -3px 5px rgba(0,0,0,.38),0 2px 3px rgba(0,0,0,.7)}
+[data-skin=canon] .golive.on i{width:30px;height:30px;border-radius:8px;background:linear-gradient(180deg,#e0342a,#a82018);box-shadow:inset 0 2px 5px rgba(0,0,0,.55)}
+[data-skin=canon] .golive:active{transform:none}[data-skin=canon] .golive:active i{filter:brightness(.88)}
+
+/* dialogs and popups are raised panels */
+[data-skin=canon] .dialog,[data-skin=canon] .popup{border:1px solid #000;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 24px 70px rgba(0,0,0,.65)}
+[data-skin=canon] .popup .opt:hover,[data-skin=canon] .popup .opt.hl{background:#1d1f23;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+[data-skin=canon] .card{background:linear-gradient(180deg,#25272b,#1f2125);border:1px solid #08090a;box-shadow:var(--key-hi),var(--key-drop)}
+[data-skin=canon] .tab[aria-selected=true]::after{height:3px;border-radius:3px 3px 0 0}

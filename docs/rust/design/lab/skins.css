@@ -105,9 +105,3 @@
 [data-skin=signal] .rng::after{content:"";position:absolute;left:8px;right:8px;top:18px;height:5px;pointer-events:none;background:radial-gradient(circle,#4a6aa8 1.2px,transparent 1.6px) 0 0/calc(100%/10) 5px repeat-x}
 [data-skin=signal] input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:6px}
 [data-skin=signal] input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px;border:4px solid var(--accent);background:#fff}
-
-/* ============================================================
-   4  CANON  the category standard, played straight
-   ============================================================ */
-[data-skin=canon]{--font-display:"Geist",system-ui,sans-serif}
-[data-skin=canon] .logo{font-weight:650}

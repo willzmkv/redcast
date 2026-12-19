@@ -30,11 +30,11 @@ const SKINS = {
     sig: 'A live line strip under the top bar. Stations show per-stage milliseconds and state (open, arriving, delayed, suspended); clicking a station opens its settings.',
     palette: 'Midnight-blue enamel #060f1f, porcelain white, scarlet (video), cobalt (audio), amber (lens), green (face). Type: Hanken Grotesk, Geist Mono for readouts.',
     risk: 'Uses vertical space for the strip; needs a collapsed form under 700 px height. Line colours must not be the only status carrier (labels and shapes back them up).' } },
-  canon: { name: 'Canon', tag: 'The category standard, played straight', notes: {
-    thesis: 'What an expert already expects from a webcam-effects tool: graphite, one red accent, tiles and a side column. No world. The bar to beat.',
-    sig: 'None, deliberately. It earns its place by being clean, aligned and fast to read.',
-    palette: 'Graphite #101114, red #ff4d4f. Type: Geist.',
-    risk: 'Reads like every other tool; nothing ties it to lenses, AMD, or the pipeline.' } },
+  canon: { name: 'Canon', tag: 'Chosen: the standard, with physical controls', notes: {
+    thesis: 'What an expert already expects from a webcam-effects tool, built like hardware: graphite panels, keys you press, readouts set into glass, one red accent.',
+    sig: 'Physical controls: raised keys with a bevel, recessed channels and readouts, tiles that press in with a lamp, metal slider knobs, a shutter-style broadcast button. Help appears after a short pause and says what really changes.',
+    palette: 'Graphite #0e0f11 to #2a2d32, red #e5484d. Type: Geist, Geist Mono for numbers.',
+    risk: 'Bevels must stay subtle: too much becomes skeuomorphic kitsch, and every raised edge costs a little contrast. Keep light from one direction (top).' } },
 };
 const STATES = { ready: 'Normal', preparing: 'Engines preparing', reconnecting: 'Engine reconnecting', phone: 'Phone dropped', cpu: 'CPU mode (no GPU)', nocam: 'No camera' };
 const LENS_PRESETS = {
@@ -45,7 +45,7 @@ const LENS_PRESETS = {
   custom: { label: 'Custom', sub: 'Your own values', v: null },
 };
 const S = {
-  skin: 'safelight', tab: 'effects', live: true, compare: false, split: 0.5, mirror: true, state: 'ready',
+  skin: 'canon', tab: 'effects', live: true, compare: false, split: 0.5, mirror: true, state: 'ready',
   cam: 'c922', size: '720p30', popup: null, dialog: null, toast: null, notes: false, reduced: false,
   bgOn: true, mode: 'blur', blur: 70, soft: 9, dim: 0, quality: 'quality', precision: 'fp16',
   tiles: { frame: false, eye: false, relight: false, beauty: false },

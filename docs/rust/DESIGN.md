@@ -129,3 +129,44 @@ rejects it.
 
 Tray icon (engine daemon owns it), meeting transcription UI, themes other than dark,
 touch gestures.
+
+## 10. Chosen direction: Canon (2026-12-20) - supersedes the tokens in section 3 where they differ
+
+Owner picked **Canon** from the interactive lab (`design/lab`, direction 4) and asked for two refinements, both specified here.
+The lab is the visual source of truth; when this text and the lab disagree, the lab wins and this text gets fixed.
+
+### 10.1 Physical controls ("bezels")
+
+Light comes from the top. Slint has no `box-shadow` stack, so each effect is one or two `Rectangle` layers; keep the layer
+count low (one gradient fill + one 1 px highlight + one 1 px under-edge per control).
+
+| Role | Controls | Recipe |
+|---|---|---|
+| Raised key | buttons, dropdown triggers, camera/GPU chips (clickable), add-camera, Compare, Mirror | vertical gradient `#2f3238 -> #26282d -> #202226`, 1 px outer edge `#08090a`, 1 px top highlight `white @ 11 %`, under-edge `black @ 65 %`, 1 px lower lip `white @ 4 %`; hover +6 % lightness; pressed = fill `#1b1d20` + inner top shadow 2 px `black @ 70 %` |
+| Recessed channel | segmented controls, slider tracks, text inputs, progress bars, meters | fill `#0b0c0e`, 1 px edge `#050506`, inner top shadow 2 px `black @ 72 %`, lower lip `white @ 5 %` |
+| Selected segment | the active option in a segmented control | a raised key inside the channel |
+| Effect tile | the six quick effects | raised key when off; **pressed (recessed) when on**, with an indicator lamp in the corner: dark glass when off, radial red `#ffb3b0 -> #ff6a6e -> #d83a40` ring-bezelled when on. No toggle switch on tiles |
+| Readout | fps, latency, GPU, CPU, status chips | recessed, monospace numerals (Geist Mono), never a pill |
+| Slider knob | all sliders | 18 px metal sphere: radial `#fff -> #d3d7dc -> #8f959c`, 1 px `#0a0b0c`, drop shadow 2 px |
+| Preview | the picture | recessed monitor bezel: 5 px `#121316` frame + 1 px `#2b2e33` outer line; picture radius 7 |
+| Broadcast button | go live / stop | 68 px shutter: metal conic ring, black well, red dome (radial `#ff9a92 -> #f0382c -> #9c1d15`); live = square dome sunk in |
+| Panels | dialogs, popups | raised panel: 1 px black edge, 1 px top highlight `white @ 7 %` |
+
+Rules: no outer coloured glow anywhere (lamps are lit by fill, not halo); only the active/pressed state may use red; a raised edge
+must not reduce text contrast below 4.5:1; keep the same light direction in every control.
+
+### 10.2 Help on hover and focus (what really changes)
+
+* Trigger: pointer rests on a control for **650 ms**, or keyboard focus (`:focus-visible`) rests for 650 ms. After a tip has shown,
+  neighbouring controls show theirs after **140 ms** for 1.6 s, then the long delay applies again.
+* Dismiss: pointer leaves, press, scroll/wheel, Tab, Escape. Never shown while a popup or dialog is open. Not shown on touch.
+* Content (per control): **title**, optional shortcut chip, one **body** sentence stating the actual effect on the picture or sound,
+  optional **Cost** line (GPU/CPU/latency/quality trade-off), optional **Tip** line (range, double-click to reset).
+  Copy must be true of the engine as it behaves today and is reviewed with every engine change; no marketing words.
+* Placement: below the control, flipped above near the bottom; clamped inside the window; arrow points at the control; width <= 310 px;
+  never a separate OS window (in-window overlay, same rule as dropdowns). Non-interactive (pointer-events none), `role=tooltip`,
+  linked with `aria-describedby`.
+* Coverage is a test: every interactive control must have a tip. The lab proves it with `?audit=1` (lists controls without help);
+  the Slint build must carry the same check (a unit test walks the component tree for controls missing a `help-key`).
+* Source of copy: `design/lab/tips.js` (key -> title/body/cost/shortcut). In the Rust app these become gettext keys
+  (`help.tile.bg.title`, `...body`, `...cost`) so pt-BR gets real translations, not machine output.

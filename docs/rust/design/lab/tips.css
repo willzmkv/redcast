@@ -1,0 +1,11 @@
+/* ---- help that appears after a short pause and says what really changes ---- */
+.tip{position:absolute;z-index:90;width:max-content;max-width:310px;padding:11px 13px 12px;border-radius:8px;background:#1d1f23;color:var(--text);border:1px solid #000;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 16px 40px rgba(0,0,0,.6);pointer-events:none;font-size:12.5px;line-height:1.45;animation:tip .14s cubic-bezier(.16,1,.3,1)}
+@keyframes tip{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.tip b{display:block;font:600 13px var(--font-display);margin-bottom:3px}
+.tip p{color:#d3d8de}
+.tip .tx{margin-top:7px;padding-top:7px;border-top:1px solid rgba(255,255,255,.08);color:var(--dim);display:flex;gap:8px}
+.tip .tx i{font-style:normal;color:var(--faint);flex:none;min-width:44px}
+.tip kbd{font:600 11px var(--font-num);padding:1px 6px;border-radius:4px;background:#0b0c0e;border:1px solid #050506;box-shadow:inset 0 -1px 0 rgba(255,255,255,.08);color:var(--text)}
+.tip::before{content:"";position:absolute;width:10px;height:10px;background:#1d1f23;border:1px solid #000;border-right:0;border-bottom:0;transform:rotate(45deg);left:var(--ax,24px);top:-6px}
+.tip.up::before{top:auto;bottom:-6px;transform:rotate(225deg)}
