@@ -3,7 +3,7 @@
 //
 // Usage:
 //   redcast-ui                              run the window
-//   redcast-ui --snapshot out.png [--tab 1] [--popup lens]   render once off-screen and exit (for design review)
+//   redcast-ui --snapshot out.png [--tab 1] [--popup lens] [--hover x,y]   render once off-screen and exit (for design review)
 //   SLINT_SCALE_FACTOR=1.75 redcast-ui ...  emulate a 175 % display
 slint::include_modules!();
 
@@ -84,8 +84,40 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.set_tab(tab);
     }
 
+    // --drag: replay a press, moves and a release on the first ruler (smoke test for crashes), then keep going
+    if args.iter().any(|a| a == "--drag") {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        ui.window().set_size(slint::LogicalSize::new(1280.0, 800.0));
+        ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
+        let weak = ui.as_weak();
+        // hover long enough for the help to open, then drag, then hover a cell and a button
+        let step = |ms: u64, f: Box<dyn FnOnce(&AppWindow)>, weak: slint::Weak<AppWindow>| {
+            slint::Timer::single_shot(std::time::Duration::from_millis(ms), move || f(&weak.unwrap()));
+        };
+        let at = |x: f32, y: f32| slint::LogicalPosition::new(x, y);
+        let w1 = weak.clone();
+        step(600, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(1000.0, 450.0) }); }), w1);
+        step(1500, Box::new(move |ui| {
+            let w = ui.window();
+            w.dispatch_event(WindowEvent::PointerPressed { position: at(1000.0, 450.0), button: PointerEventButton::Left });
+            for x in [1020.0, 1060.0, 1100.0, 1150.0, 1180.0, 1230.0, 900.0, 1100.0] {
+                w.dispatch_event(WindowEvent::PointerMoved { position: at(x, 452.0) });
+            }
+            w.dispatch_event(WindowEvent::PointerReleased { position: at(1100.0, 452.0), button: PointerEventButton::Left });
+            println!("drag replayed; blur = {}", ui.get_blur());
+        }), weak.clone());
+        step(1700, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(980.0, 190.0) }); }), weak.clone());
+        step(2600, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(300.0, 757.0) }); }), weak.clone());
+        step(3500, Box::new(move |ui| { ui.window().dispatch_event(WindowEvent::PointerMoved { position: at(1100.0, 455.0) }); }), weak.clone());
+        step(4400, Box::new(move |ui| { println!("hover sequence finished; blur = {}", ui.get_blur()); slint::quit_event_loop().ok(); }), weak.clone());
+        ui.show()?;
+        slint::run_event_loop()?;
+        return Ok(());
+    }
+
     if let Some(out) = arg_value(&args, "--snapshot") {
         let popup = arg_value(&args, "--popup");
+        let hover = arg_value(&args, "--hover");
         let size = slint::LogicalSize::new(1280.0, 800.0);
         ui.window().set_size(size);
         ui.window().set_position(slint::PhysicalPosition::new(-6000, -6000));
@@ -98,6 +130,10 @@ fn main() -> Result<(), slint::PlatformError> {
                 slint::Timer::single_shot(std::time::Duration::from_millis(300), move || {
                     weak_p.unwrap().set_demo_lens_popup(true);
                 });
+            }
+            // --hover x,y: park the pointer there so the help overlay is part of the picture
+            if let Some((x, y)) = hover.as_deref().and_then(|h| h.split_once(',')).and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?))) {
+                ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(x, y) });
             }
             let weak2 = ui.as_weak();
             let out = out.clone();

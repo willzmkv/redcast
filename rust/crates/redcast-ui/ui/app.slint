@@ -34,6 +34,20 @@ export global Theme {
     }
 }
 
+export global Tips {
+    in-out property <bool> shown: false;
+    in-out property <string> title;
+    in-out property <string> body;
+    in-out property <string> cost;
+    in-out property <length> ax;
+    in-out property <length> ay;
+    in-out property <length> ah;
+    public function open(t: string, b: string, c: string, x: length, y: length, h: length) {
+        title = t; body = b; cost = c; ax = x; ay = y; ah = h; shown = true;
+    }
+    public function hide() { shown = false; }
+}
+
 // ---- value label on the picture: solid white rectangle ----
 component Label inherits Rectangle {
     in property <string> text;
@@ -98,17 +112,16 @@ component Btn inherits Rectangle {
         Text { text: root.text; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; vertical-alignment: center; }
     }
     Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 1px; background: ta.pressed ? transparent : #ffffff12; }
-    ta := TouchArea { clicked => { root.clicked(); } }
-    tip-timer := Timer {
-        interval: 650ms;
-        running: ta.has-hover && root.help-title != "";
-        triggered => { tip.show(); self.running = false; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Tips.hide(); } }
+        changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
     }
-    tip := PopupWindow {
-        close-policy: no-auto-close;
-        x: 0;
-        y: root.height + 8px;
-        Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+    Timer {
+        interval: 650ms;
+        running: ta.has-hover && !ta.pressed && root.help-title != "";
+        triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
     }
 }
 
@@ -144,17 +157,16 @@ component Cell inherits Rectangle {
             Text { text: root.value; color: on ? Theme.text : Theme.faint; font-family: Theme.num; font-weight: 500; font-size: 12px; horizontal-alignment: center; }
         }
     }
-    ta := TouchArea { clicked => { root.on = !root.on; root.toggled(root.on); } }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.on = !root.on; root.toggled(root.on); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Tips.hide(); } }
+        changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
+    }
     Timer {
         interval: 650ms;
-        running: ta.has-hover;
-        triggered => { tip.show(); self.running = false; }
-    }
-    tip := PopupWindow {
-        close-policy: no-auto-close;
-        x: 0;
-        y: root.height + 8px;
-        Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+        running: ta.has-hover && !ta.pressed;
+        triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
     }
 }
 
@@ -176,7 +188,7 @@ component Seg inherits Rectangle {
             border-color: i == root.current ? #ffffff47 : transparent;
             background: i == root.current ? @linear-gradient(180deg, #1e1e1e 0%, #191919 100%) : (a.has-hover ? #ffffff0a : transparent);
             Text { text: opt; color: i == root.current ? #ffffff : Theme.dim; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; horizontal-alignment: center; vertical-alignment: center; }
-            a := TouchArea { clicked => { root.current = i; root.picked(i); } }
+            a := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.picked(i); } }
         }
     }
 }
@@ -228,9 +240,10 @@ component Ruler inherits Rectangle {
         Text { x: (parent.width - self.width) / 2; y: 31px; text: root.mid; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
         Text { x: parent.width - 7px - self.width; y: 31px; text: root.hi; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
         ta := TouchArea {
-            mouse-cursor: ew-resize;
+            mouse-cursor: pointer;
             pointer-event(e) => {
-                if (e.button == PointerEventButton.left && (e.kind == PointerEventKind.down)) {
+                if (e.kind == PointerEventKind.down) { Tips.hide(); }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
                     root.value = root.min + (root.max - root.min) * Math.clamp((self.mouse-x - 7px) / (parent.width - 14px), 0, 1);
                     root.changed(root.value);
                 }
@@ -241,17 +254,12 @@ component Ruler inherits Rectangle {
                     root.changed(root.value);
                 }
             }
+            changed has-hover => { if (!self.has-hover) { Tips.hide(); } }
         }
         Timer {
             interval: 650ms;
-            running: ta.has-hover && !ta.pressed;
-            triggered => { tip.show(); self.running = false; }
-        }
-        tip := PopupWindow {
-            close-policy: no-auto-close;
-            x: 0;
-            y: parent.height + 4px;
-            Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+            running: ta.has-hover && !ta.pressed && root.help-title != "";
+            triggered => { Tips.open(root.help-title, root.help-body, root.help-cost, root.absolute-position.x, root.absolute-position.y, root.height); }
         }
     }
 }
@@ -281,7 +289,7 @@ component Select inherits Rectangle {
         }
         Image { source: @image-url("icons/chevron.svg"); colorize: Theme.dim; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
     }
-    ta := TouchArea { clicked => { pop.show(); } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { pop.show(); } }
     pop := PopupWindow {
         x: 0;
         y: root.height + 4px;
@@ -303,7 +311,7 @@ component Select inherits Rectangle {
                         Text { text: opt; color: Theme.text; font-family: Theme.ui; font-size: 14px; vertical-alignment: center; font-weight: i == root.current ? 600 : 400; }
                         if i == root.current: Image { source: @image-url("icons/check.svg"); colorize: Theme.accent; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
                     }
-                    oa := TouchArea { clicked => { root.current = i; root.picked(i); } }
+                    oa := TouchArea { mouse-cursor: pointer; clicked => { root.current = i; root.picked(i); } }
                 }
             }
         }
@@ -317,7 +325,7 @@ component Tab inherits Rectangle {
     height: 40px;
     Text { text: root.text; color: selected ? Theme.text : (ta.has-hover ? Theme.text : Theme.dim); font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
     Rectangle { y: parent.height - 2px; x: 6px; width: parent.width - 12px; height: 2px; background: Theme.accent; visible: selected; }
-    ta := TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
 component SectionTitle inherits Text {
@@ -343,6 +351,7 @@ component Bracket inherits Path {
 }
 
 export component AppWindow inherits Window {
+    // (see Tips overlay at the end of this component)
     title: "RedCast";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -489,7 +498,7 @@ export component AppWindow inherits Window {
                                 border-radius: root.live ? 3px : self.width / 2;
                                 background: Theme.accent;
                             }
-                            live-ta := TouchArea { clicked => { root.live = !root.live; } }
+                            live-ta := TouchArea { mouse-cursor: pointer; clicked => { root.live = !root.live; } }
                         }
                     }
                 }
@@ -568,5 +577,12 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+    if Tips.shown: Help {
+        x: Math.max(8px, Math.min(Tips.ax, root.width - self.width - 8px));
+        y: Tips.ay + Tips.ah + 8px + self.height > root.height - 8px ? Math.max(8px, Tips.ay - self.height - 8px) : Tips.ay + Tips.ah + 8px;
+        title: Tips.title;
+        body: Tips.body;
+        cost: Tips.cost;
     }
 }
