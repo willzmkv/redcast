@@ -1,0 +1,572 @@
+// RedCast Studio front - Canon direction (docs/rust/DESIGN.md section 10).
+// Prototype: all state lives in this file; the real build binds it to redcast-client.
+import "./fonts/Barlow-Regular.ttf";
+import "./fonts/Barlow-Medium.ttf";
+import "./fonts/Barlow-SemiBold.ttf";
+import "./fonts/BarlowCondensed-Medium.ttf";
+import "./fonts/BarlowCondensed-SemiBold.ttf";
+
+export global Theme {
+    out property <color> bg: #050505;
+    out property <color> panel: #0b0b0b;
+    out property <color> raised: #131313;
+    out property <color> raised2: #1c1c1c;
+    out property <color> border: #222222;
+    out property <color> line: #ffffff33;
+    out property <color> line-hover: #ffffff66;
+    out property <color> text: #ececec;
+    out property <color> dim: #a3a3a3;
+    out property <color> faint: #868686;
+    out property <color> accent: #e10600;
+    out property <color> accent-tint: #e106001a;
+    out property <color> ok: #52b788;
+    out property <length> r: 3px;
+    out property <string> ui: "Barlow";
+    out property <string> num: "Barlow Condensed";
+    // two decimals with sign handling: -0.20, 1.45
+    public pure function fmt2(v: float) -> string {
+        let a = Math.abs(v);
+        let whole = Math.floor(a);
+        let frac = Math.round((a - whole) * 100);
+        let w = frac >= 100 ? whole + 1 : whole;
+        let f = frac >= 100 ? 0 : frac;
+        return (v < -0.004 ? "-" : "") + w + "." + (f < 10 ? "0" : "") + f;
+    }
+}
+
+// ---- value label on the picture: solid white rectangle ----
+component Label inherits Rectangle {
+    in property <string> text;
+    in property <bool> live: false;
+    background: live ? Theme.accent : #f3f4f6;
+    border-radius: 2px;
+    height: 22px;
+    width: t.preferred-width + 16px;
+    t := Text {
+        text: root.text;
+        color: live ? #ffffff : #0a0a0a;
+        font-family: Theme.ui;
+        font-weight: 600;
+        font-size: 12.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ---- help that appears after a pause and says what really changes ----
+component Help inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> cost;
+    in property <bool> shown;
+    background: #111111;
+    border-width: 1px;
+    border-color: #3c3c3c;
+    border-radius: 3px;
+    width: 280px;
+    height: col.preferred-height + 22px;
+    col := VerticalLayout {
+        padding: 11px;
+        spacing: 4px;
+        Text { text: root.title; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; }
+        Text { text: root.body; color: #d3d3d3; font-family: Theme.ui; font-size: 12.5px; wrap: word-wrap; }
+        if root.cost != "": Text { text: "Cost: " + root.cost; color: Theme.dim; font-family: Theme.ui; font-size: 12px; wrap: word-wrap; }
+    }
+}
+
+// ---- button: outlined rectangle, a whisper of depth ----
+component Btn inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> active: false;
+    in property <bool> primary: false;
+    in property <string> help-title;
+    in property <string> help-body;
+    in property <string> help-cost;
+    callback clicked();
+    min-height: 34px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: active ? Theme.accent : (ta.has-hover ? Theme.line-hover : Theme.line);
+    background: primary ? Theme.accent : (ta.pressed || active ? #131313 : (ta.has-hover ? @linear-gradient(180deg, #262626 0%, #202020 100%) : @linear-gradient(180deg, #1e1e1e 0%, #191919 100%)));
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon.width > 0: Image { source: root.icon; colorize: Theme.dim; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+        Text { text: root.text; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; vertical-alignment: center; }
+    }
+    Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 1px; background: ta.pressed ? transparent : #ffffff12; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+    tip-timer := Timer {
+        interval: 650ms;
+        running: ta.has-hover && root.help-title != "";
+        triggered => { tip.show(); self.running = false; }
+    }
+    tip := PopupWindow {
+        close-policy: no-auto-close;
+        x: 0;
+        y: root.height + 8px;
+        Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+    }
+}
+
+// ---- Quick Effects cell (icon, label, value) ----
+component Cell inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> value;
+    in-out property <bool> on;
+    in property <string> help-title;
+    in property <string> help-body;
+    in property <string> help-cost;
+    callback toggled(bool);
+    horizontal-stretch: 1;
+    preferred-width: 10px;
+    min-width: 0px;
+    min-height: 86px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: on ? Theme.accent : (ta.has-hover ? Theme.line-hover : Theme.line);
+    background: on ? Theme.accent-tint : (ta.pressed ? #ffffff12 : (ta.has-hover ? #ffffff08 : transparent));
+    VerticalLayout {
+        padding-top: 10px;
+        padding-bottom: 9px;
+        alignment: space-between;
+        Rectangle {
+            height: 26px;
+            Image { source: root.icon; colorize: on ? Theme.accent : Theme.dim; width: 26px; height: 26px; x: (parent.width - self.width) / 2; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: root.label; color: Theme.text; font-family: Theme.ui; font-weight: 500; font-size: 13px; horizontal-alignment: center; }
+            Text { text: root.value; color: on ? Theme.text : Theme.faint; font-family: Theme.num; font-weight: 500; font-size: 12px; horizontal-alignment: center; }
+        }
+    }
+    ta := TouchArea { clicked => { root.on = !root.on; root.toggled(root.on); } }
+    Timer {
+        interval: 650ms;
+        running: ta.has-hover;
+        triggered => { tip.show(); self.running = false; }
+    }
+    tip := PopupWindow {
+        close-policy: no-auto-close;
+        x: 0;
+        y: root.height + 8px;
+        Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+    }
+}
+
+// ---- segmented control: outlined, selected option is the small raised key ----
+component Seg inherits Rectangle {
+    in property <[string]> options;
+    in-out property <int> current;
+    callback picked(int);
+    height: 36px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for opt[i] in root.options: Rectangle {
+            border-radius: 2px;
+            border-width: 1px;
+            border-color: i == root.current ? #ffffff47 : transparent;
+            background: i == root.current ? @linear-gradient(180deg, #1e1e1e 0%, #191919 100%) : (a.has-hover ? #ffffff0a : transparent);
+            Text { text: opt; color: i == root.current ? #ffffff : Theme.dim; font-family: Theme.ui; font-weight: 600; font-size: 13.5px; horizontal-alignment: center; vertical-alignment: center; }
+            a := TouchArea { clicked => { root.current = i; root.picked(i); } }
+        }
+    }
+}
+
+// ---- slider as an exposure-style scale: index marker above, ticks, numbers below ----
+component Ruler inherits Rectangle {
+    in property <string> title;
+    in property <string> hint;
+    in property <float> min: 0;
+    in property <float> max: 100;
+    in-out property <float> value: 50;
+    in property <string> shown;
+    in property <string> lo;
+    in property <string> mid;
+    in property <string> hi;
+    in property <string> help-title;
+    in property <string> help-body;
+    in property <string> help-cost;
+    callback changed(float);
+    height: 68px;
+    property <length> track-w: root.width - 14px;
+    property <float> frac: (value - min) / (max - min);
+    Text { x: 0; y: 0; text: root.title; color: Theme.dim; font-family: Theme.ui; font-size: 13px; }
+    Text { x: root.width - self.width - 64px; y: 0; text: root.hint; color: Theme.faint; font-family: Theme.ui; font-size: 12px; horizontal-alignment: right; }
+    Text { x: root.width - 56px; y: 26px; width: 56px; text: root.shown; color: Theme.text; font-family: Theme.num; font-weight: 600; font-size: 15px; horizontal-alignment: right; }
+    Rectangle {
+        x: 0;
+        y: 22px;
+        width: root.width - 64px;
+        height: 46px;
+        for i in 51: Rectangle {
+            x: 7px + (parent.width - 14px) * i / 50 - 0.5px;
+            y: 13px + (Math.mod(i, 5) == 0 ? 0px : 7px);
+            width: Math.mod(i, 5) == 0 ? 1.5px : 1px;
+            height: Math.mod(i, 5) == 0 ? 14px : 7px;
+            background: Math.mod(i, 5) == 0 ? #c4c9d0 : #646b73;
+        }
+        Path {
+            x: 7px + (parent.width - 14px) * root.frac - 6.5px;
+            y: 0px;
+            width: 13px;
+            height: 10px;
+            viewbox-width: 13;
+            viewbox-height: 10;
+            commands: "M 0 0 L 13 0 L 6.5 10 Z";
+            fill: Theme.accent;
+        }
+        Text { x: 7px; y: 31px; text: root.lo; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
+        Text { x: (parent.width - self.width) / 2; y: 31px; text: root.mid; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
+        Text { x: parent.width - 7px - self.width; y: 31px; text: root.hi; color: Theme.faint; font-family: Theme.num; font-size: 10.5px; }
+        ta := TouchArea {
+            mouse-cursor: ew-resize;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && (e.kind == PointerEventKind.down)) {
+                    root.value = root.min + (root.max - root.min) * Math.clamp((self.mouse-x - 7px) / (parent.width - 14px), 0, 1);
+                    root.changed(root.value);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.value = root.min + (root.max - root.min) * Math.clamp((self.mouse-x - 7px) / (parent.width - 14px), 0, 1);
+                    root.changed(root.value);
+                }
+            }
+        }
+        Timer {
+            interval: 650ms;
+            running: ta.has-hover && !ta.pressed;
+            triggered => { tip.show(); self.running = false; }
+        }
+        tip := PopupWindow {
+            close-policy: no-auto-close;
+            x: 0;
+            y: parent.height + 4px;
+            Help { title: root.help-title; body: root.help-body; cost: root.help-cost; }
+        }
+    }
+}
+
+// ---- dropdown: popup drawn INSIDE the window ----
+component Select inherits Rectangle {
+    in property <string> caption;
+    in property <[string]> options;
+    in-out property <int> current;
+    in property <bool> open-request: false;
+    callback picked(int);
+    changed open-request => { if (root.open-request) { pop.show(); } }
+    height: 40px;
+    border-radius: Theme.r;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.line-hover : Theme.line;
+    background: @linear-gradient(180deg, #1e1e1e 0%, #191919 100%);
+    Rectangle { x: 1px; y: 1px; width: parent.width - 2px; height: 1px; background: #ffffff12; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        VerticalLayout {
+            alignment: center;
+            spacing: 0px;
+            if root.caption != "": Text { text: root.caption; color: Theme.faint; font-family: Theme.ui; font-size: 10.5px; letter-spacing: 0.7px; }
+            Text { text: root.options[root.current]; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 14px; }
+        }
+        Image { source: @image-url("icons/chevron.svg"); colorize: Theme.dim; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+    }
+    ta := TouchArea { clicked => { pop.show(); } }
+    pop := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        Rectangle {
+            background: #1b1b1b;
+            border-width: 1px;
+            border-color: #3c3c3c;
+            border-radius: 4px;
+            VerticalLayout {
+                padding: 4px;
+                for opt[i] in root.options: Rectangle {
+                    height: 36px;
+                    border-radius: 2px;
+                    background: oa.has-hover ? #ffffff14 : transparent;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text { text: opt; color: Theme.text; font-family: Theme.ui; font-size: 14px; vertical-alignment: center; font-weight: i == root.current ? 600 : 400; }
+                        if i == root.current: Image { source: @image-url("icons/check.svg"); colorize: Theme.accent; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+                    }
+                    oa := TouchArea { clicked => { root.current = i; root.picked(i); } }
+                }
+            }
+        }
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    Text { text: root.text; color: selected ? Theme.text : (ta.has-hover ? Theme.text : Theme.dim); font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+    Rectangle { y: parent.height - 2px; x: 6px; width: parent.width - 12px; height: 2px; background: Theme.accent; visible: selected; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component SectionTitle inherits Text {
+    color: Theme.dim;
+    font-family: Theme.ui;
+    font-weight: 600;
+    font-size: 11.5px;
+    letter-spacing: 1.1px;
+}
+
+// ---- corner bracket (viewfinder) ----
+component Bracket inherits Path {
+    in property <bool> flip-x;
+    in property <bool> flip-y;
+    width: 26px;
+    height: 26px;
+    viewbox-width: 26;
+    viewbox-height: 26;
+    commands: flip-x ? (flip-y ? "M 25 1 L 25 20 Q 25 25 20 25 L 1 25" : "M 25 25 L 25 6 Q 25 1 20 1 L 1 1") : (flip-y ? "M 1 1 L 1 20 Q 1 25 6 25 L 25 25" : "M 1 25 L 1 6 Q 1 1 6 1 L 25 1");
+    stroke: #ffffffd9;
+    stroke-width: 1.5px;
+    fill: transparent;
+}
+
+export component AppWindow inherits Window {
+    title: "RedCast";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 1000px;
+    min-height: 600px;
+    // set from change handlers (not bindings) so the layout cannot feed back into itself
+    in-out property <bool> wide: false;
+    in-out property <bool> compact: false;
+    changed width => { root.wide = self.width >= 1400px; root.compact = self.width < 1100px; }
+    background: Theme.bg;
+    default-font-family: Theme.ui;
+    default-font-size: 13.5px;
+
+    in property <image> preview;
+    in-out property <int> tab: 0;
+    in-out property <bool> live: true;
+    in-out property <bool> grid-on: false;
+    in-out property <bool> mirror-on: true;
+    in-out property <bool> bg-on: true;
+    in-out property <bool> lens-on: true;
+    in-out property <bool> frame-on: false;
+    in-out property <bool> eye-on: false;
+    in-out property <bool> relight-on: false;
+    in-out property <bool> beauty-on: false;
+    in-out property <int> bg-mode: 0;
+    in-out property <int> quality: 0;
+    in-out property <int> lens-look: 1;
+    in-out property <float> blur: 70;
+    in-out property <float> soft: 9;
+    in-out property <float> dist: 45;
+    in-out property <float> zoom: 100;
+    in-out property <float> vig: -20;
+    in-out property <float> sharp: 25;
+    in property <string> fps-text: "29.8";
+
+    in-out property <bool> demo-lens-popup: false;
+
+    VerticalLayout {
+        // ---- top bar ----
+        Rectangle {
+            height: 48px;
+            background: Theme.panel;
+            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: 12px;
+                Rectangle {
+                    width: 90px;
+                    HorizontalLayout {
+                        spacing: 9px;
+                        alignment: start;
+                        Rectangle { width: 22px; height: 22px; y: (parent.height - self.height) / 2; background: Theme.accent; border-radius: 3px; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: #ffffff; } }
+                        Text { text: "RedCast"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; vertical-alignment: center; }
+                    }
+                }
+                Btn { text: "Logitech C922   1280x720 / 30"; y: 7px; height: 34px; help-title: "Camera"; help-body: "The active camera and its mode. Click to switch source."; }
+                Btn { text: "RX 7700 XT   fp16 / 3.1 GB"; y: 7px; height: 34px; help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle { width: 8px; height: 8px; y: 20px; background: Theme.accent; }
+                Text { text: "RedCast Camera  live"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
+                Text { text: fps-text + " fps  /  39 ms"; color: Theme.dim; font-family: Theme.num; font-weight: 500; font-size: 13.5px; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            // ---- stage ----
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #000000;
+                    Rectangle {
+                        // keep 16:9 inside the area
+                        property <length> pad: 22px;
+                        property <length> aw: parent.width - 2 * pad;
+                        property <length> ah: parent.height - 2 * pad;
+                        width: min(aw, ah * 16 / 9);
+                        height: min(ah, aw * 9 / 16);
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-width: 1px;
+                        border-color: #2a2a2a;
+                        border-radius: 2px;
+                        clip: true;
+                        Image { source: root.preview; width: parent.width; height: parent.height; image-fit: contain; }
+                        if root.grid-on: Rectangle {
+                            Rectangle { x: parent.width / 3; width: 1px; background: #ffffff66; }
+                            Rectangle { x: parent.width * 2 / 3; width: 1px; background: #ffffff66; }
+                            Rectangle { y: parent.height / 3; height: 1px; background: #ffffff66; }
+                            Rectangle { y: parent.height * 2 / 3; height: 1px; background: #ffffff66; }
+                        }
+                        Bracket { x: 14px; y: 14px; }
+                        Bracket { x: parent.width - 14px - 26px; y: 14px; flip-x: true; }
+                        Bracket { x: 14px; y: parent.height - 14px - 26px; flip-y: true; }
+                        Bracket { x: parent.width - 14px - 26px; y: parent.height - 14px - 26px; flip-x: true; flip-y: true; }
+                        HorizontalLayout {
+                            x: 50px;
+                            y: 18px;
+                            height: 22px;
+                            spacing: 6px;
+                            alignment: start;
+                            if root.live: Label { text: "LIVE"; live: true; }
+                            if root.bg-on: Label { text: root.bg-mode == 0 ? "Background blur" : (root.bg-mode == 1 ? "Background replace" : "Background remove"); }
+                            if root.lens-on: Label { text: "Lens: " + (root.lens-look == 1 ? "Webcam wide-angle fix" : (root.lens-look == 2 ? "Phone ultra-wide fix" : (root.lens-look == 3 ? "DSLR portrait" : "Custom"))); }
+                        }
+                        Label { x: parent.width - 50px - self.width; y: parent.height - 18px - 22px; text: "1280x720 / 30 fps"; }
+                        Text { y: parent.height - 24px; width: parent.width; text: "design prototype - synthetic picture, never a camera frame"; color: #ffffffb3; font-size: 11px; horizontal-alignment: center; }
+                    }
+                }
+                // ---- action bar ----
+                Rectangle {
+                    height: 86px;
+                    background: Theme.panel;
+                    Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        Select { width: root.compact ? 150px : 200px; y: 23px; caption: "SOURCE"; options: ["Logitech C922", "Pixel 8 (phone)"]; }
+                        Select { width: root.compact ? 120px : 140px; y: 23px; caption: "SIZE"; options: ["720p / 30 fps", "720p / 15 fps", "480p / 30 fps"]; }
+                        Btn { y: 26px; height: 34px; icon: @image-url("icons/plus.svg"); width: 38px; help-title: "Add a phone or network camera"; help-body: "RedCast connects to a camera app on the phone. Nothing is opened on this PC."; }
+                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Compare"; icon: @image-url("icons/compare.svg"); help-title: "Compare"; help-body: "Splits the preview: original on the left, RedCast on the right."; help-cost: "Only changes what you see here."; }
+                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Grid"; icon: @image-url("icons/grid.svg"); active: root.grid-on; clicked => { root.grid-on = !root.grid-on; } help-title: "Grid"; help-body: "Draws rule-of-thirds lines on the preview."; help-cost: "Never sent to the virtual camera."; }
+                        Btn { y: 26px; height: 34px; text: root.compact ? "" : "Mirror"; icon: @image-url("icons/mirror.svg"); active: root.mirror-on; clicked => { root.mirror-on = !root.mirror-on; } help-title: "Mirror"; help-body: "Flips the picture left to right."; help-cost: "Applied to what you broadcast too, so on-screen text reads backwards."; }
+                        Rectangle { horizontal-stretch: 1; }
+                        if root.wide: VerticalLayout {
+                            alignment: center;
+                            Text { text: root.live ? "Broadcasting" : "Not broadcasting"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: right; }
+                            Text { text: root.live ? "to RedCast Camera" : "Start to publish RedCast Camera"; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; horizontal-alignment: right; }
+                        }
+                        Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            y: 11px;
+                            border-radius: 32px;
+                            border-width: 2px;
+                            border-color: #f2f2f2;
+                            background: live-ta.has-hover ? #ffffff0d : transparent;
+                            Rectangle {
+                                width: root.live ? 24px : 46px;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: root.live ? 3px : self.width / 2;
+                                background: Theme.accent;
+                            }
+                            live-ta := TouchArea { clicked => { root.live = !root.live; } }
+                        }
+                    }
+                }
+            }
+            // ---- side panel ----
+            Rectangle {
+                min-width: 372px;
+                max-width: 372px;
+                horizontal-stretch: 0;
+                background: Theme.panel;
+                Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Theme.border; }
+                VerticalLayout {
+                    Rectangle {
+                        height: 44px;
+                        Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border; }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            alignment: start;
+                            spacing: 4px;
+                            Tab { width: 80px; text: "Effects"; selected: root.tab == 0; clicked => { root.tab = 0; } }
+                            Tab { width: 64px; text: "Lens"; selected: root.tab == 1; clicked => { root.tab = 1; } }
+                            Tab { width: 68px; text: "Audio"; selected: root.tab == 2; clicked => { root.tab = 2; } }
+                            Tab { width: 72px; text: "Engine"; selected: root.tab == 3; clicked => { root.tab = 3; } }
+                        }
+                    }
+                    if root.tab == 0: VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        alignment: start;
+                        SectionTitle { text: "QUICK EFFECTS"; }
+                        Rectangle {
+                            height: 178px;
+                            VerticalLayout {
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Cell { icon: @image-url("icons/bg.svg"); label: "Background"; value: root.bg-on ? (root.bg-mode == 0 ? "BLUR " + Math.round(root.blur) + "%" : (root.bg-mode == 1 ? "REPLACE" : "REMOVE")) : "OFF"; on <=> root.bg-on; help-title: "Background"; help-body: "Separates you from the room with a neural matte computed on the GPU, then blurs, replaces or removes what is behind you."; help-cost: "GPU time on every frame (about 24 ms at 720p in Quality mode)."; }
+                                    Cell { icon: @image-url("icons/lens.svg"); label: "Lens"; value: root.lens-on ? "WEBCAM FIX" : "OFF"; on <=> root.lens-on; help-title: "Lens"; help-body: "Straightens wide-angle distortion, crops to a longer focal length and adjusts vignette and sharpness."; help-cost: "Under 1 ms on the GPU. A crop trades resolution for framing."; }
+                                    Cell { icon: @image-url("icons/frame.svg"); label: "Auto-frame"; value: root.frame-on ? "ON" : "OFF"; on <=> root.frame-on; help-title: "Auto-frame"; help-body: "Finds your face and pans and zooms the picture to keep you centered."; help-cost: "Face detection runs on the CPU for now."; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Cell { icon: @image-url("icons/eye.svg"); label: "Eye contact"; value: root.eye-on ? "ON" : "OFF"; on <=> root.eye-on; help-title: "Eye contact"; help-body: "Redirects your gaze toward the lens using face landmarks."; help-cost: "CPU for now, and it turns off frame pipelining."; }
+                                    Cell { icon: @image-url("icons/relight.svg"); label: "Relight"; value: root.relight-on ? "ON" : "OFF"; on <=> root.relight-on; help-title: "Relight"; help-body: "Adds a soft key light on your face. The room is not changed."; help-cost: "CPU for now."; }
+                                    Cell { icon: @image-url("icons/beauty.svg"); label: "Beauty"; value: root.beauty-on ? "ON" : "OFF"; on <=> root.beauty-on; help-title: "Beauty"; help-body: "Skin smoothing, denoise and enhance on the face area."; help-cost: "CPU for now."; }
+                                }
+                            }
+                        }
+                        Rectangle { height: 8px; }
+                        SectionTitle { text: "BACKGROUND"; }
+                        Seg { options: ["Blur", "Replace", "Remove"]; current <=> root.bg-mode; }
+                        Ruler { title: "Blur strength"; value <=> root.blur; shown: Math.round(root.blur) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Blur strength"; help-body: "Sets how many pixels the background is softened. Large values are computed at quarter resolution, so they cost less than they look."; }
+                        Ruler { title: "Edge softness"; hint: "1-25"; min: 1; max: 25; value <=> root.soft; shown: Math.round(root.soft); lo: "1"; mid: "13"; hi: "25"; help-title: "Edge softness"; help-body: "Feathers the border between you and the background. High values hide matte jitter around hair."; }
+                        SectionTitle { text: "QUALITY"; }
+                        Seg { options: ["Quality", "Balanced", "Fast", "Auto"]; current <=> root.quality; }
+                    }
+                    if root.tab == 1: VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: "Lens correction"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; }
+                        Text { text: "Look"; color: Theme.dim; font-size: 13px; }
+                        Select { open-request: root.demo-lens-popup; options: ["Off", "Webcam wide-angle fix", "Phone ultra-wide fix", "DSLR portrait (85 mm crop)", "Custom"]; current <=> root.lens-look; }
+                        Ruler { title: "Distortion fix"; hint: "straightens wide-angle edges"; min: -100; max: 100; value <=> root.dist; shown: Theme.fmt2(root.dist / 100); lo: "-1.00"; mid: "0.00"; hi: "1.00"; help-title: "Distortion fix"; help-body: "Pulls the edges of the frame toward the centre so straight lines stay straight. Positive values correct barrel distortion."; }
+                        Ruler { title: "Zoom (focal crop)"; hint: "1.0x = native view"; min: 100; max: 250; value <=> root.zoom; shown: Theme.fmt2(root.zoom / 100) + "x"; lo: "1.00x"; mid: "1.75x"; hi: "2.50x"; help-title: "Zoom (focal crop)"; help-body: "A digital crop around the centre, like a longer lens. It is not optics: detail comes from fewer pixels."; }
+                        Ruler { title: "Vignette"; hint: "- lifts corners, + darkens"; min: -100; max: 100; value <=> root.vig; shown: Theme.fmt2(root.vig / 100); lo: "-1.00"; mid: "0.00"; hi: "1.00"; help-title: "Vignette"; help-body: "Darkens the corners (+) or lifts them (-)."; }
+                        Ruler { title: "Sharpen"; min: 0; max: 100; value <=> root.sharp; shown: Theme.fmt2(root.sharp / 100); lo: "0.00"; mid: "0.50"; hi: "1.00"; help-title: "Sharpen"; help-body: "A 3x3 unsharp mask that brings back detail lost to the lens and to compression."; help-cost: "Above about 0.5 it starts to show halos."; }
+                    }
+                    if root.tab >= 2: VerticalLayout {
+                        padding: 16px;
+                        Text { text: "Prototype: this tab is built after the design is signed off."; color: Theme.faint; font-size: 13px; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+    }
+}

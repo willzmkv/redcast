@@ -241,7 +241,7 @@ A gate failing blocks the switch-over for that module, nothing else.
 | S3 | Windows virtual microphone needs a driver | out of scope v1 | Windows audio |
 | S4 | MediaPipe -> ONNX fidelity | convert + compare on fixtures | P2d |
 | S5 | `fill_holes` + labelling parity on GPU | implement vs CPU reference on the corpus first | P2c |
-| S6 | Slint HiDPI/popup behaviour on KDE Wayland | 1-day prototype of the main window + 3 popups at 125-200 % | P1 |
+| S6 | Slint HiDPI/popup behaviour on KDE Wayland | **Partly done (2026-12-20, Windows 11, Slint 1.19.1, winit + femtovg)**: prototype in `rust/crates/redcast-ui`; at 175 % scale the window renders at physical resolution (2240x1400) with crisp text, ticks and icons; a `PopupWindow` dropdown is drawn inside the window and appears in a whole-window snapshot (so it is not an OS popup). **Still to verify on the real desktop: hover help timing, drag on the ruler, keyboard navigation, Wayland/KDE on CachyOS** | P1 |
 | S7 | wgpu compute throughput vs HIP on RDNA3 | micro-bench blur+refine at 720p | P2c |
 | R1 | Quota of the AI accounts is the real schedule limit | see `WORK_PACKAGES.md` | all |
 

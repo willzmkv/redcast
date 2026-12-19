@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/redcast-ui"]
+
+[workspace.package]
+edition = "2021"
+license = "GPL-3.0-or-later"
+version = "0.1.0"
+authors = ["willzmkv"]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
