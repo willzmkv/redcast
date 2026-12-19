@@ -80,3 +80,29 @@ def test_negative_verdict_expires_but_positive_does_not(tmp_path):
     path.write_text(json.dumps({"key": "k", "ok": True, "ts": 0}))
     assert amd_ep._read_verdict(path, "k") is True
     assert amd_ep._read_verdict(path, "other-key") is None
+
+
+def test_availability_probe_is_single_flight(monkeypatch):
+    import threading
+
+    monkeypatch.setattr(amd_ep, "_availability", None)
+    calls = []
+    gate = threading.Event()
+
+    def slow_probe():
+        calls.append(1)
+        gate.wait(1)
+        return True, "ok"
+
+    monkeypatch.setattr(amd_ep, "migraphx_usable", slow_probe)
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(amd_ep.gpu_inference_available()))
+               for _ in range(4)]
+    for th in threads:
+        th.start()
+    gate.set()
+    for th in threads:
+        th.join()
+    assert results == [True] * 4 and len(calls) == 1
+    assert amd_ep.gpu_inference_known() is True
+    monkeypatch.setattr(amd_ep, "_availability", None)

@@ -133,3 +133,19 @@ def test_cache_path_includes_model_runtime_and_gpu(monkeypatch, tmp_path):
     c = amd_rvm.cache_path("/m/rvm_resnet50_fp32.onnx", 360, 640, 0.5, "fp16", "gfx1030")
     assert len({a, b, c}) == 3
     assert "gfx1101" in str(a) and "fp16" in str(a)
+
+
+def test_reapplying_a_mode_keeps_the_gpu_wrapper(monkeypatch):
+    """set_tensorrt_requested(False) must not swap the engine wrapper for CPU."""
+    pytest.importorskip("cv2")
+    from nvbroadcast.video import effects
+
+    backend = effects._RVMBackend(0)
+    wrapper = amd_rvm.MigraphxRvmSession.__new__(amd_rvm.MigraphxRvmSession)
+    backend.session = wrapper
+    backend._base_model_path = "rvm.onnx"
+    backend._cpu_only = False
+    monkeypatch.setattr(effects, "_create_session",
+                        lambda *a, **k: pytest.fail("session must be kept"))
+    backend.set_tensorrt_requested(False)
+    assert backend.session is wrapper

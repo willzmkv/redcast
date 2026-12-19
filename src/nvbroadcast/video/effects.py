@@ -826,6 +826,9 @@ class _RVMBackend:
         self._trt_session_shape = None
         if self._base_model_path is None or self.session is None:
             return
+        from nvbroadcast.video.amd_rvm import MigraphxRvmSession
+        if isinstance(self.session, MigraphxRvmSession):
+            return      # AMD engine wrapper: keep it, never swap it for a CPU session
         providers = self.session.get_providers()
         if providers and "CUDAExecutionProvider" in providers[0]:
             return
@@ -1904,6 +1907,9 @@ class VideoEffects:
         self._temporal_strength = 0.34  # EMA weight for temporal smoothing
         self._engine_reload_generation = 0
         self._engine_reload_in_progress = False
+        # True while a reload waits for a new GPU engine and the previous backend
+        # keeps producing mattes (so the picture never freezes).
+        self._engine_reload_serving_old = False
         self._engine_reload_target = None
         self._engine_reload_lock = threading.Lock()
         self._last_frame_size = None
@@ -2438,7 +2444,17 @@ class VideoEffects:
                         if callable(waiter):
                             # AMD: keep serving the previous backend until the new
                             # GPU engine exists; never swap in a degraded picture.
-                            waiter(cancel=lambda: generation != self._engine_reload_generation)
+                            with self._lock:
+                                self._engine_reload_serving_old = (
+                                    generation == self._engine_reload_generation
+                                    and old_backend is not None
+                                    and old_backend is self._backend
+                                )
+                            try:
+                                waiter(cancel=lambda: generation != self._engine_reload_generation)
+                            finally:
+                                with self._lock:
+                                    self._engine_reload_serving_old = False
                         if isinstance(backend, _RVMBackend):
                             msg = backend._session_description()
 
@@ -3830,11 +3846,20 @@ class VideoEffects:
             if self._frame_counter <= 10 or self._frame_counter % 300 == 0:
                 print(f"[RedCast] pipelined matte stage failed: {exc}", flush=True)
         if prepared is None:
-            return out_frame
+            # No matte yet (reset, model swap, failed inference): repeat the last
+            # composited frame, or black, instead of exposing the real background.
+            last = getattr(self, "_pipe_last_out", None)
+            if last is not None and last.shape == out_frame.shape:
+                return last
+            blank = np.zeros_like(out_frame)
+            blank[:, :, 3] = 255
+            return blank
         final_alpha, final_source_alpha, prepared_fg = prepared
         self.last_output_mirrored = False
-        return self._composite_prepared_cpu(
+        result = self._composite_prepared_cpu(
             out_frame, final_alpha, final_source_alpha, out_w, out_h, prepared_fg)
+        self._pipe_last_out = result
+        return result
 
     def _pipe_matte_job(self, stage1) -> tuple | None:
         """Pipeline stage 2: commit this frame's matte, then post-process it."""
@@ -3913,7 +3938,7 @@ class VideoEffects:
         the CPU fallbacks (the caller handles fallback itself).
         """
         with self._lock:
-            if self._engine_reload_in_progress:
+            if self._engine_reload_in_progress and not self._engine_reload_serving_old:
                 return None
             backend = self._backend
             if backend is None:
@@ -3921,7 +3946,7 @@ class VideoEffects:
 
         try:
             with self._lock:
-                if self._engine_reload_in_progress:
+                if self._engine_reload_in_progress and not self._engine_reload_serving_old:
                     return None
                 backend = self._backend
                 if backend is None:

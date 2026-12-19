@@ -1994,12 +1994,13 @@ class NVBroadcastApp(Adw.Application):
                     continue
             modes.append(mode_key)
 
-        if self._amd_gpu_inference() and any(m in _VULKAN_AUTO_MODES for m in modes):
-            # The GPU runs the network: Auto steps down through the AMD GPU
-            # modes only and never into the CPU modes.
-            modes = [m for m in modes if m not in _CPU_AUTO_MODES]
-
         focus = self._compute_focus()
+        if (focus != "cpu" and self._amd_gpu_inference()
+                and any(m in _VULKAN_AUTO_MODES for m in modes)):
+            # The GPU runs the network: Auto steps down through the AMD GPU
+            # modes only and never into the CPU modes (unless the user chose
+            # "CPU Focused").
+            modes = [m for m in modes if m not in _CPU_AUTO_MODES]
         if focus == "cpu":
             cpu_modes = [mode for mode in _CPU_AUTO_MODES if mode in modes]
             return cpu_modes or modes or ["cpu_low"]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import json
+import threading
 import os
 import shutil
 import subprocess
@@ -97,12 +98,31 @@ def apply_hsa_override(gfx: str) -> None:
         os.environ.setdefault("HSA_OVERRIDE_GFX_VERSION", override)
 
 
-@functools.lru_cache(maxsize=1)
+_availability_lock = threading.Lock()
+_availability: bool | None = None
+
+
+def gpu_inference_known() -> bool:
+    """True once the availability verdict exists (no probing)."""
+    return _availability is not None
+
+
 def gpu_inference_available() -> bool:
-    """True when neural inference can run on a ROCm GPU through MIGraphX."""
-    if os.environ.get("REDCAST_AMD_EP", "1") == "0":
-        return False
-    return migraphx_usable()[0]
+    """True when neural inference can run on a ROCm GPU through MIGraphX.
+
+    Single-flight: concurrent callers (the startup warm-up thread and the first
+    effects construction) share one probe instead of launching two children.
+    """
+    global _availability
+    if _availability is not None:
+        return _availability
+    with _availability_lock:
+        if _availability is None:
+            if os.environ.get("REDCAST_AMD_EP", "1") == "0":
+                _availability = False
+            else:
+                _availability = migraphx_usable()[0]
+        return _availability
 
 
 _NEGATIVE_TTL_S = 3600.0   # a failed probe is retried after an hour
@@ -167,7 +187,7 @@ def migraphx_usable() -> tuple[bool, str]:
         ok = "REDCAST_MIGRAPHX_OK" in done.stdout
         detail = "ok" if ok else f"código {done.returncode}: {done.stderr.strip()[-200:]}"
     except subprocess.TimeoutExpired:
-        return False, "timeout na sonda"        # not cached: retried next start
+        ok, detail = False, "timeout na sonda"  # negative verdicts expire (TTL)
     _write_verdict(verdict_file, key, ok, detail)
     return ok, detail
 
