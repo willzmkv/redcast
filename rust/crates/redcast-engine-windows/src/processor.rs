@@ -151,10 +151,10 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 continue;
             }
-            if !matters.contains_key(&fx.model) {
+            if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
                 match Matter::new(&models::path(fx.model), 0) {
                     Ok(m) => {
-                        matters.insert(fx.model, m);
+                        slot.insert(m);
                     }
                     Err(e) => {
                         matter_failed = true;
