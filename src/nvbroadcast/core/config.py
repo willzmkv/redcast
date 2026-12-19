@@ -215,6 +215,7 @@ class AppConfig:
     last_python_runtime_notice: str = ""
     first_run: bool = True  # Show setup wizard on first launch
     current_profile: str = "Default"
+    language: str = "en"  # UI language (en, pt-BR); the Rust UI reads and sets it through the engine API
     ui_card_expanded: dict[str, bool] = field(default_factory=dict)
     video: VideoConfig = field(default_factory=VideoConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
@@ -264,9 +265,11 @@ def _config_from_toml(data: dict) -> AppConfig:
               "auto_start", "auto_idle", "minimize_on_close", "check_for_updates",
               "last_update_check", "last_notified_version",
               "last_python_runtime_notice", "first_run",
-              "current_profile"):
+              "current_profile", "language"):
         if k in data:
             setattr(config, k, data[k])
+    if config.language not in ("en", "pt-BR"):
+        config.language = "en"
     if config.compute_focus not in ("auto", "gpu", "cpu"):
         config.compute_focus = "auto"
     if "video" in data:
@@ -433,6 +436,7 @@ def _config_to_toml(config: AppConfig) -> str:
         f'last_python_runtime_notice = "{config.last_python_runtime_notice}"',
         f"first_run = {_bool(config.first_run)}",
         f"current_profile = {_toml_string(config.current_profile)}",
+        f"language = {_toml_string(config.language)}",
     ]
     lines.extend([
         "",

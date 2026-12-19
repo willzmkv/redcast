@@ -1,0 +1,248 @@
+{
+  "api": 1,
+  "app": {
+    "auto_idle": true,
+    "autostart": true,
+    "check_updates": true,
+    "compute_focus": "auto",
+    "compute_gpu": 0,
+    "language": "en",
+    "minimize_on_close": true
+  },
+  "audio": {
+    "devices": {
+      "inputs": [],
+      "outputs": []
+    },
+    "level_db": -90.0,
+    "mic": "",
+    "noise_engine": "auto",
+    "noise_intensity": 1.0,
+    "noise_removal": false,
+    "speaker": "",
+    "speaker_denoise": false,
+    "voice_fx": {
+      "bass_boost": 0.15,
+      "compression": 0.7,
+      "enabled": false,
+      "gain": 0.05,
+      "gate_threshold": 0.0,
+      "preset": "Studio",
+      "treble": 0.15,
+      "use_gpu": true,
+      "warmth": 0.25
+    }
+  },
+  "cameras": [
+    {
+      "health": "ok",
+      "id": "dev0",
+      "kind": "usb",
+      "label": "Logitech C922",
+      "modes": [
+        {
+          "fps": [
+            15,
+            24,
+            30
+          ],
+          "h": 720,
+          "w": 1280
+        },
+        {
+          "fps": [
+            30
+          ],
+          "h": 480,
+          "w": 640
+        },
+        {
+          "fps": [
+            30
+          ],
+          "h": 1080,
+          "w": 1920
+        }
+      ]
+    },
+    {
+      "health": "ok",
+      "id": "net0",
+      "kind": "network",
+      "label": "Desk phone (network)",
+      "modes": [
+        {
+          "fps": [
+            15,
+            24,
+            30
+          ],
+          "h": 720,
+          "w": 1280
+        },
+        {
+          "fps": [
+            30
+          ],
+          "h": 480,
+          "w": 640
+        },
+        {
+          "fps": [
+            30
+          ],
+          "h": 1080,
+          "w": 1920
+        }
+      ]
+    }
+  ],
+  "engine": {
+    "features": [
+      "lens",
+      "network_camera",
+      "gpu_post",
+      "preview"
+    ],
+    "gpu": {
+      "backend": "",
+      "name": "",
+      "precision": "fp16",
+      "vram_mb": 12288
+    },
+    "modes": [
+      {
+        "available": true,
+        "key": "quality",
+        "reason": ""
+      },
+      {
+        "available": true,
+        "key": "balanced",
+        "reason": ""
+      },
+      {
+        "available": true,
+        "key": "fast",
+        "reason": ""
+      },
+      {
+        "available": true,
+        "key": "auto",
+        "reason": ""
+      }
+    ],
+    "name": "redcast-engine-py",
+    "platform": "linux",
+    "ready": true,
+    "version": "test"
+  },
+  "hotkeys": {
+    "enabled": false,
+    "status": {
+      "active": false,
+      "display": {},
+      "error": ""
+    },
+    "toggle_auto_frame": "",
+    "toggle_background": "",
+    "toggle_eye_contact": "",
+    "toggle_mic_noise": "",
+    "toggle_mirror": ""
+  },
+  "prepare": {
+    "engines": [],
+    "needed": false,
+    "progress": 1.0
+  },
+  "recording": {
+    "error": "",
+    "has_audio": false,
+    "last_path": "",
+    "state": "idle"
+  },
+  "stats": {
+    "compiles_live": 0,
+    "cpu_pct": 0.0,
+    "gpu_pct": 41.0
+  },
+  "stream": {
+    "cpu_mode": true,
+    "engine_provider": "CPUExecutionProvider",
+    "fps": 0.0,
+    "height": 720,
+    "latency_ms": 0.0,
+    "running": false,
+    "vcam": {
+      "live": false,
+      "name": "RedCast Camera"
+    },
+    "width": 1280
+  },
+  "video": {
+    "advanced": {
+      "ema_weight": 0.0,
+      "skip_interval": 1
+    },
+    "auto_frame": {
+      "enabled": false,
+      "mode": "center",
+      "zoom": 1.5
+    },
+    "background": {
+      "blur_desaturate": 0.0,
+      "blur_dim": 0.0,
+      "blur_intensity": 0.7,
+      "edge": {
+        "blur_size": 5,
+        "dilate_size": 3,
+        "sigmoid_midpoint": 0.45,
+        "sigmoid_strength": 14.0
+      },
+      "edge_refine": true,
+      "enabled": false,
+      "image": "",
+      "mode": "blur"
+    },
+    "beauty": {
+      "denoise": 0.3,
+      "edge_darken": 0.2,
+      "enabled": false,
+      "enhance": 0.4,
+      "preset": "natural",
+      "sharpen": 0.3,
+      "skin_smooth": 0.5
+    },
+    "camera": "dev0",
+    "eye_contact": {
+      "enabled": false,
+      "intensity": 0.35,
+      "mode": "natural",
+      "status": ""
+    },
+    "fps": 30,
+    "height": 720,
+    "lens": {
+      "distortion": 0.0,
+      "enabled": false,
+      "preset": "custom",
+      "sharpen": 0.0,
+      "vignette": 0.0,
+      "zoom": 1.0
+    },
+    "mirror": true,
+    "model": "rvm",
+    "output_format": "YUY2",
+    "quality": {
+      "mode": "quality",
+      "precision": "fp16",
+      "preset": "quality"
+    },
+    "relighting": {
+      "enabled": false,
+      "intensity": 0.6
+    },
+    "vcam_device": "/dev/video10",
+    "width": 1280
+  }
+}

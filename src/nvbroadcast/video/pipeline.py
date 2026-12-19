@@ -93,6 +93,8 @@ class VideoPipeline:
         self._effect_callback = None
         self._alpha_callback = None
         self._preview_callback = None
+        # RedCast: raw BGRA frame tap for the engine API (no GTK texture needed)
+        self._frame_tap = None
         self._capture_error_callback = None
         self._preview_enabled = True
         self._preview_timer_id = 0
@@ -522,6 +524,10 @@ class VideoPipeline:
     def set_preview_callback(self, callback):
         self._preview_callback = callback
 
+    def set_frame_tap(self, callback):
+        """``callback(frame_bgra_bytes, width, height)`` on the GLib thread, at preview rate."""
+        self._frame_tap = callback
+
     def set_capture_idle(self, idle: bool) -> bool:
         """Idle the capture pipeline while keeping the vcam device open.
 
@@ -564,7 +570,7 @@ class VideoPipeline:
 
     def _start_preview_timer(self):
         if (self._preview_timer_id or not self._preview_enabled
-                or not self._preview_callback or self._pipeline is None):
+                or not (self._preview_callback or self._frame_tap) or self._pipeline is None):
             return
         preview_ms = max(16, 1000 // self._fps)  # Match camera fps (16ms = 60fps)
         self._preview_timer_id = GLib.timeout_add(preview_ms, self._tick_preview)
@@ -1993,7 +1999,7 @@ class VideoPipeline:
             frame = self._latest_frame
             self._latest_frame = None
 
-        if frame is None or self._preview_callback is None:
+        if frame is None or (self._preview_callback is None and self._frame_tap is None):
             return True
         if not self._preview_enabled:
             # Window hidden: skip the full-frame copy + texture upload.
@@ -2010,6 +2016,15 @@ class VideoPipeline:
         expected = self._width * self._height * 4
         if len(frame) != expected:
             return True
+
+        if self._frame_tap is not None:
+            try:
+                self._frame_tap(frame, self._width, self._height)
+            except Exception as e:
+                if self._frame_count < 5:
+                    print(f"[RedCast] Frame tap error: {e}")
+            if self._preview_callback is None:
+                return True
 
         try:
             gbytes = GLib.Bytes.new(frame)

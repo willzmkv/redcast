@@ -384,6 +384,62 @@ mod tests {
         assert_eq!(s.video.background.mode, "a_future_mode");
     }
 
+    /// Every object key path, arrays and leaves ignored: the shape of a state.
+    fn shape(v: &Value, prefix: &str, out: &mut std::collections::BTreeSet<String>) {
+        if let Value::Object(m) = v {
+            for (k, x) in m {
+                let p = format!("{prefix}/{k}");
+                out.insert(p.clone());
+                shape(x, &p, out);
+            }
+        }
+    }
+
+    /// The Python engine writes a sample state (tests/fixtures/api_state_sample.json). It must have exactly
+    /// the fields of the Rust types, or one side has drifted from API.md.
+    #[test]
+    fn python_engine_state_has_the_same_shape_as_the_rust_types() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../tests/fixtures/api_state_sample.json"
+        );
+        let text = std::fs::read_to_string(path)
+            .expect("run tests/test_api_engine.py once to create the sample");
+        let py: Value = serde_json::from_str(&text).unwrap();
+        let typed: EngineState =
+            serde_json::from_value(py.clone()).expect("python state fits the Rust types");
+        let (mut a, mut b) = (Default::default(), Default::default());
+        shape(&py, "", &mut a);
+        shape(&typed.to_value(), "", &mut b);
+        let only_py: Vec<_> = a.difference(&b).collect();
+        let only_rust: Vec<_> = b.difference(&a).collect();
+        assert!(
+            only_py.is_empty(),
+            "python sends fields the Rust types do not know: {only_py:?}"
+        );
+        assert!(
+            only_rust.is_empty(),
+            "python is missing fields the Rust types have: {only_rust:?}"
+        );
+        assert_eq!(typed.api, 1);
+        let bad = redcast_paths_ok(&py);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
+    /// Every settable path must exist in the Python state too, and its value must satisfy the spec.
+    fn redcast_paths_ok(py: &Value) -> Vec<String> {
+        crate::paths::SETTABLE
+            .iter()
+            .filter_map(|s| match py.pointer(s.path) {
+                None => Some(format!("{} is missing from the python state", s.path)),
+                Some(v) => s
+                    .validate(v)
+                    .err()
+                    .map(|e| format!("python default for {} rejected: {e}", s.path)),
+            })
+            .collect()
+    }
+
     #[test]
     fn missing_sections_fall_back_to_defaults() {
         let s: EngineState = serde_json::from_value(json!({"api": 1})).unwrap();

@@ -1468,6 +1468,8 @@ class NVBroadcastApp(Adw.Application):
         self._video_pipeline.set_preview_callback(
             lambda texture: self._window.update_preview(texture)
         )
+        if getattr(self, "_frame_tap", None) is not None:
+            self._video_pipeline.set_frame_tap(self._frame_tap)
         self._video_pipeline.set_preview_enabled(self._window.get_visible())
 
         # Reset all resolution-dependent state BEFORE new pipeline processes frames

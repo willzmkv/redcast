@@ -17,9 +17,30 @@ pub fn schema_document() -> Value {
     })
 }
 
+/// The settable-path table as the Python engine reads it (`src/nvbroadcast/api/paths.json`), so the
+/// ranges and enums have one source. Written next to the schema by the same command.
+pub fn python_paths_json() -> String {
+    serde_json::to_string_pretty(&crate::paths::table_json()).expect("table serializes")
+        + "
+"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Compare a generated file with the committed one; `UPDATE_SCHEMA=1` rewrites it instead.
+    fn check_or_update(path: &str, fresh: &str, how: &str) {
+        if std::env::var("UPDATE_SCHEMA").is_ok() {
+            std::fs::create_dir_all(std::path::Path::new(path).parent().expect("parent")).unwrap();
+            std::fs::write(path, fresh).unwrap();
+            return;
+        }
+        let committed = std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
+        assert!(committed == fresh, "{path} is out of date; run: {how}");
+    }
 
     #[test]
     fn committed_schema_is_current() {
@@ -28,16 +49,23 @@ mod tests {
             "/schema/redcast-api-v1.schema.json"
         );
         let fresh = serde_json::to_string_pretty(&schema_document()).unwrap() + "\n";
-        if std::env::var("UPDATE_SCHEMA").is_ok() {
-            std::fs::write(path, &fresh).unwrap();
-            return;
-        }
-        let committed = std::fs::read_to_string(path)
-            .unwrap_or_default()
-            .replace("\r\n", "\n");
-        assert!(
-            committed == fresh,
-            "schema/redcast-api-v1.schema.json is out of date; run: UPDATE_SCHEMA=1 cargo test -p redcast-proto schema"
+        check_or_update(
+            path,
+            &fresh,
+            "UPDATE_SCHEMA=1 cargo test -p redcast-proto schema",
+        );
+    }
+
+    #[test]
+    fn python_paths_file_is_current() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/nvbroadcast/api/paths.json"
+        );
+        check_or_update(
+            path,
+            &python_paths_json(),
+            "UPDATE_SCHEMA=1 cargo test -p redcast-proto schema",
         );
     }
 }

@@ -1,0 +1,545 @@
+[
+  {
+    "config_key": "video.camera_device",
+    "path": "/video/camera",
+    "setter": "switch_camera",
+    "type": "string"
+  },
+  {
+    "config_key": "video.width",
+    "max": 7680,
+    "min": 160,
+    "path": "/video/width",
+    "setter": "set_resolution",
+    "type": "int"
+  },
+  {
+    "config_key": "video.height",
+    "max": 4320,
+    "min": 120,
+    "path": "/video/height",
+    "setter": "set_resolution",
+    "type": "int"
+  },
+  {
+    "config_key": "video.fps",
+    "max": 60,
+    "min": 5,
+    "path": "/video/fps",
+    "setter": "set_fps",
+    "type": "int"
+  },
+  {
+    "config_key": "video.mirror",
+    "path": "/video/mirror",
+    "setter": "set_mirror",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.output_format",
+    "path": "/video/output_format",
+    "setter": "set_output_format",
+    "type": "enum",
+    "values": [
+      "YUY2",
+      "I420",
+      "NV12"
+    ]
+  },
+  {
+    "config_key": "video.vcam_device",
+    "path": "/video/vcam_device",
+    "setter": "set_vcam_device",
+    "type": "string"
+  },
+  {
+    "config_key": "video.model",
+    "path": "/video/model",
+    "setter": "set_model",
+    "type": "enum",
+    "values": [
+      "rvm",
+      "isnet",
+      "birefnet"
+    ]
+  },
+  {
+    "config_key": "mode_key",
+    "path": "/video/quality/mode",
+    "setter": "apply_mode_key",
+    "type": "enum",
+    "values": [
+      "quality",
+      "balanced",
+      "fast",
+      "auto"
+    ]
+  },
+  {
+    "config_key": "video.quality_preset",
+    "path": "/video/quality/preset",
+    "setter": "set_quality",
+    "type": "string"
+  },
+  {
+    "config_key": "video.ai_precision",
+    "path": "/video/quality/precision",
+    "setter": "set_precision",
+    "type": "enum",
+    "values": [
+      "fp16",
+      "fp32"
+    ]
+  },
+  {
+    "config_key": "video.background_removal",
+    "path": "/video/background/enabled",
+    "setter": "set_bg_removal",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.background_mode",
+    "path": "/video/background/mode",
+    "setter": "set_bg_mode",
+    "type": "enum",
+    "values": [
+      "blur",
+      "replace",
+      "remove"
+    ]
+  },
+  {
+    "config_key": "video.blur_intensity",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/background/blur_intensity",
+    "setter": "set_blur_intensity",
+    "type": "float"
+  },
+  {
+    "config_key": "video.blur_dim",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/background/blur_dim",
+    "setter": "set_blur_dim",
+    "type": "float"
+  },
+  {
+    "config_key": "video.blur_desaturate",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/background/blur_desaturate",
+    "setter": "set_blur_desaturate",
+    "type": "float"
+  },
+  {
+    "config_key": "video.edge.dilate_size",
+    "max": 15,
+    "min": 0,
+    "path": "/video/background/edge/dilate_size",
+    "setter": "set_edge_param(\"dilate_size\")",
+    "type": "int"
+  },
+  {
+    "config_key": "video.edge.blur_size",
+    "max": 25,
+    "min": 1,
+    "path": "/video/background/edge/blur_size",
+    "setter": "set_edge_param(\"blur_size\")",
+    "type": "int"
+  },
+  {
+    "config_key": "video.edge.sigmoid_strength",
+    "max": 40.0,
+    "min": 1.0,
+    "path": "/video/background/edge/sigmoid_strength",
+    "setter": "set_edge_param(...)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.edge.sigmoid_midpoint",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/background/edge/sigmoid_midpoint",
+    "setter": "set_edge_param(...)",
+    "type": "float"
+  },
+  {
+    "config_key": "premium_edge_refine",
+    "path": "/video/background/edge_refine",
+    "setter": "set_edge_refine",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.auto_frame",
+    "path": "/video/auto_frame/enabled",
+    "setter": "set_autoframe",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.auto_frame_zoom",
+    "max": 3.0,
+    "min": 1.0,
+    "path": "/video/auto_frame/zoom",
+    "setter": "set_autoframe_zoom",
+    "type": "float"
+  },
+  {
+    "config_key": "video.auto_frame_mode",
+    "path": "/video/auto_frame/mode",
+    "setter": "set_autoframe_mode",
+    "type": "enum",
+    "values": [
+      "center",
+      "stable"
+    ]
+  },
+  {
+    "config_key": "video.eye_contact",
+    "path": "/video/eye_contact/enabled",
+    "setter": "set_eye_contact",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.eye_contact_intensity",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/eye_contact/intensity",
+    "setter": "set_eye_contact_intensity",
+    "type": "float"
+  },
+  {
+    "config_key": "video.eye_contact_mode",
+    "path": "/video/eye_contact/mode",
+    "setter": "set_eye_contact_mode",
+    "type": "enum",
+    "values": [
+      "natural",
+      "gaze_lock"
+    ]
+  },
+  {
+    "config_key": "video.relighting",
+    "path": "/video/relighting/enabled",
+    "setter": "set_relighting",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.relighting_intensity",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/relighting/intensity",
+    "setter": "set_relighting_intensity",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.enabled",
+    "path": "/video/beauty/enabled",
+    "setter": "set_beautify",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.beauty.skin_smooth",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/beauty/skin_smooth",
+    "setter": "set_beautify_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.denoise",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/beauty/denoise",
+    "setter": "set_beautify_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.enhance",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/beauty/enhance",
+    "setter": "set_beautify_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.sharpen",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/beauty/sharpen",
+    "setter": "set_beautify_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.edge_darken",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/beauty/edge_darken",
+    "setter": "set_beautify_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "video.beauty.preset",
+    "path": "/video/beauty/preset",
+    "setter": "set_beautify_param(\"preset\")",
+    "type": "enum",
+    "values": [
+      "natural",
+      "broadcast",
+      "glamour",
+      "custom"
+    ]
+  },
+  {
+    "config_key": "video.lens_enabled",
+    "path": "/video/lens/enabled",
+    "setter": "set_lens",
+    "type": "bool"
+  },
+  {
+    "config_key": "video.lens_distortion",
+    "max": 1.0,
+    "min": -1.0,
+    "path": "/video/lens/distortion",
+    "setter": "set_lens_param(\"distortion\")",
+    "type": "float"
+  },
+  {
+    "config_key": "video.lens_zoom",
+    "max": 2.5,
+    "min": 1.0,
+    "path": "/video/lens/zoom",
+    "setter": "set_lens_param(\"zoom\")",
+    "type": "float"
+  },
+  {
+    "config_key": "video.lens_vignette",
+    "max": 1.0,
+    "min": -1.0,
+    "path": "/video/lens/vignette",
+    "setter": "set_lens_param(\"vignette\")",
+    "type": "float"
+  },
+  {
+    "config_key": "video.lens_sharpen",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/video/lens/sharpen",
+    "setter": "set_lens_param(\"sharpen\")",
+    "type": "float"
+  },
+  {
+    "config_key": "-",
+    "max": 0.5,
+    "min": 0.0,
+    "path": "/video/advanced/ema_weight",
+    "setter": "set_ema_weight",
+    "type": "float"
+  },
+  {
+    "config_key": "-",
+    "max": 10,
+    "min": 1,
+    "path": "/video/advanced/skip_interval",
+    "setter": "set_skip_interval",
+    "type": "int"
+  },
+  {
+    "config_key": "audio.mic_device",
+    "path": "/audio/mic",
+    "setter": "set_microphone",
+    "type": "string"
+  },
+  {
+    "config_key": "audio.speaker_device",
+    "path": "/audio/speaker",
+    "setter": "set_speaker_device",
+    "type": "string"
+  },
+  {
+    "config_key": "audio.noise_removal",
+    "path": "/audio/noise_removal",
+    "setter": "set_noise_removal",
+    "type": "bool"
+  },
+  {
+    "config_key": "audio.noise_intensity",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/audio/noise_intensity",
+    "setter": "set_noise_intensity",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.noise_engine",
+    "path": "/audio/noise_engine",
+    "setter": "set_noise_engine",
+    "type": "enum",
+    "values": [
+      "auto",
+      "rnnoise",
+      "deepfilter"
+    ]
+  },
+  {
+    "config_key": "audio.speaker_denoise",
+    "path": "/audio/speaker_denoise",
+    "setter": "set_speaker_denoise",
+    "type": "bool"
+  },
+  {
+    "config_key": "audio.voice_fx_enabled",
+    "path": "/audio/voice_fx/enabled",
+    "setter": "set_voice_fx_enabled",
+    "type": "bool"
+  },
+  {
+    "config_key": "audio.voice_fx_use_gpu",
+    "path": "/audio/voice_fx/use_gpu",
+    "setter": "set_voice_fx_use_gpu",
+    "type": "bool"
+  },
+  {
+    "config_key": "audio.voice_fx_preset",
+    "path": "/audio/voice_fx/preset",
+    "setter": "set_voice_fx_preset",
+    "type": "string"
+  },
+  {
+    "config_key": "audio.voice_fx_bass_boost",
+    "max": 1.0,
+    "min": -1.0,
+    "path": "/audio/voice_fx/bass_boost",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.voice_fx_treble",
+    "max": 1.0,
+    "min": -1.0,
+    "path": "/audio/voice_fx/treble",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.voice_fx_gain",
+    "max": 1.0,
+    "min": -1.0,
+    "path": "/audio/voice_fx/gain",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.voice_fx_warmth",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/audio/voice_fx/warmth",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.voice_fx_compression",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/audio/voice_fx/compression",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "audio.voice_fx_gate_threshold",
+    "max": 1.0,
+    "min": 0.0,
+    "path": "/audio/voice_fx/gate_threshold",
+    "setter": "set_voice_fx_param(name)",
+    "type": "float"
+  },
+  {
+    "config_key": "hotkeys.enabled",
+    "path": "/hotkeys/enabled",
+    "setter": "set_hotkeys_enabled",
+    "type": "bool"
+  },
+  {
+    "config_key": "hotkeys.toggle_background",
+    "path": "/hotkeys/toggle_background",
+    "setter": "set_hotkey_binding(name)",
+    "type": "string"
+  },
+  {
+    "config_key": "hotkeys.toggle_auto_frame",
+    "path": "/hotkeys/toggle_auto_frame",
+    "setter": "set_hotkey_binding(name)",
+    "type": "string"
+  },
+  {
+    "config_key": "hotkeys.toggle_eye_contact",
+    "path": "/hotkeys/toggle_eye_contact",
+    "setter": "set_hotkey_binding(name)",
+    "type": "string"
+  },
+  {
+    "config_key": "hotkeys.toggle_mirror",
+    "path": "/hotkeys/toggle_mirror",
+    "setter": "set_hotkey_binding(name)",
+    "type": "string"
+  },
+  {
+    "config_key": "hotkeys.toggle_mic_noise",
+    "path": "/hotkeys/toggle_mic_noise",
+    "setter": "set_hotkey_binding(name)",
+    "type": "string"
+  },
+  {
+    "config_key": "compute_gpu",
+    "max": 15,
+    "min": 0,
+    "path": "/app/compute_gpu",
+    "setter": "set_compute_gpu",
+    "type": "int"
+  },
+  {
+    "config_key": "compute_focus",
+    "path": "/app/compute_focus",
+    "setter": "set_compute_focus",
+    "type": "enum",
+    "values": [
+      "auto",
+      "gpu",
+      "cpu"
+    ]
+  },
+  {
+    "config_key": "auto_idle",
+    "path": "/app/auto_idle",
+    "setter": "set_auto_idle",
+    "type": "bool"
+  },
+  {
+    "config_key": "auto_start",
+    "path": "/app/autostart",
+    "setter": "config only",
+    "type": "bool"
+  },
+  {
+    "config_key": "minimize_on_close",
+    "path": "/app/minimize_on_close",
+    "setter": "config only",
+    "type": "bool"
+  },
+  {
+    "config_key": "check_for_updates",
+    "path": "/app/check_updates",
+    "setter": "config only",
+    "type": "bool"
+  },
+  {
+    "config_key": "language",
+    "path": "/app/language",
+    "setter": "config only",
+    "type": "enum",
+    "values": [
+      "en",
+      "pt-BR"
+    ]
+  }
+]
