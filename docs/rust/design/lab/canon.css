@@ -4,14 +4,14 @@
       Depth only on buttons and only a whisper. No pills, no circles as controls, no glows, no gradients except the button's 4 % fill.
    ============================================================ */
 [data-skin=canon]{
-  --bg:#0a0a0a;--panel:#121212;--raised:#1b1b1b;--raised2:#252525;--border:#2a2a2a;--border2:#454545;
-  --text:#ececec;--dim:#a6a6a6;--faint:#888;--accent:#ee7623;--accent-ink:#0a0a0a;--live:#e5322d;--ok:#52b788;--warn:#e3b341;
+  --bg:#050505;--panel:#0b0b0b;--raised:#131313;--raised2:#1c1c1c;--border:#222;--border2:#3c3c3c;
+  --text:#ececec;--dim:#a3a3a3;--faint:#868686;--accent:#e10600;--accent-ink:#fff;--live:#e10600;--ok:#52b788;--warn:#e3b341;
   --r:4px;--r-sm:3px;--font-ui:"Barlow",system-ui,sans-serif;--font-display:"Barlow",system-ui,sans-serif;--font-num:"Barlow Condensed","Barlow",sans-serif;--stage-bg:#000;
-  --btn:linear-gradient(180deg,#242424,#202020);
-  --btn-hover:linear-gradient(180deg,#2b2b2b,#262626);
+  --btn:linear-gradient(180deg,#1e1e1e,#191919);
+  --btn-hover:linear-gradient(180deg,#1c1c1c,#202020);
   --btn-edge:inset 0 1px 0 rgba(255,255,255,.07);
-  --btn-down:inset 0 1px 3px rgba(0,0,0,.6);
-  --line:rgba(255,255,255,.22);
+  --btn-down:inset 0 1px 3px rgba(0,0,0,.7);
+  --line:rgba(255,255,255,.2);
 }
 [data-skin=canon] .app{font-size:13.5px;font-variant-numeric:tabular-nums}
 [data-skin=canon] *{transition:none!important}
@@ -33,13 +33,13 @@
   background:var(--btn);border:1px solid var(--line);border-color:rgba(255,255,255,.2);box-shadow:var(--btn-edge);border-radius:3px}
 [data-skin=canon] .btn:hover,[data-skin=canon] .select:hover,[data-skin=canon] button.chip:hover,[data-skin=canon] .bar .ibtn:hover{background:var(--btn-hover);border-color:rgba(255,255,255,.34)}
 [data-skin=canon] .btn:active,[data-skin=canon] .select:active,[data-skin=canon] button.chip:active,[data-skin=canon] .bar .ibtn:active,
-[data-skin=canon] .btn[aria-pressed=true]{background:#161616;box-shadow:var(--btn-down);transform:none;color:#fff}
+[data-skin=canon] .btn[aria-pressed=true]{background:#0d0d0d;box-shadow:var(--btn-down);transform:none;color:#fff}
 [data-skin=canon] .btn[aria-pressed=true]{border-color:var(--accent);color:#fff}
 [data-skin=canon] .btn.ghost{background:var(--btn)}
 [data-skin=canon] .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
-[data-skin=canon] .btn.primary:active{background:#cf6420;box-shadow:var(--btn-down)}
+[data-skin=canon] .btn.primary:active{background:#b80500;box-shadow:var(--btn-down)}
 [data-skin=canon] .select{height:40px}
-[data-skin=canon] .select[aria-expanded=true]{background:#161616;border-color:var(--accent);box-shadow:var(--btn-down)}
+[data-skin=canon] .select[aria-expanded=true]{background:#0d0d0d;border-color:var(--accent);box-shadow:var(--btn-down)}
 [data-skin=canon] .ibtn{border-radius:3px}
 
 /* segmented control: outlined rectangle; selected option is the small raised key */
@@ -57,7 +57,7 @@
 [data-skin=canon] .tile .tv{font:500 11.5px var(--font-num);letter-spacing:.02em;color:var(--faint);line-height:1.1;text-transform:uppercase}
 [data-skin=canon] .tile:hover{border-color:rgba(255,255,255,.42);background:rgba(255,255,255,.03)}
 [data-skin=canon] .tile:active{background:rgba(255,255,255,.07);transform:none}
-[data-skin=canon] .tile[aria-pressed=true]{border-color:var(--accent);background:rgba(238,118,35,.07)}
+[data-skin=canon] .tile[aria-pressed=true]{border-color:var(--accent);background:rgba(225,6,0,.1)}
 [data-skin=canon] .tile[aria-pressed=true] .ti{color:var(--accent)}
 [data-skin=canon] .tile[aria-pressed=true] .tv{color:var(--text)}
 
@@ -71,7 +71,7 @@
 
 /* readouts and inputs: outlined rectangles */
 [data-skin=canon] .stat{background:transparent;border:1px solid var(--border);border-radius:3px}
-[data-skin=canon] .meter,[data-skin=canon] .prog{border-radius:2px;height:8px;background:#26282c}
+[data-skin=canon] .meter,[data-skin=canon] .prog{border-radius:2px;height:8px;background:#1a1a1a}
 [data-skin=canon] .prog i{background:var(--accent)}
 [data-skin=canon] .input{background:#0a0a0a;border:1px solid var(--line);border-radius:3px}
 [data-skin=canon] .input:focus{border-color:var(--accent)}
@@ -129,11 +129,11 @@
 /* tabs, popups, dialogs, tooltips */
 [data-skin=canon] .tab{border-radius:0}
 [data-skin=canon] .tab[aria-selected=true]::after{height:2px;border-radius:0}
-[data-skin=canon] .popup{border-radius:4px;border:1px solid var(--border2);background:#1b1b1b;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+[data-skin=canon] .popup{border-radius:4px;border:1px solid var(--border2);background:#101010;box-shadow:0 12px 30px rgba(0,0,0,.55)}
 [data-skin=canon] .popup .opt{border-radius:2px}
-[data-skin=canon] .opt:hover,[data-skin=canon] .opt.hl{background:#262626}
+[data-skin=canon] .opt:hover,[data-skin=canon] .opt.hl{background:#1c1c1c}
 [data-skin=canon] .dialog{border-radius:5px;border:1px solid var(--border2);box-shadow:0 20px 60px rgba(0,0,0,.6)}
-[data-skin=canon] .tip{border-radius:3px;background:#1b1b1b;border-color:var(--border2);box-shadow:0 10px 26px rgba(0,0,0,.5)}
-[data-skin=canon] .tip::before{background:#1b1b1b;border-color:var(--border2)}
+[data-skin=canon] .tip{border-radius:3px;background:#101010;border-color:var(--border2);box-shadow:0 10px 26px rgba(0,0,0,.5)}
+[data-skin=canon] .tip::before{background:#101010;border-color:var(--border2)}
 [data-skin=canon] .toast{border-radius:3px}
 [data-skin=canon] .cover .btn{border-radius:3px}

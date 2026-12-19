@@ -2,7 +2,7 @@
 
 THESIS: A webcam-effects tool with the restraint of a professional camera maker's UI: hairline-outlined rectangles with 2-4 px softening, status as plain text, solid white value labels, exposure-style scales, viewfinder brackets. It refuses curves (pills, circles, round knobs), effects for their own sake (glows, gradients, lamps, metal) and the costume of a themed world.
 
-OWN-WORLD: True neutral blacks #0a0a0a to #252525, one muted orange #ee7623 for selection and the scale index, red #e5322d only for LIVE and record. Only buttons carry a whisper of depth (1px top highlight). Everything else is flat and hairline-outlined. Type: Barlow, Barlow Condensed for numerals. Radius 4/3/2. No glows, no radial or conic gradients, no pills.
+OWN-WORLD: True neutral, very dark blacks #050505 to #1c1c1c, one strong Ferrari red #e10600 for selection, the scale index, LIVE and record. Only buttons carry a whisper of depth (1px top highlight). Everything else is flat and hairline-outlined. Type: Barlow, Barlow Condensed for numerals. Radius 4/3/2. No glows, no radial or conic gradients, no pills.
 
 STORY: The user opens it, sees themselves with the effects on, checks the result with Compare, goes live with one press, and can hover any control for a moment to learn what it really changes and what it costs.
 
