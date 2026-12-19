@@ -18,6 +18,7 @@ import secrets
 import signal
 import sys
 import threading
+import time
 from pathlib import Path
 
 DEFAULT_PORT = 43117
@@ -137,6 +138,31 @@ def main(argv: list[str] | None = None) -> int:
     class DaemonApp(NVBroadcastApp):
         """The app with no window: ``_window`` is a NullWindow and activation is replaced by boot()."""
 
+        def apply_first_run_defaults(self) -> None:
+            """What the setup wizard would pick, without a wizard.
+
+            Skipping the wizard used to leave a fresh config in CPU mode (``compositing = cpu``, no mode key,
+            about 5 fps with the GPU idle). With a usable AMD GPU the wizard's choice is Max Quality + Vulkan
+            compositing + GPU focus; otherwise the CPU light profile.
+            """
+            from nvbroadcast.core.config import apply_performance_profile, save_config
+            from nvbroadcast.ui.window import NVBroadcastWindow
+
+            cfg = self.config
+            if not cfg.first_run:
+                return
+            gpu = bool(self._amd_gpu_inference())
+            profile, compositing = ("max_quality", "vulkan") if gpu else ("balanced", "cpu")
+            cfg.auto_mode = False
+            cfg.compute_focus = "gpu" if gpu else "cpu"
+            apply_performance_profile(cfg, profile)
+            cfg.compositing = compositing
+            cfg.current_profile = profile
+            cfg.mode_key = NVBroadcastWindow._profile_and_comp_to_mode(profile, compositing)
+            cfg.first_run = False
+            save_config(cfg)
+            print(f"[RedCast][api] first run: {profile} / {compositing} compositing / GPU={gpu}", flush=True)
+
         def boot(self) -> None:
             from nvbroadcast.core.meeting_store import cleanup_old_sessions
             from nvbroadcast.video.virtual_camera import ensure_virtual_camera
@@ -152,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"[RedCast] Virtual camera unavailable: {exc}", flush=True)
             self._perf_monitor.start()
             GLib.timeout_add(2500, self._auto_tune_tick)
+            self.apply_first_run_defaults()
             self._restoring = True
             try:
                 self._restore_settings()
@@ -183,7 +210,13 @@ def main(argv: list[str] | None = None) -> int:
         GLib.idle_add(apply)
 
     hub = PreviewHub(is_live=lambda: rt.ready and bool(getattr(app, "_streaming", False)), on_demand_change=on_demand)
-    app._frame_tap = hub.push
+    frame_count = {"n": 0, "t": time.monotonic()}
+
+    def tap(frame, width, height):
+        frame_count["n"] += 1
+        hub.push(frame, width, height)
+
+    app._frame_tap = tap
 
     loop = GLib.MainLoop()
     prep = _Prepare(rt, call_main)
@@ -211,7 +244,11 @@ def main(argv: list[str] | None = None) -> int:
         rt.cpu_pct = ((now.user + now.system) - (before.user + before.system)) / dt * 100.0
         cpu_state["t"] = now
         perf = getattr(app, "_perf_monitor", None)
-        rt.fps = float(getattr(perf, "fps", 0.0) or 0.0)
+        # the app's own counter only runs while effects process frames; the frame tap sees every delivered frame
+        elapsed = time.monotonic() - frame_count["t"]
+        tap_fps = frame_count["n"] / elapsed if elapsed > 0 else 0.0
+        frame_count["n"], frame_count["t"] = 0, time.monotonic()
+        rt.fps = float(getattr(perf, "fps", 0.0) or 0.0) or tap_fps
         server.broadcast_patch(engine.commit())
         return True
 
