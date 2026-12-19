@@ -12,7 +12,7 @@ struct Params {
   b: vec4<u32>,   // mode, mirror, dilate radius, blur radius
   c: vec4<u32>,   // small blur radius, downscale factor, no matte (1 = the whole picture is the person), lens on
   d: vec4<f32>,   // sigmoid k, midpoint, s0, scale
-  e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), 0
+  e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), sharp background (blur 0)
   f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
   g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, 0, 0
 };
@@ -142,7 +142,10 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   var rgb = fg;
   if (a < 0.999) {
     var bg = vec3<f32>(0.0);
-    if (P.b.x == 0u) {
+    if (P.b.x == 0u && P.e.w > 0.5) {
+      let luma = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
+      bg = (fg + (vec3<f32>(luma) - fg) * P.e.y) * P.e.x;   // blur strength 0: the room as it is
+    } else if (P.b.x == 0u) {
       let f = f32(P.c.y);
       let fx = clamp((f32(sx) + 0.5) / f - 0.5, 0.0, f32(sw - 1u));
       let fy = clamp((f32(g.y) + 0.5) / f - 0.5, 0.0, f32(sh - 1u));
@@ -449,6 +452,7 @@ impl GpuPost {
             _ => 2,
         };
         let no_matte = alpha.is_none();
+        let sharp = mode == 0 && fx.blur <= 0.0;
         let lens_on = fx.lens.active();
         let (k1, k2, z) = fx.lens.coefficients();
         let half_diag = ((w * w + h * h) as f32).sqrt() / 2.0;
@@ -477,7 +481,7 @@ impl GpuPost {
             1.0 - fx.dim * 0.8,
             fx.desaturate,
             fg.is_some() as u32 as f32,
-            0.0,
+            sharp as u32 as f32,
             k1,
             k2,
             z,
@@ -509,7 +513,7 @@ impl GpuPost {
                 order.extend(["blur_h", "blur_v"]);
             }
         }
-        if mode == 0 && !no_matte {
+        if mode == 0 && !no_matte && !sharp {
             order.push("downscale");
             for _ in 0..3 {
                 order.extend(["sblur_h", "sblur_v"]);
@@ -692,6 +696,28 @@ mod tests {
                 "{mode:?} mirror={mirror}: GPU and CPU pictures differ (max {max}, mean {mean:.3})"
             );
         }
+    }
+
+    #[test]
+    fn the_gpu_matches_the_cpu_when_the_blur_strength_is_zero() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (320u32, 180u32);
+        let (frame, alpha) = (scene(w, h), blob(w, h));
+        let mut fx = effects_for(Mode::Blur, false);
+        fx.blur = 0.0;
+        let (c, g) = (
+            cpu(&frame, &alpha, &fx),
+            gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs"),
+        );
+        let (max, mean) = diff(&c, &g);
+        println!("blur 0: max diff {max}, mean diff {mean:.3}");
+        assert!(max <= 3 && mean < 0.2, "blur 0: GPU and CPU differ");
     }
 
     #[test]

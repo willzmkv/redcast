@@ -290,6 +290,13 @@ fn blurred_background(
     (out, sw, sh)
 }
 
+/// Dim and desaturate a background colour (the `dim` and `desaturate` settings).
+fn grade(c: [f32; 3], fx: &Effects) -> [f32; 3] {
+    let luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let keep = 1.0 - fx.dim * 0.8;
+    c.map(|v| (v + (luma - v) * fx.desaturate) * keep)
+}
+
 /// Cover-fit `img` to `w`x`h` (no distortion, centred crop), nearest neighbour.
 pub(crate) fn cover(img: &Image, w: usize, h: usize) -> Vec<u8> {
     let (iw, ih) = (img.width as usize, img.height as usize);
@@ -325,9 +332,12 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
     enum Bg {
         Blur(Vec<f32>, usize, usize),
         Image(Vec<u8>),
+        /// blur strength 0: the room as it is (still dimmed and desaturated if asked)
+        Sharp,
         Black,
     }
     let bg = match (fx.mode, &fx.image) {
+        (Mode::Blur, _) if fx.blur <= 0.0 => Bg::Sharp,
         (Mode::Blur, _) => {
             let (b, sw, sh) = blurred_background(frame, alpha, f, fx);
             Bg::Blur(b, sw, sh)
@@ -392,6 +402,14 @@ pub fn compose_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Fr
                     }
                 }
                 Bg::Image(img) => [img[o] as f32, img[o + 1] as f32, img[o + 2] as f32],
+                Bg::Sharp => grade(
+                    [
+                        frame.rgba[o] as f32,
+                        frame.rgba[o + 1] as f32,
+                        frame.rgba[o + 2] as f32,
+                    ],
+                    fx,
+                ),
                 Bg::Black => [0.0; 3],
             };
             for (k, b) in bgc.iter().enumerate() {
@@ -643,5 +661,18 @@ mod tests {
         // with the mixed camera colour the blue would still show
         let mixed = compose(&f, &alpha, &fx(Mode::Remove));
         assert_eq!(&mixed.rgba[..3], &[65, 0, 60]);
+    }
+
+    #[test]
+    fn blur_strength_zero_leaves_the_background_untouched() {
+        let f = frame(64, 32, |x, y| {
+            [(x * 4) as u8, (y * 8) as u8, ((x + y) * 3) as u8]
+        });
+        let mut e = fx(Mode::Blur);
+        e.blur = 0.0;
+        e.dim = 0.0;
+        e.desaturate = 0.0;
+        let out = compose(&f, &vec![0.0; 64 * 32], &e);
+        assert_eq!(out.rgba, f.rgba);
     }
 }
