@@ -1,6 +1,7 @@
 //! Matte refinement and compositing, on the CPU. This is the *reference* implementation: simple, readable, and the
 //! thing a GPU version (wgpu) has to match. Nothing here knows about cameras or inference.
 
+use crate::models::Model;
 use redcast_proto::state::EngineState;
 use redcast_server::Frame;
 use std::sync::Arc;
@@ -81,6 +82,8 @@ pub struct Effects {
     pub desaturate: f32,
     pub edge: Edge,
     pub mirror: bool,
+    /// which network runs
+    pub model: Model,
     /// RVM `downsample_ratio`: lower is faster and coarser
     pub ratio: f32,
     pub image: Option<Arc<Image>>,
@@ -89,6 +92,13 @@ pub struct Effects {
 impl Effects {
     pub fn from_state(st: &EngineState, image: Option<Arc<Image>>) -> Effects {
         let bg = &st.video.background;
+        // Same pairs as the original app's presets: Quality = ResNet50 at 0.375, Balanced = MobileNetV3 at 0.5,
+        // Fast = MobileNetV3 at 0.25. Auto is Balanced until it learns to adapt to the load.
+        let (model, ratio) = match st.video.quality.mode.as_str() {
+            "quality" => (Model::ResNet50, 0.375),
+            "fast" => (Model::MobileNet, 0.25),
+            _ => (Model::MobileNet, 0.5),
+        };
         let l = &st.video.lens;
         Effects {
             lens: Lens {
@@ -114,12 +124,8 @@ impl Effects {
                 midpoint: bg.edge.sigmoid_midpoint as f32,
             },
             mirror: st.video.mirror,
-            ratio: match st.video.quality.mode.as_str() {
-                "fast" => 0.25,
-                "balanced" => 0.375,
-                "quality" => 0.5,
-                _ => 0.375,
-            },
+            model,
+            ratio,
             image,
         }
     }

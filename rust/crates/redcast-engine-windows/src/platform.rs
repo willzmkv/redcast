@@ -3,8 +3,9 @@
 
 use crate::capture::{self, CameraInfo, Capture};
 use crate::effects::{Effects, Image};
+use crate::models::{self, Model};
 use crate::processor::Processor;
-use crate::{models, settings};
+use crate::settings;
 use redcast_engine_core::Platform;
 use redcast_proto::msg::{ApiError, ErrorCode, Event};
 use redcast_proto::state::{Camera, CameraMode, EngineState, PrepEngine};
@@ -22,9 +23,8 @@ use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
 
 /// Modes offered when a camera could not be opened to ask (for example, another program holds it).
 const FALLBACK_MODES: [(u32, u32); 3] = [(1920, 1080), (1280, 720), (640, 480)];
-const MODEL_ENGINE_ID: &str = "rvm-mobilenetv3";
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Download {
     Idle,
     Running(f32),
@@ -32,11 +32,17 @@ enum Download {
     Failed(String),
 }
 
+type Downloads = Arc<Mutex<[Download; 2]>>;
+
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 2]> {
+    d.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 pub struct WinPlatform {
     cameras: Vec<CameraInfo>,
     capture: Option<Arc<Capture>>,
     processor: Option<Processor>,
-    download: Arc<Mutex<Download>>,
+    downloads: Downloads,
     reported_failure: bool,
     image: Option<(String, Arc<Image>)>,
     log: VecDeque<String>,
@@ -113,7 +119,7 @@ impl WinPlatform {
             cameras: capture::list_cameras(),
             capture: None,
             processor: None,
-            download: Arc::new(Mutex::new(Download::Idle)),
+            downloads: Arc::new(Mutex::new([Download::Idle, Download::Idle])),
             reported_failure: false,
             image: None,
             log: VecDeque::new(),
@@ -128,11 +134,12 @@ impl WinPlatform {
             p.cameras.len(),
             p.gpu_name
         ));
-        if models::rvm_ok() {
-            *p.download.lock().unwrap_or_else(|e| e.into_inner()) = Download::Done;
-        } else {
-            p.start_download();
+        for (i, m) in Model::ALL.iter().enumerate() {
+            if models::ok(*m) {
+                lock(&p.downloads)[i] = Download::Done;
+            }
         }
+        p.start_download();
         p
     }
 
@@ -144,24 +151,37 @@ impl WinPlatform {
         self.log.push_back(line);
     }
 
+    fn all_models_ready(&self) -> bool {
+        lock(&self.downloads).iter().all(|d| *d == Download::Done)
+    }
+
+    /// Fetch every model that is missing (one thread, one after the other).
     fn start_download(&mut self) {
-        {
-            let mut d = self.download.lock().unwrap_or_else(|e| e.into_inner());
-            if matches!(*d, Download::Running(_) | Download::Done) {
-                return;
+        let todo: Vec<usize> = {
+            let mut d = lock(&self.downloads);
+            let todo: Vec<usize> = (0..2)
+                .filter(|i| matches!(d[*i], Download::Idle | Download::Failed(_)))
+                .collect();
+            for i in &todo {
+                d[*i] = Download::Running(0.0);
             }
-            *d = Download::Running(0.0);
+            todo
+        };
+        if todo.is_empty() {
+            return;
         }
         self.reported_failure = false;
-        self.note("downloading the matting model".into());
-        let shared = self.download.clone();
+        self.note("downloading the matting models".into());
+        let shared = self.downloads.clone();
         std::thread::Builder::new()
             .name("redcast-model".into())
             .spawn(move || {
-                let set = |d: Download| *shared.lock().unwrap_or_else(|e| e.into_inner()) = d;
-                match models::download_rvm(|p| set(Download::Running(p))) {
-                    Ok(()) => set(Download::Done),
-                    Err(e) => set(Download::Failed(e)),
+                for i in todo {
+                    let set = |d: Download| lock(&shared)[i] = d;
+                    match models::download(Model::ALL[i], |p| set(Download::Running(p))) {
+                        Ok(()) => set(Download::Done),
+                        Err(e) => set(Download::Failed(e)),
+                    }
                 }
             })
             .expect("spawn model download");
@@ -281,20 +301,20 @@ impl Platform for WinPlatform {
             .collect();
         st.stream.engine_provider = "DmlExecutionProvider".into();
         st.stream.vcam.live = false;
-        // DirectML compiles nothing ahead of time; the only thing to prepare is the model file
-        let done = matches!(
-            *self.download.lock().unwrap_or_else(|e| e.into_inner()),
-            Download::Done
-        );
+        // DirectML compiles nothing ahead of time; the only thing to prepare is the model files
+        let done = self.all_models_ready();
         st.engine.ready = done;
         st.prepare.needed = !done;
         st.prepare.progress = if done { 1.0 } else { 0.0 };
         if !done {
-            st.prepare.engines = vec![PrepEngine {
-                id: MODEL_ENGINE_ID.into(),
-                label: "Person matting model (15 MB)".into(),
-                state: "running".into(),
-            }];
+            st.prepare.engines = Model::ALL
+                .iter()
+                .map(|m| PrepEngine {
+                    id: m.id().into(),
+                    label: m.label().into(),
+                    state: if models::ok(*m) { "done" } else { "waiting" }.into(),
+                })
+                .collect();
         }
         st.cameras = self.camera_entries();
         settings::load_into(&mut st);
@@ -375,15 +395,19 @@ impl Platform for WinPlatform {
         state: &mut EngineState,
         _only: Option<&[String]>,
     ) -> Result<bool, ApiError> {
-        let before = matches!(
-            *self.download.lock().unwrap_or_else(|e| e.into_inner()),
-            Download::Running(_)
-        );
+        let was_running = lock(&self.downloads)
+            .iter()
+            .any(|d| matches!(d, Download::Running(_)));
         self.start_download();
-        if let Some(e) = state.prepare.engines.first_mut() {
+        for e in state
+            .prepare
+            .engines
+            .iter_mut()
+            .filter(|e| e.state == "failed")
+        {
             e.state = "running".into();
         }
-        Ok(!before)
+        Ok(!was_running)
     }
 
     fn cache_background(&mut self, path: &str) -> Result<String, ApiError> {
@@ -422,41 +446,51 @@ impl Platform for WinPlatform {
         state.stats.cpu_pct = (((cpu - self.last_cpu) / dt) * 1000.0).round() / 10.0;
         self.last_cpu = cpu;
 
-        // model download -> prepare / ready
-        let dl = self
-            .download
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        match dl {
-            Download::Running(p) => {
-                state.prepare.needed = true;
-                state.prepare.progress = ((p * 100.0).round() / 100.0) as f64;
-                if let Some(e) = state.prepare.engines.first_mut() {
-                    e.state = "running".into();
-                }
+        // model downloads -> prepare / ready
+        let dl = lock(&self.downloads).clone();
+        if dl.iter().any(|d| *d != Download::Done) {
+            state.prepare.needed = true;
+            if state.prepare.engines.len() != 2 {
+                state.prepare.engines = Model::ALL
+                    .iter()
+                    .map(|m| PrepEngine {
+                        id: m.id().into(),
+                        label: m.label().into(),
+                        state: "waiting".into(),
+                    })
+                    .collect();
             }
-            Download::Done if !state.engine.ready => {
-                state.prepare.needed = false;
-                state.prepare.progress = 1.0;
-                if let Some(e) = state.prepare.engines.first_mut() {
-                    e.state = "done".into();
-                }
-                state.engine.ready = true;
-                self.note("matting model ready".into());
+            let mut sum = 0.0;
+            for (e, d) in state.prepare.engines.iter_mut().zip(&dl) {
+                let (s, p) = match d {
+                    Download::Idle => ("waiting", 0.0),
+                    Download::Running(p) => ("running", *p),
+                    Download::Done => ("done", 1.0),
+                    Download::Failed(_) => ("failed", 0.0),
+                };
+                e.state = s.into();
+                sum += p;
             }
-            Download::Failed(msg) if !self.reported_failure => {
+            state.prepare.progress = (((sum / 2.0) * 100.0).round() / 100.0) as f64;
+            if let (Some(Download::Failed(msg)), false) = (
+                dl.iter().find(|d| matches!(d, Download::Failed(_))),
+                self.reported_failure,
+            ) {
                 self.reported_failure = true;
-                if let Some(e) = state.prepare.engines.first_mut() {
-                    e.state = "failed".into();
-                }
                 self.note(format!("model download failed: {msg}"));
                 events.push(Event::new(
                     "toast",
                     json!({"level": "error", "key": "model.download_failed", "args": {}}),
                 ));
             }
-            _ => {}
+        } else if !state.engine.ready {
+            state.prepare.needed = false;
+            state.prepare.progress = 1.0;
+            for e in &mut state.prepare.engines {
+                e.state = "done".into();
+            }
+            state.engine.ready = true;
+            self.note("matting models ready".into());
         }
 
         if let Some(proc) = &self.processor {
@@ -497,10 +531,8 @@ impl Platform for WinPlatform {
         events
     }
 
-    fn frame(&mut self, state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
-        // with the background effect on, never send a picture that has not been through the network
+    fn frame(&mut self, _state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
         let f = self.processor.as_ref()?.latest()?;
-        let _ = state;
         Some((*f).clone())
     }
 }

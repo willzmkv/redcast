@@ -6,7 +6,7 @@ use crate::capture::Capture;
 use crate::effects::{self, Effects};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
-use crate::models;
+use crate::models::{self, Model};
 use redcast_server::Frame;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -124,7 +124,8 @@ fn on_gpu(
 }
 
 fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
-    let mut matter: Option<Matter> = None;
+    // one network per model kind, opened when first needed and kept
+    let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
     let mut matter_failed = false;
     let mut gpu: Option<GpuPost> = None;
     let mut gpu_failed = false;
@@ -150,9 +151,11 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = None;
                 continue;
             }
-            if matter.is_none() {
-                match Matter::new(&models::rvm_path(), 0) {
-                    Ok(m) => matter = Some(m),
+            if !matters.contains_key(&fx.model) {
+                match Matter::new(&models::path(fx.model), 0) {
+                    Ok(m) => {
+                        matters.insert(fx.model, m);
+                    }
                     Err(e) => {
                         matter_failed = true;
                         *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
@@ -161,8 +164,8 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 }
             }
             let t_m = Instant::now();
-            let matte = matter
-                .as_mut()
+            let matte = matters
+                .get_mut(&fx.model)
                 .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
             matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
             let mut alpha = match matte {
