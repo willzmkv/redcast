@@ -94,7 +94,16 @@ def _prepare_gpu_engines() -> None:
         print(f"[RedCast] GPU engine preparation skipped: {exc}", flush=True)
 
 
+def _prefer_x11_on_wslg():
+    """WSLg's Wayland compositor mishandles GTK4 popups (dropdowns open empty or
+    never open: "Compositor doesn't support moving popups"). XWayland, which
+    WSLg also provides, shows them correctly."""
+    if os.environ.get("WSL_DISTRO_NAME") and "GDK_BACKEND" not in os.environ             and os.environ.get("DISPLAY"):
+        os.environ["GDK_BACKEND"] = "x11"
+
+
 def main():
+    _prefer_x11_on_wslg()
     _redirect_output_to_log()
     from nvbroadcast.core.startup_trace import mark
 
