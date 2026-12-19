@@ -3638,7 +3638,8 @@ class VideoEffects:
             return frame
 
         self._remember_frame_size(width, height)
-        if getattr(self, "_pipeline_enabled", False):
+        if (getattr(self, "_pipeline_enabled", False)
+                and not getattr(self, "_pipeline_suspended", False)):
             return self._process_frame_pipelined(frame, width, height, mirror)
         # Blur mode never writes into the source frame (GPU path uploads
         # it, CPU path allocates its outputs), so skip the ~8MB copy.
@@ -3783,6 +3784,14 @@ class VideoEffects:
             self.last_output_face_overlay = (False, False)
             print(f"[RedCast] GPU composite failed: {e}", flush=True)
             return None
+
+    def set_pipeline_suspended(self, suspended: bool) -> None:
+        """Run unpipelined while face effects need output aligned with the frame."""
+        suspended = bool(suspended)
+        if suspended != getattr(self, "_pipeline_suspended", False):
+            self._pipeline_suspended = suspended
+            self._pipe_prev = None
+            self._pipe_prev2 = None
 
     def enable_frame_pipelining(self, enabled: bool) -> None:
         """RedCast: overlap inference of frame N with compositing of frame N-1."""

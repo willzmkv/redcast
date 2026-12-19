@@ -1812,6 +1812,11 @@ class NVBroadcastApp(Adw.Application):
     def _update_pipeline_mode(self):
         if self._video_pipeline:
             self._video_pipeline.set_effects_active(self._any_video_effects_active())
+        # The 3-stage matte pipeline outputs frame N-2, while face effects work on
+        # the live frame N: keep them aligned by running unpipelined when any is on.
+        video = self.config.video
+        self._video_effects.set_pipeline_suspended(bool(
+            video.beauty.enabled or video.eye_contact or video.relighting))
         self._refresh_inference_policy()
 
     # --- Effect Controls (save on every change) ---

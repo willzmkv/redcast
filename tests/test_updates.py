@@ -53,7 +53,7 @@ class UpdateTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SNAP": "/snap/nvbroadcast/current"}, clear=False):
             target = resolve_update_target(release)
         self.assertEqual(target.button_label, "Open Snap Update")
-        self.assertIn("snapcraft.io/nvbroadcast", target.url)
+        self.assertIn("willzmkv/redcast", target.url)
 
     def test_resolve_update_target_does_not_offer_native_asset_in_flatpak(self):
         release = release_info_from_payload({
