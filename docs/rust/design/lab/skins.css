@@ -1,0 +1,113 @@
+/* The four directions. Same shell and controls everywhere (Operate mode): a world lends type, palette, density and ONE signature move. */
+
+/* slider scale hook: every range lives in .rng so a skin can print a scale under/around it */
+.rng{position:relative;display:block}
+.rng input{position:relative;z-index:1}
+.signal{display:none}
+
+/* ============================================================
+   1  SAFELIGHT  (assigned by the roll)  darkroom, developing tray
+   ============================================================ */
+[data-skin=safelight]{
+  --bg:#0e0706;--panel:#160b09;--raised:#211210;--raised2:#2c1815;--border:#3b201c;--border2:#5d3029;
+  --text:#f7e8e1;--dim:#d4b5aa;--faint:#b4908a;--accent:#ff6a3d;--accent-ink:#1c0904;--live:#ff3342;--ok:#8fe3b0;--warn:#ffc65a;
+  --r:9px;--r-sm:6px;--font-ui:"Geist",system-ui,sans-serif;--font-display:"Bricolage Grotesque","Geist",sans-serif;--stage-bg:#070302;
+}
+[data-skin=safelight] .pwrap{background:radial-gradient(75% 95% at 50% 45%,rgba(255,86,48,.13),transparent 72%),var(--stage-bg)}
+[data-skin=safelight] .preview{border-color:#4a2620;box-shadow:0 22px 60px -26px rgba(0,0,0,.85)}
+[data-skin=safelight] .mark{background:radial-gradient(circle at 50% 42%,#ffb089 0,var(--accent) 38%,#b73314 100%);box-shadow:inset 0 -2px 3px rgba(0,0,0,.35)}
+[data-skin=safelight] .logo{font-weight:700;letter-spacing:.005em}
+[data-skin=safelight] .tile .n{font-weight:650}
+[data-skin=safelight] .sec>h4{color:var(--dim)}
+/* signature: the picture "develops" out of the safelight when it appears or an engine becomes ready */
+[data-skin=safelight] .preview.develop canvas{animation:develop 1.5s cubic-bezier(.16,1,.3,1) both}
+@keyframes develop{0%{filter:sepia(1) hue-rotate(-38deg) saturate(3.2) brightness(.28) contrast(1.4)}55%{filter:sepia(.55) hue-rotate(-20deg) saturate(1.8) brightness(.8)}100%{filter:none}}
+/* exposure scale printed under every slider: a notch per stop, brighter at 0 */
+[data-skin=safelight] .rng::after{content:"";position:absolute;left:8px;right:8px;top:19px;height:6px;pointer-events:none;
+  background:repeating-linear-gradient(90deg,#8a554a 0 1px,transparent 1px calc(100%/10))}
+[data-skin=safelight] .rng::before{content:"";position:absolute;left:50%;top:19px;width:1px;height:9px;background:var(--accent);pointer-events:none;opacity:.8}
+[data-skin=safelight] .srow{padding-bottom:6px}
+[data-skin=safelight] .golive{border-color:#f0d3c8}
+[data-skin=safelight] .golive.on{box-shadow:0 14px 28px -12px rgba(0,0,0,.8)}
+[data-skin=safelight] .prog i{background:linear-gradient(90deg,#b73314,var(--accent),#ffb089)}
+
+/* ============================================================
+   2  PRIME  engraved lens barrel, one red index dot
+   ============================================================ */
+[data-skin=prime]{
+  --bg:#09090a;--panel:#101112;--raised:#17191b;--raised2:#202325;--border:#272b2e;--border2:#454b50;
+  --text:#eceff1;--dim:#b2b9be;--faint:#929a9f;--accent:#e8392c;--accent-ink:#fff;--live:#ff4538;--ok:#79d9a9;--warn:#f2b640;
+  --r:5px;--r-sm:4px;--font-ui:"Barlow",system-ui,sans-serif;--font-display:"Barlow Condensed","Barlow",sans-serif;--font-num:"Barlow Condensed","Barlow",sans-serif;--stage-bg:#050506;
+}
+[data-skin=prime] body,[data-skin=prime]{letter-spacing:.005em}
+[data-skin=prime] .logo{font:600 17px "Barlow Condensed";letter-spacing:.14em;text-transform:uppercase}
+[data-skin=prime] .mark{border-radius:50%;background:radial-gradient(circle at 35% 30%,#4a5156 0,#1b1f21 62%);border:2px solid #aeb5ba;box-shadow:inset 0 0 0 3px #101112}
+[data-skin=prime] .mark i{background:var(--accent);width:6px;height:6px}
+[data-skin=prime] .sec>h4,[data-skin=prime] .select small,[data-skin=prime] .tile .t,[data-skin=prime] .stat small,[data-skin=prime] .tab{font-family:"Barlow Condensed";text-transform:uppercase;letter-spacing:.14em;font-weight:600}
+[data-skin=prime] .tab{font-size:13.5px}
+[data-skin=prime] .tile .n{font:600 17px "Barlow Condensed";letter-spacing:.04em;text-transform:uppercase}
+[data-skin=prime] .chip,[data-skin=prime] .select,[data-skin=prime] .tile,[data-skin=prime] .stat,[data-skin=prime] .btn{border-radius:4px}
+[data-skin=prime] .chip{border-radius:4px;font-family:"Barlow Condensed";font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+[data-skin=prime] .preview{border-radius:6px;border:1px solid #3a4045;box-shadow:0 0 0 6px #0c0d0e,0 0 0 7px #2b3033}
+[data-skin=prime] .seg{background:#0a0b0c;border-color:#343a3e;border-radius:4px}
+[data-skin=prime] .seg button{font-family:"Barlow Condensed";text-transform:uppercase;letter-spacing:.12em;font-size:13px;border-radius:2px;position:relative}
+[data-skin=prime] .seg button+button::before{content:"";position:absolute;left:-2px;top:25%;bottom:25%;width:1px;background:#3a4045}
+[data-skin=prime] .seg button[aria-checked=true]{background:#2a2e31;color:#fff}
+[data-skin=prime] .seg button[aria-checked=true]::after{content:"";position:absolute;left:50%;top:3px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--accent)}
+/* signature: sliders are lens rings: engraved scale, red index */
+[data-skin=prime] .rng{padding-top:12px}
+[data-skin=prime] .rng::before{content:"";position:absolute;left:8px;right:8px;top:0;height:9px;pointer-events:none;
+  background:repeating-linear-gradient(90deg,#9aa2a8 0 1px,transparent 1px calc(100%/20)),repeating-linear-gradient(90deg,#d5dade 0 1px,transparent 1px calc(100%/4));background-size:100% 5px,100% 9px;background-repeat:no-repeat;background-position:0 bottom,0 bottom}
+[data-skin=prime] input[type=range]::-webkit-slider-runnable-track{height:3px;border-radius:0;background:linear-gradient(90deg,#d9dde0 var(--p,50%),#3a4045 var(--p,50%))}
+[data-skin=prime] input[type=range]::-webkit-slider-thumb{width:14px;height:16px;margin-top:-7px;border-radius:0;background:var(--accent);clip-path:polygon(50% 0,100% 100%,0 100%);box-shadow:none}
+[data-skin=prime] .srow output{font-size:17px;letter-spacing:.04em}
+[data-skin=prime] .golive{width:68px;height:68px;border:0;background:
+  repeating-conic-gradient(from 0deg,#858c92 0 4deg,#2a2e31 4deg 8deg);box-shadow:inset 0 0 0 5px #0d0e0f,0 0 0 1px #4b5156}
+[data-skin=prime] .golive i{width:40px;height:40px;background:radial-gradient(circle at 38% 32%,#ff7b6e,var(--accent) 55%,#8f2018);box-shadow:0 0 0 3px #0d0e0f}
+[data-skin=prime] .golive.on i{width:24px;height:24px;border-radius:50%}
+[data-skin=prime] .tile[aria-pressed=true]{border-color:#6a7075;background:#1c1f21}
+[data-skin=prime] .tile[aria-pressed=true] .t{color:var(--text)}
+[data-skin=prime] .tile[aria-pressed=true]::after{content:"";position:absolute;right:12px;bottom:12px;width:7px;height:7px;border-radius:50%;background:var(--accent)}
+[data-skin=prime] .sw{display:none}
+
+/* ============================================================
+   3  SIGNAL LINE  the pipeline drawn as a transit line
+   ============================================================ */
+[data-skin=signal]{
+  --bg:#060f1f;--panel:#0b1830;--raised:#10234a;--raised2:#162e5c;--border:#1b3566;--border2:#31539a;
+  --text:#f4f7fc;--dim:#bac8e0;--faint:#93a8cd;--accent:#ff4a4a;--accent-ink:#fff;--live:#ff4a4a;--ok:#35d39a;--warn:#ffb824;
+  --cobalt:#5b93ff;--amber:#ffb824;--green:#35d39a;
+  --r:12px;--r-sm:8px;--font-ui:"Hanken Grotesk",system-ui,sans-serif;--font-display:"Hanken Grotesk",sans-serif;--font-num:"Geist Mono",monospace;--stage-bg:#040a15;
+}
+[data-skin=signal] .app{grid-template-rows:var(--topbar-h) auto 1fr}
+[data-skin=signal] .signal{display:block;background:var(--panel);border-bottom:1px solid var(--border);padding:6px 18px 8px;position:relative}
+[data-skin=signal] .signal svg{display:block;width:100%;height:126px;overflow:visible}
+[data-skin=signal] .st{cursor:pointer}
+[data-skin=signal] .st:hover .stdot{stroke-width:5}
+[data-skin=signal] .stlab{fill:#f4f7fc;font:600 11.5px "Hanken Grotesk",sans-serif}
+[data-skin=signal] .stsub{fill:#93a8cd;font:500 10.5px "Geist Mono",monospace}
+[data-skin=signal] .ln{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:6}
+[data-skin=signal] .stdot{fill:#0b1830;stroke:#f4f7fc;stroke-width:3.5;transition:stroke-width .12s}
+[data-skin=signal] .st.arrive .stdot{animation:arrive 1.4s ease-in-out infinite}
+@keyframes arrive{0%,100%{stroke-width:3.5}50%{stroke-width:7}}
+[data-skin=signal] .st.delay .stdot{stroke:var(--amber)}[data-skin=signal] .st.susp .stdot{stroke:#5d7099;fill:#0b1830}[data-skin=signal] .st.susp .stlab{fill:#93a8cd}
+[data-skin=signal] .st.sel .stdot{fill:#f4f7fc}
+[data-skin=signal] .mark{border-radius:50%;background:var(--accent)}
+[data-skin=signal] .chip{border-radius:999px;background:var(--raised);border-color:var(--border2)}
+[data-skin=signal] .tile{border-radius:14px}
+[data-skin=signal] .tile .t::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--line,var(--accent));margin-right:7px;display:inline-block;box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--line,var(--accent))}
+[data-skin=signal] .tile .t{justify-content:flex-start;gap:0}[data-skin=signal] .tile .t .sw{margin-left:auto}
+[data-skin=signal] .tile[data-line=audio]{--line:var(--cobalt)}[data-skin=signal] .tile[data-line=lens]{--line:var(--amber)}[data-skin=signal] .tile[data-line=bg]{--line:var(--accent)}
+[data-skin=signal] .tile[data-line=face]{--line:var(--green)}
+[data-skin=signal] .preview{border-radius:14px;border-color:var(--border2)}
+[data-skin=signal] .golive{border-color:#f4f7fc}
+[data-skin=signal] .pwrap{background:var(--stage-bg)}
+[data-skin=signal] .rng::after{content:"";position:absolute;left:8px;right:8px;top:18px;height:5px;pointer-events:none;background:radial-gradient(circle,#4a6aa8 1.2px,transparent 1.6px) 0 0/calc(100%/10) 5px repeat-x}
+[data-skin=signal] input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:6px}
+[data-skin=signal] input[type=range]::-webkit-slider-thumb{width:18px;height:18px;margin-top:-6px;border:4px solid var(--accent);background:#fff}
+
+/* ============================================================
+   4  CANON  the category standard, played straight
+   ============================================================ */
+[data-skin=canon]{--font-display:"Geist",system-ui,sans-serif}
+[data-skin=canon] .logo{font-weight:650}

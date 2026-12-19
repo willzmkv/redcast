@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RedCast Studio - design lab</title>
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="skins.css">
+</head>
+<body>
+<!-- Interactive design lab: four directions over one shell. The preview is a synthetic scene, never a camera frame.
+     Layout reference: KamLynk (visual reference only; no code or assets copied). -->
+<div class="review" role="toolbar" aria-label="Design lab controls"></div>
+<div class="notes" aria-live="polite"></div>
+<div class="viewport"><div id="root"></div></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="sharp" color-interpolation-filters="sRGB"><feConvolveMatrix id="kern" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/></filter></svg>
+<script src="app.js"></script>
+</body>
+</html>
