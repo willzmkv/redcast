@@ -237,6 +237,7 @@ A gate failing blocks the switch-over for that module, nothing else.
 | ID | Risk | Spike / mitigation | Blocks |
 |---|---|---|---|
 | S1 | `ort` lacks MIGraphX EP | load-dynamic + register by name, or C shim | P2b |
+| S1-win | **Done 2026-12-20 (Windows 11, RX 7700 XT, ort 2.0.0-rc.15 + DirectML, ONNX Runtime 1.31)**: RVM `rvm_mobilenetv3_fp32.onnx` (the public RobustVideoMatting v1.0.0 file) runs natively through `ort::ep::DirectML` with `error_on_failure` (no CPU fallback), session ready in 0.2-0.3 s (DirectML needs no ahead-of-time engines, so Windows has no prepare step). 1280x720, fp32, synthetic input, input copied every frame: **ratio 0.5 = 23 ms (43 fps), ratio 0.25 = 13 ms (78 fps)** from Rust; the same model from Python/onnxruntime-directml measured 15.7 ms and 10.8 ms (dynamic graph) and 12.1 / 8.9 ms (fixed-shape graph), so the Rust loop still has headroom (avoid the `fgr` output and the per-frame copies, IoBinding, fp16). Reference: the WSL2/ROCm path was ~24 ms. Code: `rust/spikes/s1-dml` | P2b (Windows) |
 | S2 | Windows virtual camera needs a COM media source | prototype `MFCreateVirtualCamera`, else document OBS VCam | Windows P2a |
 | S3 | Windows virtual microphone needs a driver | out of scope v1 | Windows audio |
 | S4 | MediaPipe -> ONNX fidelity | convert + compare on fixtures | P2d |

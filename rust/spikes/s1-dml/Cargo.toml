@@ -1,0 +1,11 @@
+[package]
+name = "s1-dml"
+description = "Spike S1: RobustVideoMatting through ort + DirectML, natively on Windows (throw-away, not product code)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+ort = { version = "=2.0.0-rc.15", features = ["directml"] }
