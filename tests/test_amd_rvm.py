@@ -54,7 +54,7 @@ def test_unknown_size_starts_one_build_without_cpu_inference(monkeypatch):
     wrapper, cpu, started = _wrapper(monkeypatch)
     cpu.run = lambda names, feeds: pytest.fail("CPU must stay idle while the engine opens")
     assert not wrapper.run(["pha"], _inputs())[0].any()
-    assert wrapper.get_providers()[0] == "CPUExecutionProvider"
+    assert wrapper.get_providers()[0] == "MIGraphXExecutionProvider"   # opening is not a fallback
     wrapper.run(["pha"], _inputs())
     assert started == [(360, 640, 0.25)]
 

@@ -46,7 +46,7 @@ class VideoConfig:
     fps: int = 30
     output_format: str = "YUY2"
     model: str = "rvm"
-    ai_precision: str = "fp32"  # fp32 | fp16 (AMD MIGraphX heavy models)
+    ai_precision: str = "fp16"  # fp16 (default, ~1.3x faster on RDNA) | fp32 (AMD MIGraphX)
     quality_preset: str = "quality"
     background_removal: bool = False
     background_mode: str = "blur"

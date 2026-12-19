@@ -451,6 +451,7 @@ class TensorrtRvmTests(unittest.TestCase):
         with (
             mock.patch("nvbroadcast.video.effects._download_model", return_value=Path("/tmp/base.onnx")),
             mock.patch("nvbroadcast.video.effects._create_session", return_value=cpu_session),
+            mock.patch("nvbroadcast.video.amd_rvm.rvm_gpu_enabled", return_value=False),
             mock.patch("builtins.print") as print_mock,
         ):
             EdgeRefiner(0).initialize()

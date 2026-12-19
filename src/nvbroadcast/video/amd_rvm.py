@@ -230,7 +230,9 @@ class MigraphxRvmSession:
         self._cpu = cpu_session
         self._precision = precision or amd_ep.get_precision()
         self._gfx = amd_ep.detect_gfx()
-        self._last_provider = "CPUExecutionProvider"
+        # The wrapper only exists when the GPU runtime is usable: report the GPU
+        # until an engine has actually failed (opening one is not a fallback).
+        self._last_provider = "MIGraphXExecutionProvider"
         self._last_key: tuple | None = None
         self._closed = False
 
@@ -304,9 +306,9 @@ class MigraphxRvmSession:
                              name="redcast-rvm-compile").start()
             building = True
         if entry is None:
-            self._last_provider = "CPUExecutionProvider"
             if building:
                 return self._blank_outputs(output_names, inputs)
+            self._last_provider = "CPUExecutionProvider"
             return self._cpu.run(output_names, inputs)   # engine failed: CPU fallback
         session, shapes = entry
         feeds = {"src": src}

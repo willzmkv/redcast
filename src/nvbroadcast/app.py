@@ -2364,6 +2364,13 @@ class NVBroadcastApp(Adw.Application):
 
     def _auto_tune_tick(self):
         """Adapt between stable modes when live FPS stays too low."""
+        if getattr(self._video_effects, "engine_preparing", lambda: False)():
+            # Opening an engine (or a backend swap) depresses FPS for a reason a
+            # lower mode would not fix; keep measuring off until it settles.
+            self._last_auto_tune_change = time.monotonic() + 6.0
+        if os.environ.get("REDCAST_DEBUG_FPS") == "1" and self._streaming:
+            print(f"[RedCast] fps={self._perf_monitor.fps:.1f} "
+                  f"mode={self.config.mode_key or self._resolved_mode_key()}", flush=True)
         if (
             not self._streaming
             or self._dependency_installer.busy
