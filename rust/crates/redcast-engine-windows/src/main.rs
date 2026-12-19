@@ -73,6 +73,10 @@ fn probe_camera() {
 #[cfg(windows)]
 fn serve(args: &[String]) -> std::io::Result<()> {
     use redcast_engine_core::Core;
+    // Windows sleeps in 15.6 ms steps by default, which would hold the preview at about 21 fps
+    unsafe {
+        windows::Win32::Media::timeBeginPeriod(1);
+    }
     let value = |n: &str| {
         args.iter()
             .position(|a| a == n)

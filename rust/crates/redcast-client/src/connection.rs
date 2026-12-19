@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Error as WsError, Message};
 
-const READ_SLICE: Duration = Duration::from_millis(30);
+const READ_SLICE: Duration = Duration::from_millis(5);
 const IDLE_LIMIT: Duration = Duration::from_secs(15);
 
 /// Where to find the engine.

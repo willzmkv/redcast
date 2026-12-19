@@ -87,8 +87,11 @@ first start and is the whole "prepare" step on Windows (`engine.ready` / `/prepa
 With the background effect on, the engine never emits a frame that has not been through the network: if inference
 fails, the picture pauses and a toast says so.
 
-Next on Windows, in this order: auto-frame, a faster preview path (about 22 fps reach the UI
-while the engine runs at 30), then the virtual camera spike. The CPU post-processing stays as the reference and as the fallback
+Preview to the UI now reaches 25-26 fps with the engine at 28-32 (two caps found and fixed: Windows sleeps in 15.6 ms steps unless
+the engine asks for 1 ms timer resolution, and the per-connection loop waited up to 40 ms for a message before sending the
+next frame).
+
+Next on Windows, in this order: auto-frame, then the virtual camera spike. The CPU post-processing stays as the reference and as the fallback
 when no GPU adapter opens.
 Not done yet on Windows: lens, auto-frame,
 eye contact, relighting, beauty, audio, recording, the virtual camera driver (the hard part: needs its own

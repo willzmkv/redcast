@@ -298,7 +298,7 @@ fn serve(stream: TcpStream, ctx: Arc<Ctx>) {
     };
     let _ = ws
         .get_mut()
-        .set_read_timeout(Some(Duration::from_millis(40)));
+        .set_read_timeout(Some(Duration::from_millis(4)));
 
     let (tx, rx): (Sender<Out>, Receiver<Out>) = channel();
     let slot = Arc::new(Mutex::new(Slot::default()));
@@ -508,39 +508,32 @@ fn encode_frame(rgba: &[u8], w: u32, h: u32, format: &str) -> (Kind, Vec<u8>) {
     (Kind::Jpeg, out)
 }
 
-/// Scale a frame down to at most `max_width` with an area average (no-op when it already fits).
+/// Scale a frame down to at most `max_width` by averaging whole `k` x `k` blocks (no-op when it already fits).
+/// The result can be narrower than asked (1280 with `max_width` 960 gives 640): quality and speed beat the exact size.
 fn fit_width(f: Frame, max_width: u32) -> Frame {
     if f.width <= max_width || max_width == 0 {
         return f;
     }
+    let k = f.width.div_ceil(max_width) as usize;
     let (sw, sh) = (f.width as usize, f.height as usize);
-    let dw = max_width as usize;
-    let dh = ((sh * dw) / sw).max(1);
+    let (dw, dh) = ((sw / k).max(1), (sh / k).max(1));
     let mut out = vec![255u8; dw * dh * 4];
+    let inv = 1.0 / (k * k) as f32;
     for dy in 0..dh {
-        let (y0, y1) = (
-            dy * sh / dh,
-            ((dy + 1) * sh / dh).max(dy * sh / dh + 1).min(sh),
-        );
         for dx in 0..dw {
-            let (x0, x1) = (
-                dx * sw / dw,
-                ((dx + 1) * sw / dw).max(dx * sw / dw + 1).min(sw),
-            );
             let mut acc = [0u32; 3];
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let i = (y * sw + x) * 4;
-                    acc[0] += f.rgba[i] as u32;
-                    acc[1] += f.rgba[i + 1] as u32;
-                    acc[2] += f.rgba[i + 2] as u32;
+            for y in dy * k..dy * k + k {
+                let row = &f.rgba[(y * sw + dx * k) * 4..(y * sw + dx * k + k) * 4];
+                for px in row.as_chunks::<4>().0 {
+                    acc[0] += px[0] as u32;
+                    acc[1] += px[1] as u32;
+                    acc[2] += px[2] as u32;
                 }
             }
-            let n = ((y1 - y0) * (x1 - x0)) as u32;
             let o = (dy * dw + dx) * 4;
-            out[o] = (acc[0] / n) as u8;
-            out[o + 1] = (acc[1] / n) as u8;
-            out[o + 2] = (acc[2] / n) as u8;
+            for c in 0..3 {
+                out[o + c] = (acc[c] as f32 * inv + 0.5) as u8;
+            }
         }
     }
     Frame {
