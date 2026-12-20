@@ -2,6 +2,8 @@
 //!
 //! redcastd [--port N] [--engine-json DIR]     run the engine (default port 43117, engine.json in %LOCALAPPDATA%\RedCast)
 //! redcastd --probe-camera                      list cameras and capture 4 s from the first one (fps and brightness only)
+//! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files)
+//! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 
 #[cfg(windows)]
 mod capture;
@@ -13,6 +15,8 @@ mod gpu;
 mod matting;
 #[cfg(windows)]
 mod models;
+#[cfg(windows)]
+mod offline;
 #[cfg(windows)]
 mod platform;
 #[cfg(windows)]
@@ -115,6 +119,32 @@ fn main() {
     {
         if args.iter().any(|a| a == "--probe-camera") {
             probe_camera();
+            return;
+        }
+        // developer bench: frames to a local folder, then every model on the same frames (see offline.rs)
+        let value = |name: &str, off: usize| {
+            args.iter()
+                .position(|a| a == name)
+                .and_then(|i| args.get(i + off))
+        };
+        if let Some(dir) = value("--grab", 1) {
+            let count = value("--grab", 2)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(10);
+            let interval = value("--grab", 3)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1500);
+            if let Err(e) = offline::grab(std::path::Path::new(dir), count, interval) {
+                eprintln!("redcastd --grab: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        if let Some(dir) = value("--compare", 1) {
+            if let Err(e) = offline::compare(std::path::Path::new(dir)) {
+                eprintln!("redcastd --compare: {e}");
+                std::process::exit(1);
+            }
             return;
         }
         if let Err(e) = serve(&args) {
