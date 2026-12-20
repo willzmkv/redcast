@@ -133,6 +133,31 @@ pub fn list_cameras() -> Vec<CameraInfo> {
     out
 }
 
+/// Where the pictures come from: a USB camera through Media Foundation ([`Capture`]) or a network camera
+/// ([`crate::netcam::NetCapture`]).
+pub trait FrameSource: Send + Sync {
+    /// The newest frame (shared, never copied here).
+    fn latest(&self) -> Option<Arc<Frame>>;
+    /// Frames delivered so far.
+    fn frames(&self) -> u64;
+    /// Why the source ended, if it did.
+    fn error(&self) -> Option<String>;
+}
+
+impl FrameSource for Capture {
+    fn latest(&self) -> Option<Arc<Frame>> {
+        Capture::latest(self)
+    }
+
+    fn frames(&self) -> u64 {
+        Capture::frames(self)
+    }
+
+    fn error(&self) -> Option<String> {
+        Capture::error(self)
+    }
+}
+
 /// A running capture. Dropping it stops the thread and releases the camera.
 pub struct Capture {
     stop: Arc<AtomicBool>,

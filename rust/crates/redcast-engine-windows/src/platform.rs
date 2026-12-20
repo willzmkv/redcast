@@ -1,13 +1,15 @@
 //! The Windows [`Platform`]: Media Foundation capture, ONNX Runtime + DirectML matting, DXGI for the GPU name,
 //! settings on disk.
 
-use crate::capture::{self, CameraInfo, Capture};
+use crate::capture::{self, CameraInfo, Capture, FrameSource};
 use crate::effects::{Effects, Image};
 use crate::models::{self, Model};
+use crate::netcam::{self, NetCapture};
 use crate::processor::Processor;
+use crate::secrets::{self, NetCam};
 use crate::settings;
 use redcast_engine_core::Platform;
-use redcast_proto::msg::{ApiError, ErrorCode, Event};
+use redcast_proto::msg::{ApiError, ErrorCode, Event, Secret};
 use redcast_proto::state::{Camera, CameraMode, EngineState, PrepEngine};
 use redcast_server::{Frame, HelloInfo};
 use serde_json::json;
@@ -41,7 +43,9 @@ fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 5]> {
 
 pub struct WinPlatform {
     cameras: Vec<CameraInfo>,
-    capture: Option<Arc<Capture>>,
+    capture: Option<Arc<dyn FrameSource>>,
+    /// phone and network cameras the user added
+    net: Vec<NetCam>,
     processor: Option<Processor>,
     downloads: Downloads,
     /// the single-frame model chosen in /video/model (IS-Net, MODNet), fetched when first chosen
@@ -56,6 +60,13 @@ pub struct WinPlatform {
     last_cpu: f64,
     gpu_name: String,
     vram_mb: i64,
+}
+
+fn rtsp_unsupported() -> ApiError {
+    ApiError::new(
+        ErrorCode::Unsupported,
+        "RTSP cameras are not supported yet: use the http:// address your phone app shows (it ends in /video or /videofeed)",
+    )
 }
 
 fn adapter() -> (String, i64) {
@@ -123,6 +134,7 @@ impl WinPlatform {
         let mut p = Self {
             cameras: capture::list_cameras(),
             capture: None,
+            net: secrets::load(),
             processor: None,
             downloads: Arc::new(Mutex::new([
                 Download::Idle,
@@ -239,7 +251,24 @@ impl WinPlatform {
     }
 
     fn camera_entries(&self) -> Vec<Camera> {
-        self.cameras
+        let network: Vec<Camera> = self
+            .net
+            .iter()
+            .map(|n| Camera {
+                id: n.id.clone(),
+                label: n.name.clone(),
+                kind: "network".into(),
+                health: "ok".into(),
+                // the picture size is whatever the phone sends; one entry keeps the size menu usable
+                modes: vec![CameraMode {
+                    w: 1280,
+                    h: 720,
+                    fps: vec![30],
+                }],
+            })
+            .collect();
+        let mut all: Vec<Camera> = self
+            .cameras
             .iter()
             .enumerate()
             .map(|(i, c)| {
@@ -276,12 +305,19 @@ impl WinPlatform {
                     modes,
                 }
             })
-            .collect()
+            .collect();
+        all.extend(network);
+        all
     }
 
     fn link_of(&self, id: &str) -> Option<String> {
         let i: usize = id.strip_prefix("dev")?.parse().ok()?;
         self.cameras.get(i).map(|c| c.link.clone())
+    }
+
+    /// The address of a phone or network camera, by id.
+    fn net_url(&self, id: &str) -> Option<String> {
+        self.net.iter().find(|n| n.id == id).map(|n| n.url.clone())
     }
 
     fn effects(&mut self, state: &EngineState) -> Effects {
@@ -297,21 +333,27 @@ impl WinPlatform {
     }
 
     fn open(&mut self, state: &EngineState) -> Result<(), ApiError> {
-        let link = self.link_of(&state.video.camera).ok_or_else(|| {
+        let unavailable = || {
             ApiError::new(
                 ErrorCode::CameraError,
                 "the selected camera is not available",
             )
-        })?;
+        };
         // release first: a camera opens once
         self.processor = None;
         self.capture = None;
-        let capture = Arc::new(Capture::start(
-            &link,
-            state.video.width as u32,
-            state.video.height as u32,
-            state.video.fps as u32,
-        ));
+        let capture: Arc<dyn FrameSource> = if state.video.camera.starts_with("net") {
+            let url = self.net_url(&state.video.camera).ok_or_else(unavailable)?;
+            Arc::new(NetCapture::start(&url))
+        } else {
+            let link = self.link_of(&state.video.camera).ok_or_else(unavailable)?;
+            Arc::new(Capture::start(
+                &link,
+                state.video.width as u32,
+                state.video.height as u32,
+                state.video.fps as u32,
+            ))
+        };
         let fx = self.effects(state);
         self.processor = Some(Processor::start(capture.clone(), fx));
         self.capture = Some(capture);
@@ -453,6 +495,73 @@ impl Platform for WinPlatform {
         state.stream.fps = 0.0;
         state.stream.latency_ms = 0.0;
         self.note("stream stopped".into());
+    }
+
+    fn probe_camera(&mut self, url: &Secret) -> Result<(bool, String), ApiError> {
+        if url.0.trim().to_ascii_lowercase().starts_with("rtsp") {
+            return Err(rtsp_unsupported());
+        }
+        Ok(match netcam::probe(url.0.trim(), 8) {
+            Ok((w, h)) => (true, format!("picture {w}x{h}")),
+            Err(e) => (false, e),
+        })
+    }
+
+    fn add_camera(
+        &mut self,
+        state: &mut EngineState,
+        name: &str,
+        url: &Secret,
+    ) -> Result<(String, String), ApiError> {
+        let url = url.0.trim();
+        if url.to_ascii_lowercase().starts_with("rtsp") {
+            return Err(rtsp_unsupported());
+        }
+        let n = self
+            .net
+            .iter()
+            .filter_map(|c| c.id.strip_prefix("net")?.parse::<u32>().ok())
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let id = format!("net{n}");
+        let name = if name.is_empty() {
+            "Phone camera"
+        } else {
+            name
+        };
+        self.net.push(NetCam {
+            id: id.clone(),
+            name: name.to_string(),
+            url: url.to_string(),
+        });
+        if let Err(e) = secrets::save(&self.net) {
+            self.net.pop();
+            return Err(ApiError::new(
+                ErrorCode::Internal,
+                format!("cannot save the camera: {e}"),
+            ));
+        }
+        state.cameras = self.camera_entries();
+        self.note(format!("network camera added: {name}"));
+        Ok((id, name.to_string()))
+    }
+
+    fn remove_camera(&mut self, state: &mut EngineState, id: &str) -> Result<(), ApiError> {
+        self.net.retain(|c| c.id != id);
+        let _ = secrets::save(&self.net);
+        if state.video.camera == id {
+            self.processor = None;
+            self.capture = None;
+            state.stream.running = false;
+        }
+        state.cameras = self.camera_entries();
+        if !state.cameras.iter().any(|c| c.id == state.video.camera) {
+            if let Some(c) = state.cameras.first() {
+                state.video.camera = c.id.clone();
+            }
+        }
+        Ok(())
     }
 
     fn refresh_cameras(&mut self, state: &mut EngineState) {
@@ -622,5 +731,104 @@ impl Platform for WinPlatform {
     fn frame(&mut self, _state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
         let f = self.processor.as_ref()?.latest()?;
         Some((*f).clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    /// A fake phone: a motion JPEG stream (a synthetic picture, no camera) on a free local port.
+    fn fake_phone() -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let port = listener.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            while let Ok((mut s, _)) = listener.accept() {
+                std::thread::spawn(move || {
+                    let mut req = [0u8; 1024];
+                    let _ = s.read(&mut req);
+                    let _ = s.write_all(
+                        b"HTTP/1.0 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n\r\n",
+                    );
+                    for i in 0..400u32 {
+                        let mut jpeg = Vec::new();
+                        let img = image::RgbImage::from_fn(96, 64, |x, y| {
+                            image::Rgb([((x + i) % 256) as u8, (y * 3) as u8, 90])
+                        });
+                        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85)
+                            .encode_image(&img)
+                            .expect("encodes");
+                        let head = format!(
+                            "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                            jpeg.len()
+                        );
+                        if s.write_all(head.as_bytes()).is_err()
+                            || s.write_all(&jpeg).is_err()
+                            || s.write_all(b"\r\n").is_err()
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(25));
+                    }
+                });
+            }
+        });
+        format!("http://127.0.0.1:{port}/video")
+    }
+
+    #[test]
+    fn a_phone_camera_is_added_listed_streamed_and_removed() {
+        // the saved cameras go to a throw-away folder, not to the user's real settings
+        let dir = std::env::temp_dir().join(format!("redcast-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        std::env::set_var("APPDATA", &dir);
+        let url = fake_phone();
+
+        let mut p = WinPlatform::new();
+        let mut st = p.initial_state();
+        let (ok, message) = p.probe_camera(&Secret(url.clone())).expect("probe answers");
+        assert!(ok, "the fake phone should answer: {message}");
+        assert!(message.contains("96x64"), "{message}");
+
+        let (id, label) = p
+            .add_camera(&mut st, "Test phone", &Secret(url.clone()))
+            .expect("adds");
+        assert_eq!(label, "Test phone");
+        assert!(st.cameras.iter().any(|c| c.id == id && c.kind == "network"));
+        // it was saved encrypted: the address is not in the file
+        let saved = std::fs::read_to_string(dir.join("RedCast").join("network_cameras.json"))
+            .expect("saved");
+        assert!(
+            saved.contains(&id) && !saved.contains("127.0.0.1"),
+            "{saved}"
+        );
+
+        st.video.camera = id.clone();
+        p.start_stream(&mut st).expect("starts");
+        let t = std::time::Instant::now();
+        let frame = loop {
+            if let Some(f) = p.frame(&st, 640, 0.0) {
+                break Some(f);
+            }
+            if t.elapsed() > Duration::from_secs(5) {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let f = frame.expect("the phone's picture reaches the output");
+        assert_eq!((f.width, f.height), (96, 64));
+        p.stop_stream(&mut st);
+
+        p.remove_camera(&mut st, &id).expect("removes");
+        assert!(!st.cameras.iter().any(|c| c.id == id));
+        // RTSP is refused with a reason, not accepted and left broken
+        let err = p
+            .add_camera(&mut st, "x", &Secret("rtsp://10.0.0.2/live".into()))
+            .expect_err("rtsp is not supported yet");
+        assert_eq!(err.code, ErrorCode::Unsupported);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

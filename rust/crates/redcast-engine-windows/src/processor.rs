@@ -2,7 +2,7 @@
 //! It runs on its own thread, always on the newest frame (frames that arrive while it is busy are skipped, never
 //! queued), and keeps nothing on disk.
 
-use crate::capture::Capture;
+use crate::capture::FrameSource;
 use crate::depth::{self, DepthMap, DepthWorker};
 use crate::effects::{self, BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
@@ -32,7 +32,7 @@ pub struct Processor {
 }
 
 impl Processor {
-    pub fn start(capture: Arc<Capture>, effects: Effects) -> Processor {
+    pub fn start(capture: Arc<dyn FrameSource>, effects: Effects) -> Processor {
         let shared = Arc::new(Shared::default());
         *shared.effects.write().unwrap_or_else(|p| p.into_inner()) = Some(effects);
         let s2 = shared.clone();
@@ -181,7 +181,7 @@ fn on_gpu(
     }
 }
 
-fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
+fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
     // one network per model kind, opened when first needed and kept
     let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
     // a model that failed is not retried until the stream restarts; another model is unaffected

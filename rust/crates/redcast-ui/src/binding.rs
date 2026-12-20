@@ -8,7 +8,7 @@
 
 use crate::AppWindow;
 use redcast_client::{Client, ConnectOptions, Event};
-use redcast_proto::msg::{Method, PreviewConfig, SetItem};
+use redcast_proto::msg::{Method, PreviewConfig, Secret, SetItem};
 use redcast_proto::state::EngineState;
 use serde_json::{json, Value};
 use slint::{
@@ -102,8 +102,10 @@ pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
             });
         });
     });
-    ui.on_add_source(|_| {
-        "Adding cameras from this window is not available with this engine yet.".into()
+    ui.on_add_source(|url| {
+        let mut answer = String::new();
+        with(|b| answer = b.add_source(url.as_str()));
+        answer.into()
     });
     // events come from the client thread; apply them on the UI thread
     std::thread::spawn(move || {
@@ -135,6 +137,39 @@ impl Binding {
         self.touched
             .get(name)
             .is_some_and(|t| t.elapsed() < TOUCH_GRACE)
+    }
+
+    /// The "Add a phone or network camera" dialog: check the address, then ask the engine to add it. The answer of
+    /// the engine (an unsupported kind of address, a full disk) comes back as a toast. Returns the error to show in
+    /// the dialog, or an empty string to close it.
+    fn add_source(&mut self, url: &str) -> String {
+        let url = url.trim();
+        let lower = url.to_ascii_lowercase();
+        if !["http://", "https://", "rtsp://", "rtsps://"]
+            .iter()
+            .any(|p| lower.starts_with(p))
+        {
+            return "The address must start with http:// (or https://). Your phone app shows it on its screen."
+                .into();
+        }
+        // a label without the address: it is shown in the camera list
+        let host = url
+            .split("://")
+            .nth(1)
+            .and_then(|r| r.split(['/', '?', '#']).next())
+            .and_then(|a| a.rsplit('@').next())
+            .and_then(|h| h.split(':').next())
+            .unwrap_or("");
+        let name = if host.is_empty() {
+            "Phone camera".to_string()
+        } else {
+            format!("Phone camera ({host})")
+        };
+        self.client.call(Method::CameraAdd {
+            name,
+            url: Secret(url.to_string()),
+        });
+        String::new()
     }
 
     fn on_event(&mut self, ev: Event) {

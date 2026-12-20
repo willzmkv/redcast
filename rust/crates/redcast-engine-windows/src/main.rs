@@ -18,11 +18,15 @@ mod matting;
 #[cfg(windows)]
 mod models;
 #[cfg(windows)]
+mod netcam;
+#[cfg(windows)]
 mod offline;
 #[cfg(windows)]
 mod platform;
 #[cfg(windows)]
 mod processor;
+#[cfg(windows)]
+mod secrets;
 #[cfg(windows)]
 mod settings;
 mod single;
