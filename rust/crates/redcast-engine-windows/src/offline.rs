@@ -8,7 +8,8 @@
 //! folder when done. Its job is to let a matte be judged by eye, on the same frames, model against model.
 
 use crate::capture::{self, Capture};
-use crate::effects::{Effects, Mode};
+use crate::depth::{self, DepthMap, DEPTH_SIZE};
+use crate::effects::{BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
 use crate::models::{self, Model};
@@ -202,9 +203,9 @@ pub fn compare(dir: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("frame_") && n.ends_with(".png"))
+            p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n.starts_with("frame_") && n.ends_with(".png") && !n.contains("sheet")
+            })
         })
         .collect();
     frames.sort();
@@ -214,11 +215,20 @@ pub fn compare(dir: &Path) -> Result<(), String> {
     let mut gpu = GpuPost::new()?;
     let (mut rvm, mut single) = (HashMap::new(), HashMap::new());
     let st = EngineState::config_defaults();
+    // the depth network, for the lens-blur sheet (skipped when its file is not there)
+    let mut depth_net = if models::exists(Model::Depth) {
+        Some(SingleMatter::new(Model::Depth)?)
+    } else {
+        println!("no depth model on disk: the lens-blur sheet is skipped");
+        None
+    };
+    let mut depth_version = 0u64;
     for path in &frames {
         let frame = load_png(path)?;
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
         let mut remove_cells = vec![half(&frame)];
         let mut blur_cells = vec![half(&frame)];
+        let mut quality_matte: Option<(Vec<f32>, Option<Vec<u8>>)> = None;
         // two full-size windows (the hair line and a shoulder) of every result, to judge the edge up close
         let (mut head_cells, mut shoulder_cells) = (
             vec![crop(&frame, 460, 150, 320, 240)],
@@ -228,6 +238,9 @@ pub fn compare(dir: &Path) -> Result<(), String> {
             let t = Instant::now();
             let (alpha, fgr) = matte(cfg, &frame, &mut rvm, &mut single)?;
             let ms = t.elapsed().as_secs_f64() * 1000.0;
+            if cfg.name == "rvm-quality" {
+                quality_matte = Some((alpha.clone(), fgr.clone()));
+            }
             for (mode, cells) in [
                 (Mode::Remove, &mut remove_cells),
                 (Mode::Blur, &mut blur_cells),
@@ -235,13 +248,14 @@ pub fn compare(dir: &Path) -> Result<(), String> {
                 let mut fx = Effects::from_state(&st, None);
                 fx.background = true;
                 fx.mode = mode;
+                fx.mirror = false;
                 fx.model = cfg.model;
                 fx.ratio = cfg.ratio;
                 fx.blur = 0.7;
                 fx.dim = 0.0;
                 fx.desaturate = 0.0;
                 fx.lens.enabled = false;
-                let out = gpu.process_with(&frame, Some(&alpha), fgr.as_deref(), &fx)?;
+                let out = gpu.process_with(&frame, Some(&alpha), fgr.as_deref(), &fx, None)?;
                 if mode == Mode::Remove {
                     head_cells.push(crop(&out, 460, 150, 320, 240));
                     shoulder_cells.push(crop(&out, 260, 430, 320, 240));
@@ -254,6 +268,67 @@ pub fn compare(dir: &Path) -> Result<(), String> {
             &dir.join(format!("{stem}_sheet_remove.png")),
             &sheet(&remove_cells, 3),
         )?;
+        // the same matte (RVM Quality) with the soft blur and with the lens blur at three strengths, and the depth map
+        if let (Some(net), Some((alpha, fgr))) = (depth_net.as_mut(), quality_matte.as_ref()) {
+            let (raw, iw, ih) =
+                net.raw(&frame.rgba, frame.width as usize, frame.height as usize)?;
+            if iw != DEPTH_SIZE || ih != DEPTH_SIZE {
+                return Err("unexpected depth map size".into());
+            }
+            let (near, _, _) = depth::normalise(&raw);
+            depth_version += 1;
+            let map = DepthMap {
+                size: DEPTH_SIZE,
+                near,
+                version: depth_version,
+            };
+            let focus =
+                depth::focus_depth(&map, alpha, frame.width as usize, frame.height as usize);
+            println!("{stem} focus depth {focus:?}");
+            let mut cells = vec![half(&frame)];
+            let mut grey = frame.clone();
+            for y in 0..frame.height as usize {
+                for x in 0..frame.width as usize {
+                    let v = (map.near[(y * DEPTH_SIZE / frame.height as usize) * DEPTH_SIZE
+                        + x * DEPTH_SIZE / frame.width as usize]
+                        * 255.0) as u8;
+                    let o = (y * frame.width as usize + x) * 4;
+                    grey.rgba[o] = v;
+                    grey.rgba[o + 1] = v;
+                    grey.rgba[o + 2] = v;
+                }
+            }
+            for (kind, blur) in [
+                (BlurKind::Gaussian, 0.7),
+                (BlurKind::Lens, 0.4),
+                (BlurKind::Lens, 0.7),
+                (BlurKind::Lens, 1.0),
+            ] {
+                let mut fx = Effects::from_state(&st, None);
+                fx.background = true;
+                fx.mode = Mode::Blur;
+                fx.kind = kind;
+                fx.mirror = false;
+                fx.model = Model::ResNet50;
+                fx.blur = blur;
+                fx.dim = 0.0;
+                fx.desaturate = 0.0;
+                fx.lens.enabled = false;
+                let out = gpu.process_with(
+                    &frame,
+                    Some(alpha),
+                    fgr.as_deref(),
+                    &fx,
+                    focus.map(|f| (&map, f)),
+                )?;
+                cells.push(half(&out));
+            }
+            cells.push(half(&grey));
+            save_png(
+                &dir.join(format!("{stem}_sheet_lensblur.png")),
+                &sheet(&cells, 3),
+            )?;
+        }
         let mut detail = head_cells;
         detail.extend(shoulder_cells);
         save_png(

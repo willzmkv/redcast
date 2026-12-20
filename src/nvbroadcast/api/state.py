@@ -108,7 +108,7 @@ def read_state(app, rt: Runtime, cameras) -> dict:
             "quality": {"mode": mode_of(cfg), "preset": v.quality_preset, "precision": v.ai_precision},
             "background": {
                 "enabled": bool(v.background_removal), "mode": v.background_mode, "image": v.background_image,
-                "blur_intensity": _f(v.blur_intensity), "blur_dim": _f(v.blur_dim), "blur_desaturate": _f(v.blur_desaturate),
+                "blur_intensity": _f(v.blur_intensity), "blur_dim": _f(v.blur_dim), "blur_desaturate": _f(v.blur_desaturate), "blur_kind": "gaussian",
                 "edge": {
                     "dilate_size": int(v.edge.dilate_size), "blur_size": int(v.edge.blur_size),
                     "sigmoid_strength": _f(v.edge.sigmoid_strength), "sigmoid_midpoint": _f(v.edge.sigmoid_midpoint),

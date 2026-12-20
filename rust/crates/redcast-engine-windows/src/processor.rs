@@ -3,7 +3,8 @@
 //! queued), and keeps nothing on disk.
 
 use crate::capture::Capture;
-use crate::effects::{self, Effects};
+use crate::depth::{self, DepthMap, DepthWorker};
+use crate::effects::{self, BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
 use crate::models::{self, Model};
@@ -163,8 +164,12 @@ fn on_gpu(
     alpha: Option<&[f32]>,
     fg: Option<&[u8]>,
     fx: &Effects,
+    depth: Option<(&DepthMap, f32)>,
 ) -> Option<Frame> {
-    match gpu.as_mut().map(|g| g.process_with(frame, alpha, fg, fx)) {
+    match gpu
+        .as_mut()
+        .map(|g| g.process_with(frame, alpha, fg, fx, depth))
+    {
         Some(Ok(o)) => Some(o), // refined, composed, mirrored and lens-corrected
         Some(Err(e)) => {
             *gpu = None;
@@ -185,6 +190,9 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
     let mut single: Option<(Model, SingleWorker)> = None;
     // the single-frame model that runs in step with the camera
     let mut fast_single: Option<(Model, SingleMatter)> = None;
+    // distance of everything in the room, for the lens blur, and the distance of the person (the focus)
+    let mut depth_worker: Option<DepthWorker> = None;
+    let mut focus: Option<f32> = None;
     let mut gpu: Option<GpuPost> = None;
     let mut gpu_failed = false;
     let mut seen = 0u64;
@@ -329,6 +337,29 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 sh.frames.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
+            // the lens blur: the distance of everything in the room, refreshed a few times a second on its own thread
+            let mut depth_arg: Option<(Arc<DepthMap>, f32)> = None;
+            if fx.mode == Mode::Blur
+                && fx.kind == BlurKind::Lens
+                && models::exists(Model::Depth)
+                && !failed.contains(&Model::Depth)
+            {
+                let worker = depth_worker.get_or_insert_with(DepthWorker::start);
+                worker.submit(frame.clone());
+                if let Some(e) = worker.take_error() {
+                    failed.insert(Model::Depth);
+                    depth_worker = None;
+                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                } else if let Some(map) = worker.latest() {
+                    if let Some(f) = depth::focus_depth(&map, &alpha, w, h) {
+                        focus = Some(focus.map_or(f, |p| 0.9 * p + 0.1 * f));
+                    }
+                    depth_arg = focus.map(|f| (map, f));
+                }
+            } else {
+                depth_worker = None;
+                focus = None;
+            }
             ensure_gpu(&mut gpu, &mut gpu_failed);
             match on_gpu(
                 &mut gpu,
@@ -337,6 +368,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
                 Some(&alpha),
                 fgr.as_deref(),
                 &fx,
+                depth_arg.as_ref().map(|(m, f)| (&**m, *f)),
             ) {
                 Some(o) => (o, true),
                 None => {
@@ -354,7 +386,7 @@ fn run(capture: Arc<Capture>, sh: Arc<Shared>) {
             }
         } else if fx.needs_lens() {
             ensure_gpu(&mut gpu, &mut gpu_failed);
-            match on_gpu(&mut gpu, &mut gpu_failed, &frame, None, None, &fx) {
+            match on_gpu(&mut gpu, &mut gpu_failed, &frame, None, None, &fx, None) {
                 Some(o) => (o, true),
                 None => (effects::lens(&frame, &fx.lens), false),
             }

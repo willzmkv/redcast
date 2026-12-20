@@ -6,6 +6,15 @@ use redcast_proto::state::EngineState;
 use redcast_server::Frame;
 use std::sync::Arc;
 
+/// How the room is blurred in `Mode::Blur`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlurKind {
+    /// one soft blur for the whole room
+    Gaussian,
+    /// blur grows with distance from you, with disc-shaped bokeh (needs the depth model)
+    Lens,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Blur,
@@ -87,6 +96,7 @@ pub struct Effects {
     /// RVM `downsample_ratio`: lower is faster and coarser
     pub ratio: f32,
     pub image: Option<Arc<Image>>,
+    pub kind: BlurKind,
 }
 
 impl Effects {
@@ -132,6 +142,11 @@ impl Effects {
             model,
             ratio,
             image,
+            kind: if bg.blur_kind == "lens" {
+                BlurKind::Lens
+            } else {
+                BlurKind::Gaussian
+            },
         }
     }
 
@@ -334,6 +349,12 @@ fn blurred_background(
     }
     (out, sw, sh)
 }
+
+/// Largest circle of confusion of the lens blur, in pixels of a 720p picture, at blur strength 100%.
+pub(crate) const LENS_MAX_RADIUS: f32 = 44.0;
+
+/// How much brighter than their neighbours the highlights count in the lens blur (they bloom into discs).
+pub(crate) const LENS_HIGHLIGHT_GAIN: f32 = 2.0;
 
 /// How dark the strongest Dim makes the blurred background (the original app darkens by `dim * 0.6`).
 pub(crate) const DIM_SCALE: f32 = 0.6;

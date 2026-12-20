@@ -108,6 +108,7 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
                     "mode": "blur|replace|remove",     // rw
                     "image": "",                       // background.image
                     "blur_intensity": 0.7, "blur_dim": 0.0, "blur_desaturate": 0.0,   // rw 0..1
+                    "blur_kind": "gaussian|lens",      // rw; lens = blur grows with distance (needs a depth model; engines may refuse it with `unsupported`)
                     "edge": { "dilate_size": 3, "blur_size": 5, "sigmoid_strength": 14.0, "sigmoid_midpoint": 0.45 },
                     "edge_refine": true },                                              // rw
     "auto_frame": { "enabled": false, "zoom": 1.5, "mode": "center|stable" },
@@ -236,6 +237,7 @@ Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._a
 | `/video/background/blur_intensity` | f 0-1 | `video.blur_intensity` | `set_blur_intensity` |
 | `/video/background/blur_dim` | f 0-1 | `video.blur_dim` | `set_blur_dim` |
 | `/video/background/blur_desaturate` | f 0-1 | `video.blur_desaturate` | `set_blur_desaturate` |
+| `/video/background/blur_kind` | e gaussian, lens | `video.blur_kind` | `set_blur_kind` |
 | `/video/background/edge/dilate_size` | i 0-15 | `video.edge.dilate_size` | `set_edge_param("dilate_size")` |
 | `/video/background/edge/blur_size` | i 1-25 | `video.edge.blur_size` | `set_edge_param("blur_size")` |
 | `/video/background/edge/sigmoid_strength` | f 1-40 | `video.edge.sigmoid_strength` | `set_edge_param(...)` |

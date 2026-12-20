@@ -8,6 +8,8 @@
 #[cfg(windows)]
 mod capture;
 #[cfg(windows)]
+mod depth;
+#[cfg(windows)]
 mod effects;
 #[cfg(windows)]
 mod gpu;

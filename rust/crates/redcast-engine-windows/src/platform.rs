@@ -33,9 +33,9 @@ enum Download {
 }
 
 /// One entry per model of `Model::ALL`.
-type Downloads = Arc<Mutex<[Download; 4]>>;
+type Downloads = Arc<Mutex<[Download; 5]>>;
 
-fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 4]> {
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 5]> {
     d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -46,6 +46,8 @@ pub struct WinPlatform {
     downloads: Downloads,
     /// the single-frame model chosen in /video/model (IS-Net, MODNet), fetched when first chosen
     selected: Option<Model>,
+    /// the lens blur is chosen: the depth model is needed too
+    depth_wanted: bool,
     reported_failure: bool,
     image: Option<(String, Arc<Image>)>,
     log: VecDeque<String>,
@@ -127,8 +129,10 @@ impl WinPlatform {
                 Download::Idle,
                 Download::Idle,
                 Download::Idle,
+                Download::Idle,
             ])),
             selected: None,
+            depth_wanted: false,
             reported_failure: false,
             image: None,
             log: VecDeque::new(),
@@ -168,12 +172,21 @@ impl WinPlatform {
         if let Some(m) = self.selected {
             w.extend(Model::ALL.iter().position(|x| *x == m));
         }
+        if self.depth_wanted {
+            w.extend(Model::ALL.iter().position(|x| *x == Model::Depth));
+        }
         w
     }
 
     fn all_models_ready(&self) -> bool {
         let d = lock(&self.downloads);
         self.wanted().iter().all(|i| d[*i] == Download::Done)
+    }
+
+    /// `/video/background/blur_kind` changed (or was loaded): the lens blur needs the depth model.
+    fn want_depth(&mut self, kind: &str) {
+        self.depth_wanted = kind == "lens";
+        self.start_download();
     }
 
     /// `/video/model` changed (or was loaded): remember it and fetch its file if it is missing.
@@ -346,6 +359,7 @@ impl Platform for WinPlatform {
             st.video.model = "rvm".into();
         }
         self.want(&st.video.model.clone());
+        self.want_depth(&st.video.background.blur_kind.clone());
         // DirectML compiles nothing ahead of time; the only thing to prepare is the model files
         let done = self.all_models_ready();
         st.engine.ready = done;
@@ -400,6 +414,9 @@ impl Platform for WinPlatform {
         settings::save(state);
         if changed.iter().any(|p| p == "/video/model") {
             self.want(&state.video.model);
+        }
+        if changed.iter().any(|p| p == "/video/background/blur_kind") {
+            self.want_depth(&state.video.background.blur_kind);
         }
         let restart = changed.iter().any(|p| {
             matches!(

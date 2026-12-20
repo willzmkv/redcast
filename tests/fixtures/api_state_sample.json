@@ -137,7 +137,7 @@
       }
     ],
     "name": "redcast-engine-py",
-    "platform": "linux",
+    "platform": "win32",
     "ready": true,
     "version": "test"
   },
@@ -197,6 +197,7 @@
       "blur_desaturate": 0.0,
       "blur_dim": 0.0,
       "blur_intensity": 0.7,
+      "blur_kind": "gaussian",
       "edge": {
         "blur_size": 5,
         "dilate_size": 3,

@@ -135,6 +135,16 @@
     "type": "float"
   },
   {
+    "config_key": "video.blur_kind",
+    "path": "/video/background/blur_kind",
+    "setter": "set_blur_kind",
+    "type": "enum",
+    "values": [
+      "gaussian",
+      "lens"
+    ]
+  },
+  {
     "config_key": "video.edge.dilate_size",
     "max": 15,
     "min": 0,

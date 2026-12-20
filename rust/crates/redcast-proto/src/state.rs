@@ -129,6 +129,8 @@ model!(
         pub blur_intensity: f64,
         pub blur_dim: f64,
         pub blur_desaturate: f64,
+        /// `gaussian` (one soft blur for the whole room) or `lens` (blur grows with distance, disc-shaped bokeh)
+        pub blur_kind: String,
         pub edge: Edge,
         pub edge_refine: bool,
     }
@@ -315,6 +317,7 @@ impl EngineState {
                 "quality": { "mode": "quality", "preset": "quality", "precision": "fp16" },
                 "background": { "enabled": false, "mode": "blur", "image": "",
                                 "blur_intensity": 0.7, "blur_dim": 0.0, "blur_desaturate": 0.0,
+                                "blur_kind": "gaussian",
                                 "edge": { "dilate_size": 3, "blur_size": 5, "sigmoid_strength": 14.0, "sigmoid_midpoint": 0.45 },
                                 "edge_refine": true },
                 "auto_frame": { "enabled": false, "zoom": 1.5, "mode": "center" },

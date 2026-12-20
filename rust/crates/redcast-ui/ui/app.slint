@@ -449,6 +449,7 @@ export component AppWindow inherits Window {
     in-out property <int> bg-mode: 0;
     in-out property <int> quality: 0;
     in-out property <int> model: 0;
+    in-out property <int> blur-kind: 0;
     in-out property <int> lens-look: 1;
     in-out property <float> blur: 70;
     in-out property <float> soft: 9;
@@ -496,6 +497,7 @@ export component AppWindow inherits Window {
     changed bg-mode => { root.ui-changed("bg-mode"); }
     changed quality => { root.ui-changed("quality"); }
     changed model => { root.ui-changed("model"); }
+    changed blur-kind => { root.ui-changed("blur-kind"); }
     changed lens-on => { root.ui-changed("lens-on"); }
     changed lens-look => { root.ui-changed("lens-look"); }
     changed frame-on => { root.ui-changed("frame-on"); }
@@ -729,7 +731,8 @@ export component AppWindow inherits Window {
                         Rectangle { height: 8px; }
                         SectionTitle { text: "BACKGROUND"; }
                         Seg { options: ["Blur", "Replace", "Remove"]; tips: ["Softens the room behind you. The matte follows your outline.", "Swaps the room for a picture. Needs a clean matte around hair and shoulders.", "Cuts you out so the background becomes transparent or a flat colour."]; costs: ["", "", ""]; current <=> root.bg-mode; }
-                        Ruler { title: "Blur strength"; value <=> root.blur; shown: Math.round(root.blur) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Blur strength"; help-body: "Sets how many pixels the background is softened. Large values are computed at quarter resolution, so they cost less than they look."; }
+                        if root.bg-mode == 0: Seg { options: ["Soft", "Lens"]; tips: ["One even blur for the whole room, like a frosted pane. The lightest.", "Blur that grows with distance from you, with round bokeh around bright spots, like a camera lens: the chair behind you stays softer than the far wall."]; costs: ["Under 1 ms.", "About 3 ms per frame, plus a depth estimate a few times a second on its own thread. Downloads a 99 MB depth model the first time."]; current <=> root.blur-kind; }
+                        if root.bg-mode == 0: Ruler { title: "Blur strength"; value <=> root.blur; shown: Math.round(root.blur) + "%"; lo: "0%"; mid: "50%"; hi: "100%"; help-title: "Blur strength"; help-body: "Sets how many pixels the background is softened. Large values are computed at quarter resolution, so they cost less than they look."; }
                         if root.bg-mode == 1: HorizontalLayout {
                             spacing: 10px;
                             Btn { height: 34px; text: "Choose picture..."; clicked => { root.pick-image(); } help-title: "Background picture"; help-body: "Pick a PNG, JPG or WebP. It is scaled to cover the frame and centred, never stretched."; help-cost: "Free: the picture is kept on the GPU."; }

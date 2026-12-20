@@ -223,8 +223,13 @@ impl SingleMatter {
         })
     }
 
-    /// The person (or object) matte of one RGBA frame: `w * h` values in 0..1.
-    pub fn matte(&mut self, rgba: &[u8], w: usize, h: usize) -> Result<Vec<f32>, String> {
+    /// The raw output of the network for one RGBA frame, at the network's own size: (values, width, height).
+    pub fn raw(
+        &mut self,
+        rgba: &[u8],
+        w: usize,
+        h: usize,
+    ) -> Result<(Vec<f32>, usize, usize), String> {
         let (iw, ih) = self.model.input_size(w, h);
         self.buf.resize(3 * iw * ih, 0.0);
         to_input(
@@ -250,7 +255,12 @@ impl SingleMatter {
         if data.len() != iw * ih {
             return Err(format!("the matte has shape {shape:?}, expected {iw}x{ih}"));
         }
-        let mut alpha = data.to_vec();
+        Ok((data.to_vec(), iw, ih))
+    }
+
+    /// The person (or object) matte of one RGBA frame: `w * h` values in 0..1.
+    pub fn matte(&mut self, rgba: &[u8], w: usize, h: usize) -> Result<Vec<f32>, String> {
+        let (mut alpha, iw, ih) = self.raw(rgba, w, h)?;
         to_probability(&mut alpha);
         let mut alpha = to_frame_size(&alpha, iw, ih, w, h);
         if let Some(prev) = self.prev.as_ref().filter(|p| p.len() == alpha.len()) {

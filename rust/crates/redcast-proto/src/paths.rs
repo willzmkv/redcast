@@ -126,6 +126,12 @@ pub static SETTABLE: &[PathSpec] = &[
         "set_blur_desaturate",
     ),
     r(
+        "/video/background/blur_kind",
+        Enum(&["gaussian", "lens"]),
+        "video.blur_kind",
+        "set_blur_kind",
+    ),
+    r(
         "/video/background/edge/dilate_size",
         Int(0, 15),
         "video.edge.dilate_size",

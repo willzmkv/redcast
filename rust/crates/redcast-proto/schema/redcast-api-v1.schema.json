@@ -174,6 +174,11 @@
             "format": "double",
             "type": "number"
           },
+          "blur_kind": {
+            "default": "",
+            "description": "`gaussian` (one soft blur for the whole room) or `lens` (blur grows with distance, disc-shaped bokeh)",
+            "type": "string"
+          },
           "edge": {
             "$ref": "#/$defs/Edge",
             "default": {
@@ -709,6 +714,7 @@
               "blur_desaturate": 0.0,
               "blur_dim": 0.0,
               "blur_intensity": 0.0,
+              "blur_kind": "",
               "edge": {
                 "blur_size": 0,
                 "dilate_size": 0,
@@ -998,6 +1004,7 @@
             "blur_desaturate": 0.0,
             "blur_dim": 0.0,
             "blur_intensity": 0.0,
+            "blur_kind": "",
             "edge": {
               "blur_size": 0,
               "dilate_size": 0,
@@ -1402,6 +1409,16 @@
       "path": "/video/background/blur_desaturate",
       "setter": "set_blur_desaturate",
       "type": "float"
+    },
+    {
+      "config_key": "video.blur_kind",
+      "path": "/video/background/blur_kind",
+      "setter": "set_blur_kind",
+      "type": "enum",
+      "values": [
+        "gaussian",
+        "lens"
+      ]
     },
     {
       "config_key": "video.edge.dilate_size",

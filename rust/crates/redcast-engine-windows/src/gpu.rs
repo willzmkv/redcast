@@ -2,7 +2,8 @@
 //! shaders. The CPU versions in `effects.rs` are the reference; the tests here run both on the same input and require
 //! the pictures to agree.
 
-use crate::effects::{self, Effects, Mode};
+use crate::depth::{DepthMap, DEPTH_SIZE};
+use crate::effects::{self, BlurKind, Effects, Mode};
 use redcast_server::Frame;
 use std::sync::Arc;
 
@@ -15,6 +16,8 @@ struct Params {
   e: vec4<f32>,   // keep (1 - dim), desaturate, use fgimg (1 = yes), sharp background (blur 0)
   f: vec4<f32>,   // lens k1, k2, zoom, half diagonal
   g: vec4<f32>,   // lens vignette (already x 0.45), sharpen amount, background blur radius fraction, blur fade-in (0..1)
+  h: vec4<f32>,   // lens blur: on (1), focus depth, largest radius in pixels, highlight gain
+  i: vec4<u32>,   // lens blur: depth map side, half-resolution width, half-resolution height, 0
 };
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read_write> frame: array<u32>;
@@ -24,6 +27,8 @@ struct Params {
 @group(0) @binding(5) var<storage, read_write> small_b: array<vec4<f32>>;
 @group(0) @binding(6) var<storage, read_write> image: array<u32>;
 @group(0) @binding(7) var<storage, read_write> outp: array<u32>;
+@group(0) @binding(9) var<storage, read_write> depth: array<f32>;       // 0 far .. 1 near, square
+@group(0) @binding(10) var<storage, read_write> bokeh: array<vec4<f32>>; // lens blur result at half resolution
 @group(0) @binding(8) var<storage, read_write> fgimg: array<u32>;   // the person's colour at the edge (when e.z = 1)
 
 fn unpack(p: u32) -> vec3<f32> {
@@ -139,6 +144,65 @@ fn sblur_v(@builtin(global_invocation_id) g: vec3<u32>) {
   small_a[g.y * sw + g.x] = s / (f32(2 * r + 1) + 2.0 * fr);
 }
 
+// ---- lens blur: the blur grows with the distance from the focus plane, with disc-shaped bokeh ----
+
+fn depth_at(px: vec2<f32>) -> f32 {
+  let n = P.i.x;
+  let size = f32(n);
+  let u = clamp(px.x / f32(P.a.x) * size - 0.5, 0.0, size - 1.0);
+  let v = clamp(px.y / f32(P.a.y) * size - 0.5, 0.0, size - 1.0);
+  let x0 = u32(floor(u)); let y0 = u32(floor(v));
+  let x1 = min(x0 + 1u, n - 1u); let y1 = min(y0 + 1u, n - 1u);
+  let fx = u - floor(u); let fy = v - floor(v);
+  let top = depth[y0 * n + x0] * (1.0 - fx) + depth[y0 * n + x1] * fx;
+  let bot = depth[y1 * n + x0] * (1.0 - fx) + depth[y1 * n + x1] * fx;
+  return top * (1.0 - fy) + bot * fy;
+}
+
+// radius of the circle of confusion, in full-size pixels, for something at depth d
+fn coc_of(d: f32) -> f32 {
+  return clamp(abs(P.h.y - d) / 0.4, 0.0, 1.0) * P.h.z;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn lens_bokeh(@builtin(global_invocation_id) g: vec3<u32>) {
+  let w = P.a.x; let h = P.a.y;
+  let hw = P.i.y; let hh = P.i.z;
+  if (g.x >= hw || g.y >= hh) { return; }
+  let p = vec2<f32>(f32(g.x * 2u) + 1.0, f32(g.y * 2u) + 1.0);
+  let own_i = min(u32(p.y), h - 1u) * w + min(u32(p.x), w - 1u);
+  let own = unpack(frame[own_i]);
+  let r = coc_of(depth_at(p));
+  var acc = vec4<f32>(0.0);
+  // every pixel turns the sample pattern by its own angle, so the few samples scatter as fine noise instead of a grid
+  let spin = 6.2831853 * fract(52.9829189 * fract(dot(vec2<f32>(g.xy), vec2<f32>(0.06711056, 0.00583715))));
+  for (var k = 0u; k < 96u; k = k + 1u) {
+    let rr = sqrt((f32(k) + 0.5) / 96.0);
+    let th = f32(k) * 2.3999632 + spin;
+    let off = vec2<f32>(cos(th), sin(th)) * rr * r;
+    let sp = p + off;
+    let sx = u32(clamp(sp.x, 0.0, f32(w) - 1.0));
+    let sy = u32(clamp(sp.y, 0.0, f32(h) - 1.0));
+    let si = sy * w + sx;
+    let t = 1.0 - alpha_a[si];
+    let bgw = t * t;                              // the person never lends colour to the blur
+    let sc = unpack(frame[si]);
+    let dist = length(off);
+    // a sample only reaches this pixel if its own circle of confusion is wide enough: something sharp and close
+    // does not smear over what is behind it
+    let cover = clamp((coc_of(depth_at(sp)) - dist) / 1.5 + 1.0, 0.0, 1.0);
+    let luma = 0.2126 * sc.r + 0.7152 * sc.g + 0.0722 * sc.b;
+    let bright = 1.0 + P.h.w * max(0.0, luma - 190.0) / 65.0;   // highlights bloom into discs, as in a lens
+    let wt = bgw * cover * bright;
+    acc = acc + vec4<f32>(sc * wt, wt);
+  }
+  if (acc.a < 1e-4) {
+    bokeh[g.y * hw + g.x] = vec4<f32>(own, 0.0);
+  } else {
+    bokeh[g.y * hw + g.x] = vec4<f32>(acc.rgb / acc.a, 1.0);
+  }
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   let w = P.a.x; let h = P.a.y; let sw = P.a.z; let sh = P.a.w;
@@ -150,7 +214,23 @@ fn composite(@builtin(global_invocation_id) g: vec3<u32>) {
   var rgb = fg;
   if (a < 0.999) {
     var bg = vec3<f32>(0.0);
-    if (P.b.x == 0u && P.e.w > 0.5) {
+    if (P.b.x == 0u && P.h.x > 0.5) {
+      // lens blur: bilinear from the half-resolution result
+      let hw = P.i.y; let hh = P.i.z;
+      let fx = clamp((f32(sx) + 0.5) / 2.0 - 0.5, 0.0, f32(hw - 1u));
+      let fy = clamp((f32(g.y) + 0.5) / 2.0 - 0.5, 0.0, f32(hh - 1u));
+      let x0 = u32(floor(fx)); let y0 = u32(floor(fy));
+      let x1 = min(x0 + 1u, hw - 1u); let y1 = min(y0 + 1u, hh - 1u);
+      let wx = fx - f32(x0); let wy = fy - f32(y0);
+      let top = bokeh[y0 * hw + x0].rgb * (1.0 - wx) + bokeh[y0 * hw + x1].rgb * wx;
+      let bot = bokeh[y1 * hw + x0].rgb * (1.0 - wx) + bokeh[y1 * hw + x1].rgb * wx;
+      let blurred = top * (1.0 - wy) + bot * wy;
+      // the result is half size: where the blur is small the full-size pixel keeps the detail (what is at the focus stays sharp)
+      let r = coc_of(depth_at(vec2<f32>(f32(sx) + 0.5, f32(g.y) + 0.5)));
+      let c = mix(fg, blurred, clamp(r / 3.0, 0.0, 1.0));
+      let luma = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+      bg = (c + (vec3<f32>(luma) - c) * P.e.y) * P.e.x;
+    } else if (P.b.x == 0u && P.e.w > 0.5) {
       let luma = 0.2126 * fg.r + 0.7152 * fg.g + 0.0722 * fg.b;
       bg = (fg + (vec3<f32>(luma) - fg) * P.e.y) * P.e.x;   // blur strength 0: the room as it is
     } else if (P.b.x == 0u) {
@@ -232,7 +312,8 @@ fn lens_sharpen(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 "#;
 
-const ENTRY_POINTS: [&str; 11] = [
+const ENTRY_POINTS: [&str; 12] = [
+    "lens_bokeh",
     "sigmoid",
     "dilate_h",
     "dilate_v",
@@ -259,6 +340,9 @@ struct Resources {
     image: wgpu::Buffer,
     out: wgpu::Buffer,
     fg: wgpu::Buffer,
+    depth: wgpu::Buffer,
+    hw: u32,
+    hh: u32,
     staging: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
 }
@@ -270,6 +354,8 @@ pub struct GpuPost {
     pipelines: Vec<(&'static str, wgpu::ComputePipeline)>,
     res: Option<Resources>,
     image_ptr: usize,
+    /// version of the depth map the GPU holds
+    depth_version: u64,
     pub adapter: String,
 }
 
@@ -291,9 +377,20 @@ impl GpuPost {
         }))
         .map_err(|e| format!("no GPU adapter: {e}"))?;
         let name = adapter.get_info().name;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .map_err(|e| format!("GPU device: {e}"))?;
+        let (device, queue) = pollster::block_on(
+            adapter.request_device(&wgpu::DeviceDescriptor {
+                // the post pass binds ten storage buffers; the default limit is eight
+                required_limits: wgpu::Limits {
+                    max_storage_buffers_per_shader_stage: adapter
+                        .limits()
+                        .max_storage_buffers_per_shader_stage
+                        .min(12),
+                    ..wgpu::Limits::default()
+                },
+                ..Default::default()
+            }),
+        )
+        .map_err(|e| format!("GPU device: {e}"))?;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("redcast post"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -318,7 +415,7 @@ impl GpuPost {
             },
             count: None,
         }];
-        entries.extend((1..=8).map(storage));
+        entries.extend((1..=10).map(storage));
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("post bindings"),
             entries: &entries,
@@ -349,6 +446,7 @@ impl GpuPost {
             pipelines,
             res: None,
             image_ptr: 0,
+            depth_version: 0,
             adapter: name,
         })
     }
@@ -364,7 +462,7 @@ impl GpuPost {
         let params = buf(
             d,
             "params",
-            112,
+            144,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let frame = buf(d, "frame", px * 4, st | wgpu::BufferUsages::COPY_DST);
@@ -375,6 +473,14 @@ impl GpuPost {
         let image = buf(d, "image", px * 4, st | wgpu::BufferUsages::COPY_DST);
         let out = buf(d, "out", px * 4, st | wgpu::BufferUsages::COPY_SRC);
         let fg = buf(d, "foreground", px * 4, st | wgpu::BufferUsages::COPY_DST);
+        let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
+        let depth = buf(
+            d,
+            "depth",
+            (DEPTH_SIZE * DEPTH_SIZE * 4) as u64,
+            st | wgpu::BufferUsages::COPY_DST,
+        );
+        let bokeh = buf(d, "bokeh", (hw * hh) as u64 * 16, st);
         let staging = buf(
             d,
             "staging",
@@ -382,7 +488,8 @@ impl GpuPost {
             wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         );
         let all = [
-            &params, &frame, &alpha_a, &alpha_b, &small_a, &small_b, &image, &out, &fg,
+            &params, &frame, &alpha_a, &alpha_b, &small_a, &small_b, &image, &out, &fg, &depth,
+            &bokeh,
         ];
         let entries: Vec<wgpu::BindGroupEntry> = all
             .iter()
@@ -408,10 +515,14 @@ impl GpuPost {
             image,
             out,
             fg,
+            depth,
+            hw,
+            hh,
             staging,
             bind_group,
         });
         self.image_ptr = 0;
+        self.depth_version = 0;
     }
 
     /// Refine the matte, build the background, compose and (if asked) mirror: the GPU equivalent of
@@ -423,7 +534,7 @@ impl GpuPost {
         alpha: Option<&[f32]>,
         fx: &Effects,
     ) -> Result<Frame, String> {
-        self.process_with(frame, alpha, None, fx)
+        self.process_with(frame, alpha, None, fx, None)
     }
 
     /// [`process`](Self::process) with the network's foreground colour (RGBA8) for the person at the edge.
@@ -433,9 +544,18 @@ impl GpuPost {
         alpha: Option<&[f32]>,
         fg: Option<&[u8]>,
         fx: &Effects,
+        depth: Option<(&DepthMap, f32)>,
     ) -> Result<Frame, String> {
         let (w, h) = (frame.width, frame.height);
         self.ensure(w, h);
+        if let Some((map, _)) = depth {
+            if self.depth_version != map.version {
+                let res = self.res.as_ref().expect("resources");
+                self.queue
+                    .write_buffer(&res.depth, 0, bytemuck::cast_slice(&map.near));
+                self.depth_version = map.version;
+            }
+        }
         let image = match (&fx.mode, &fx.image) {
             (Mode::Replace, Some(img)) => Some(img.clone()),
             _ => None,
@@ -471,10 +591,14 @@ impl GpuPost {
         };
         let no_matte = alpha.is_none();
         let sharp = mode == 0 && fx.blur <= 0.0;
+        // the lens blur needs a depth map and a matte; until then the soft blur stands in
+        let lens_blur =
+            mode == 0 && !no_matte && !sharp && fx.kind == BlurKind::Lens && depth.is_some();
+        let focus = depth.map(|(_, f)| f).unwrap_or(0.5);
         let lens_on = fx.lens.active();
         let (k1, k2, z) = fx.lens.coefficients();
         let half_diag = ((w * w + h * h) as f32).sqrt() / 2.0;
-        let mut p: Vec<u8> = Vec::with_capacity(112);
+        let mut p: Vec<u8> = Vec::with_capacity(144);
         for v in [
             w,
             h,
@@ -508,7 +632,15 @@ impl GpuPost {
             fx.lens.sharpen,
             sblur_frac,
             effects::soft_start(fx.blur),
+            // lens blur: on, focus depth, largest radius in pixels, highlight gain
+            lens_blur as u32 as f32,
+            focus,
+            fx.blur * effects::LENS_MAX_RADIUS,
+            effects::LENS_HIGHLIGHT_GAIN,
         ] {
+            p.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in [DEPTH_SIZE as u32, r.hw, r.hh, 0u32] {
             p.extend_from_slice(&v.to_le_bytes());
         }
         self.queue.write_buffer(&r.params, 0, &p);
@@ -531,7 +663,9 @@ impl GpuPost {
                 order.extend(["blur_h", "blur_v"]);
             }
         }
-        if mode == 0 && !no_matte && !sharp {
+        if lens_blur {
+            order.push("lens_bokeh");
+        } else if mode == 0 && !no_matte && !sharp {
             order.push("downscale");
             for _ in 0..3 {
                 order.extend(["sblur_h", "sblur_v"]);
@@ -557,7 +691,11 @@ impl GpuPost {
                     .1;
                 pass.set_pipeline(pipe);
                 let small = matches!(name, "downscale" | "sblur_h" | "sblur_v");
-                let (gw, gh) = if small { (r.sw, r.sh) } else { (w, h) };
+                let (gw, gh) = match name {
+                    "lens_bokeh" => (r.hw, r.hh),
+                    _ if small => (r.sw, r.sh),
+                    _ => (w, h),
+                };
                 pass.dispatch_workgroups(gw.div_ceil(8), gh.div_ceil(8), 1);
             }
         }
@@ -767,6 +905,77 @@ mod tests {
     }
 
     #[test]
+    fn the_lens_blur_softens_what_is_far_and_keeps_what_is_at_the_focus_sharp() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (320u32, 180u32);
+        // vertical stripes everywhere; nobody in the picture (alpha 0), so the whole frame is "room"
+        let mut rgba = vec![255u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if (x / 3) % 2 == 0 { 230u8 } else { 25u8 };
+                let o = ((y * w + x) * 4) as usize;
+                rgba[o] = v;
+                rgba[o + 1] = v;
+                rgba[o + 2] = v;
+            }
+        }
+        let frame = Frame {
+            width: w,
+            height: h,
+            rgba,
+        };
+        let alpha = vec![0.0f32; (w * h) as usize];
+        // depth: the left half is at the focus (0.8), the right half is far (0.1)
+        let n = DEPTH_SIZE;
+        let near: Vec<f32> = (0..n * n)
+            .map(|i| if (i % n) < n / 2 { 0.8 } else { 0.1 })
+            .collect();
+        let map = DepthMap {
+            size: n,
+            near,
+            version: 1,
+        };
+        let mut fx = effects_for(Mode::Blur, false);
+        fx.kind = BlurKind::Lens;
+        fx.blur = 0.8;
+        fx.dim = 0.0;
+        fx.desaturate = 0.0;
+        let out = gpu
+            .process_with(&frame, Some(&alpha), None, &fx, Some((&map, 0.8)))
+            .expect("gpu runs");
+        // how much of the stripe contrast is left on each side (mean absolute step between neighbours)
+        let contrast = |x0: u32, x1: u32| {
+            let mut s = 0.0f64;
+            let mut k = 0u32;
+            for y in 20..h - 20 {
+                for x in x0..x1 {
+                    let a = out.rgba[((y * w + x) * 4) as usize] as f64;
+                    let b = out.rgba[((y * w + x + 1) * 4) as usize] as f64;
+                    s += (a - b).abs();
+                    k += 1;
+                }
+            }
+            s / k as f64
+        };
+        let (sharp, far) = (contrast(10, 140), contrast(180, 300));
+        println!("stripe contrast: at the focus {sharp:.1}, far {far:.1}");
+        assert!(
+            sharp > 60.0,
+            "the focus plane should stay sharp: {sharp:.1}"
+        );
+        assert!(
+            far < sharp / 5.0,
+            "the far side should be blurred: {far:.1} vs {sharp:.1}"
+        );
+    }
+
+    #[test]
     fn the_gpu_composes_the_edge_with_the_foreground_colour_like_the_cpu_does() {
         let mut gpu = match GpuPost::new() {
             Ok(g) => g,
@@ -787,7 +996,7 @@ mod tests {
             let fx = effects_for(mode, mirror);
             let (c, g) = (
                 cpu_with(&frame, &fg, &alpha, &fx),
-                gpu.process_with(&frame, Some(&alpha), Some(&fg), &fx)
+                gpu.process_with(&frame, Some(&alpha), Some(&fg), &fx, None)
                     .expect("gpu runs"),
             );
             let (max, mean) = diff(&c, &g);

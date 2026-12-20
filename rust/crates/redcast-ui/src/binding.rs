@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 const QUALITY: [&str; 5] = ["ultra", "quality", "balanced", "fast", "auto"];
 const MODELS: [&str; 3] = ["rvm", "modnet", "isnet"];
+const BLUR_KINDS: [&str; 2] = ["gaussian", "lens"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
 const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
@@ -227,6 +228,15 @@ impl Binding {
                 QUALITY
                     .iter()
                     .position(|m| *m == v.quality.mode)
+                    .unwrap_or(0) as i32
+            )
+        );
+        put!(
+            "blur-kind",
+            ui.set_blur_kind(
+                BLUR_KINDS
+                    .iter()
+                    .position(|m| *m == bg.blur_kind)
                     .unwrap_or(0) as i32
             )
         );
@@ -522,6 +532,11 @@ impl Binding {
                 (want != v.background.mode)
                     .then(|| vec![set("/video/background/mode", json!(want))])
             }
+            "blur-kind" => {
+                let want = *BLUR_KINDS.get(ui.get_blur_kind() as usize)?;
+                (want != v.background.blur_kind)
+                    .then(|| vec![set("/video/background/blur_kind", json!(want))])
+            }
             "model" => {
                 let want = *MODELS.get(ui.get_model() as usize)?;
                 (want != v.model).then(|| vec![set("/video/model", json!(want))])
@@ -568,12 +583,13 @@ impl Binding {
     }
 }
 
-const ALL: [&str; 22] = [
+const ALL: [&str; 23] = [
     "live",
     "bg-on",
     "bg-mode",
     "quality",
     "model",
+    "blur-kind",
     "lens-on",
     "lens-look",
     "frame-on",

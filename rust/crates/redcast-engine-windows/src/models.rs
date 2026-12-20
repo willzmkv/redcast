@@ -17,14 +17,17 @@ pub enum Model {
     ResNet50,
     IsNet,
     ModNet,
+    /// Depth Anything V2 Small: not a matte, the distance of everything in the picture (for the lens blur)
+    Depth,
 }
 
 impl Model {
-    pub const ALL: [Model; 4] = [
+    pub const ALL: [Model; 5] = [
         Model::MobileNet,
         Model::ResNet50,
         Model::IsNet,
         Model::ModNet,
+        Model::Depth,
     ];
 
     /// Single-frame models: no recurrent state, a fixed square input, much slower than RVM.
@@ -47,6 +50,7 @@ impl Model {
                 let round = |v: usize| (((v as f32 * r) / 32.0).floor() as usize).max(1) * 32;
                 (round(w), round(h))
             }
+            Model::Depth => (518, 518),
             _ => (1024, 1024),
         }
     }
@@ -55,6 +59,7 @@ impl Model {
     pub fn normalisation(self) -> ([f32; 3], [f32; 3]) {
         match self {
             Model::ModNet => ([0.5; 3], [0.5; 3]),
+            Model::Depth => ([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
             _ => ([0.5; 3], [1.0; 3]),
         }
     }
@@ -65,6 +70,7 @@ impl Model {
             Model::ResNet50 => "rvm_resnet50_fp32.onnx",
             Model::IsNet => "isnet-general-use.onnx",
             Model::ModNet => "modnet.onnx",
+            Model::Depth => "depth_anything_v2_small.onnx",
         }
     }
 
@@ -73,6 +79,7 @@ impl Model {
             Model::ModNet => {
                 "https://huggingface.co/Xenova/modnet/resolve/main/onnx/model.onnx".to_string()
             }
+            Model::Depth => "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model.onnx".to_string(),
             Model::IsNet => format!(
                 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/{}",
                 self.file()
@@ -90,6 +97,7 @@ impl Model {
             Model::ResNet50 => "25db300fcb6ee27f941a1b52c97856e8d1f13c7f35817f81a612f89af0e8a85c",
             Model::IsNet => "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
             Model::ModNet => "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
+            Model::Depth => "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
         }
     }
 
@@ -100,6 +108,7 @@ impl Model {
             Model::ResNet50 => "rvm-resnet50",
             Model::IsNet => "isnet",
             Model::ModNet => "modnet",
+            Model::Depth => "depth",
         }
     }
 
@@ -109,6 +118,7 @@ impl Model {
             Model::ResNet50 => "Person matting, detailed model (107 MB)",
             Model::IsNet => "General objects, IS-Net (179 MB)",
             Model::ModNet => "Person matting, MODNet (26 MB)",
+            Model::Depth => "Depth for the lens blur (99 MB)",
         }
     }
 
@@ -118,6 +128,7 @@ impl Model {
             Model::ResNet50 => 107_000_000.0,
             Model::IsNet => 178_648_008.0,
             Model::ModNet => 25_888_640.0,
+            Model::Depth => 99_060_839.0,
         }
     }
 }
