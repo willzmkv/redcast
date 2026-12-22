@@ -31,6 +31,8 @@ mod platform;
 #[cfg(windows)]
 mod processor;
 #[cfg(windows)]
+mod room;
+#[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
 mod settings;

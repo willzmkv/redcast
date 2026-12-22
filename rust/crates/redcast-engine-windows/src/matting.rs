@@ -1,11 +1,18 @@
 //! RobustVideoMatting through ONNX Runtime + DirectML. One `Matter` keeps the recurrent state of the network, so it
 //! belongs to one picture stream; a change of size or ratio resets it.
 
+use crate::capture::FrameSource;
+use crate::models::{self, Model};
 use ort::ep;
 use ort::session::{OutputSelector, RunOptions, Session};
 use ort::value::TensorRef;
+use redcast_server::Frame;
+use std::collections::hash_map::{Entry, HashMap};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 /// ONNX Runtime allows one environment per process, and a stream can be started many times: create it once.
 static ENV: OnceLock<Result<ort::environment::Environment, String>> = OnceLock::new();
@@ -66,6 +73,128 @@ fn pack_edge(packed: &mut [u8], pha: &[f32], fgr: &[f32], wh: usize) {
             });
         }
     });
+}
+
+/// What [`Ahead`] made of one camera picture.
+pub struct Cut {
+    pub frame: Arc<Frame>,
+    pub matte: Matte,
+    /// when the network got the picture, and how long it took
+    pub started: Instant,
+    pub ms: f64,
+}
+
+/// The model and the working size it is to run at; `None` = pause.
+type Wish = Option<(Model, f32)>;
+
+#[derive(Default)]
+struct AheadShared {
+    wish: Mutex<Wish>,
+    done: Mutex<Option<(Model, Result<Cut, String>)>>,
+    ready: Condvar,
+    stop: AtomicBool,
+}
+
+/// RVM on its own thread, always on the newest camera picture: it is already busy with the next one while this one is
+/// cleaned and composed. A matte always comes with its own picture, so nothing trails.
+pub struct Ahead {
+    shared: Arc<AheadShared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Ahead {
+    pub fn start(capture: Arc<dyn FrameSource>) -> Ahead {
+        let shared = Arc::new(AheadShared::default());
+        let s = shared.clone();
+        let thread = thread::Builder::new()
+            .name("redcast-matte".into())
+            .spawn(move || {
+                // one network per model kind, opened when first needed and kept
+                let mut nets: HashMap<Model, Matter> = HashMap::new();
+                let mut seen = 0u64;
+                while !s.stop.load(Ordering::SeqCst) {
+                    let wish = *lock(&s.wish);
+                    let n = capture.frames();
+                    let (Some((model, ratio)), true) = (wish, n != seen) else {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
+                    };
+                    let Some(frame) = capture.latest() else {
+                        thread::sleep(Duration::from_millis(1));
+                        continue;
+                    };
+                    seen = n;
+                    let net = match nets.entry(model) {
+                        Entry::Occupied(e) => Ok(e.into_mut()),
+                        Entry::Vacant(e) => {
+                            Matter::new(&models::path(model), 0).map(|m| e.insert(m))
+                        }
+                    };
+                    let started = Instant::now();
+                    let result = net
+                        .and_then(|m| {
+                            let (w, h) = (frame.width as usize, frame.height as usize);
+                            m.matte(&frame.rgba, w, h, ratio)
+                        })
+                        .map(|matte| Cut {
+                            frame,
+                            matte,
+                            started,
+                            ms: started.elapsed().as_secs_f64() * 1000.0,
+                        });
+                    if result.is_err() {
+                        *lock(&s.wish) = None; // not again until it is asked for again
+                    }
+                    *lock(&s.done) = Some((model, result));
+                    s.ready.notify_one();
+                }
+            })
+            .expect("spawn matting");
+        Ahead {
+            shared,
+            thread: Some(thread),
+        }
+    }
+
+    /// The next finished picture of this model, waiting a moment for it.
+    pub fn next(&self, model: Model, ratio: f32) -> Option<Result<Cut, String>> {
+        *lock(&self.shared.wish) = Some((model, ratio));
+        let mut done = lock(&self.shared.done);
+        if done.is_none() {
+            done = self
+                .shared
+                .ready
+                .wait_timeout(done, Duration::from_millis(20))
+                .unwrap_or_else(|p| p.into_inner())
+                .0;
+        }
+        // thrown away: one made with another model, or left over from before a pause
+        let fresh = |r: &Result<Cut, String>| {
+            r.as_ref()
+                .map_or(true, |c| c.started.elapsed() < Duration::from_secs(1))
+        };
+        done.take()
+            .filter(|(m, r)| *m == model && fresh(r))
+            .map(|(_, r)| r)
+    }
+
+    pub fn pause(&self) {
+        *lock(&self.shared.wish) = None;
+        *lock(&self.shared.done) = None;
+    }
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 impl Matter {

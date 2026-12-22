@@ -8,8 +8,9 @@ use crate::capture::FrameSource;
 use crate::depth::{DepthMap, DepthWorker};
 use crate::effects::{self, BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
-use crate::matting::Matter;
+use crate::matting::{Ahead, Cut};
 use crate::models::{self, Model};
+use crate::room::Room;
 use crate::single::{SingleMatter, SingleWorker};
 use redcast_server::Frame;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -222,14 +223,16 @@ fn on_gpu(
 }
 
 fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
-    // one network per model kind, opened when first needed and kept
-    let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
+    // RVM, one picture ahead of this thread
+    let mut ahead: Option<Ahead> = None;
     // a model that failed is not retried until the stream restarts; another model is unaffected
     let mut failed: std::collections::HashSet<Model> = std::collections::HashSet::new();
     // the single-frame model that is running on its own thread, alone or as the help of RVM
     let mut single: Option<(Model, SingleWorker)> = None;
     // what the network of the shape filled in last time
     let mut assist = Assist::default();
+    // what the room looks like behind the person's hands
+    let (mut room, mut room_time) = (Room::default(), Instant::now());
     // the single-frame model that runs in step with the camera
     let mut fast_single: Option<(Model, SingleMatter)> = None;
     // distance of everything in the room, for the lens blur, and the distance of the person (the focus)
@@ -244,15 +247,43 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
     let show_band = std::env::var("REDCAST_SHOW_MATTE").is_ok_and(|v| v == "band");
     let (mut acc, mut n_acc, mut since) = ([0.0f64; 3], 0u32, Instant::now());
     while !sh.stop.load(Ordering::SeqCst) {
-        let n = capture.frames();
-        let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
+        let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let Some(fx) = fx else {
             thread::sleep(Duration::from_millis(1));
             continue;
         };
+        let video_matting = fx.needs_matte()
+            && !fx.model.on_worker()
+            && !fx.model.single_frame()
+            && !failed.contains(&fx.model)
+            && models::exists(fx.model);
+        let mut cut: Option<Cut> = None;
+        if video_matting {
+            let worker = ahead.get_or_insert_with(|| Ahead::start(capture.clone()));
+            match worker.next(fx.model, fx.ratio) {
+                Some(Ok(c)) => cut = Some(c),
+                Some(Err(e)) => {
+                    failed.insert(fx.model);
+                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                    continue;
+                }
+                None => continue,
+            }
+        } else if let Some(worker) = &ahead {
+            worker.pause();
+        }
+        let n = capture.frames();
+        let (frame, t0) = match &cut {
+            Some(c) => (c.frame.clone(), c.started),
+            None => {
+                let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
+                    thread::sleep(Duration::from_millis(1));
+                    continue;
+                };
+                (frame, Instant::now())
+            }
+        };
         seen = n;
-        let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
-        let Some(fx) = fx else { continue };
-        let t0 = Instant::now();
         let (w, h) = (frame.width as usize, frame.height as usize);
         let mut matte_ms = 0.0;
         let (mut out, mut finished_on_gpu) = if fx.needs_matte() {
@@ -320,58 +351,41 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                 }
             } else {
                 fast_single = None;
-                if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
-                    match Matter::new(&models::path(fx.model), 0) {
-                        Ok(m) => {
-                            slot.insert(m);
+                let Some(Cut {
+                    matte: mut m, ms, ..
+                }) = cut
+                else {
+                    continue;
+                };
+                matte_ms = ms;
+                // The second network is a help, not a condition: while it loads, or if it fails, the picture
+                // goes on with the first one alone.
+                match fx
+                    .assist
+                    .filter(|a| !failed.contains(a) && models::exists(*a))
+                {
+                    Some(helper) => {
+                        if single.as_ref().is_none_or(|(s, _)| *s != helper) {
+                            single = Some((helper, SingleWorker::assisting(helper)));
+                            assist = Assist::default();
                         }
-                        Err(e) => {
-                            failed.insert(fx.model);
+                        let (_, worker) = single.as_ref().expect("just set");
+                        worker.submit(frame.clone());
+                        if let Some(shape) = worker.latest(frame.width, frame.height) {
+                            assist.fill(&frame.rgba, &mut m.pha, &mut m.fgr, w, h, &shape);
+                        }
+                        if let Some(e) = worker.take_error() {
+                            failed.insert(helper);
+                            single = None;
                             *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                            continue;
                         }
                     }
+                    None => single = None,
                 }
-                let t_m = Instant::now();
-                let matte = matters
-                    .get_mut(&fx.model)
-                    .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
-                matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
-                match matte {
-                    Some(Ok(mut m)) => {
-                        // The second network is a help, not a condition: while it loads, or if it fails, the picture
-                        // goes on with the first one alone.
-                        match fx
-                            .assist
-                            .filter(|a| !failed.contains(a) && models::exists(*a))
-                        {
-                            Some(helper) => {
-                                if single.as_ref().is_none_or(|(s, _)| *s != helper) {
-                                    single = Some((helper, SingleWorker::assisting(helper)));
-                                    assist = Assist::default();
-                                }
-                                let (_, worker) = single.as_ref().expect("just set");
-                                worker.submit(frame.clone());
-                                if let Some(shape) = worker.latest(frame.width, frame.height) {
-                                    assist.fill(&frame.rgba, &mut m.pha, &mut m.fgr, w, h, &shape);
-                                }
-                                if let Some(e) = worker.take_error() {
-                                    failed.insert(helper);
-                                    single = None;
-                                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                                }
-                            }
-                            None => single = None,
-                        }
-                        (m.pha, Some(m.fgr))
-                    }
-                    Some(Err(e)) => {
-                        failed.insert(fx.model);
-                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                        continue;
-                    }
-                    None => continue,
-                }
+                let dt = room_time.elapsed().as_secs_f32();
+                room_time = Instant::now();
+                room.clean(&frame.rgba, &mut m.pha, &mut m.fgr, (w, h), &fx.edge, dt);
+                (m.pha, Some(m.fgr))
             };
             if let (true, Some(fgr)) = (profile && n.is_multiple_of(30), fgr.as_ref()) {
                 // how far the network's foreground colour is from the camera colour: inside the person and on the edge

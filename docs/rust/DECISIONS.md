@@ -122,6 +122,18 @@ and 0.01 s. So the camera matters more than the matte's edge curve (a softer cur
 auto 24 pictures/s at brightness 128, steady 30 at 116, fast 30 at 71. The camera's own settings are put back when it closes
 (not after a crash). `fast` is not the default because it darkens the picture by almost half.
 
+**D26. With RVM, a memory of the room cleans the matte around moving hands (`room.rs`), and RVM runs one picture ahead.** On 120 raw
+pictures of the owner's moving fingers, sharp dark lines of the wall showed through the smeared fingers. The lens blur was not the
+cause: with an empty matte the real shader blurs the whole room evenly. It was the matte. The camera stands still, so the room behind a
+hand was visible a moment before: a pixel is taken as a mix of the remembered room and the person's colour nearby, and that mix is the alpha.
+Thin lines take the mix of their neighbourhood. What is added must be a patch at least about 10 pixels across.
+The person is taken away only where the room's *texture* shows and the room was visible less than about half a second ago. With colour
+alone, a white cap swaying before the white wall lost up to 2.5% of its pixels; now up to 1.1% in the fastest case, 99.6–99.8% kept on average.
+Known limit: a person of the wall's own colour can lose a band at the outline for about half a second after moving there.
+Cost at 720p: 12–15 ms on 8 threads (about two cores while hands move). It runs while RVM works on the next picture, so the rate holds: 30
+pictures/s in, 30 out, with the lens blur; time per picture about 53 ms. While another copy of the app shared the GPU it was 65 ms and
+25 pictures/s, against 44 ms and 28 without the memory. The memory starts again when the camera is moved.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

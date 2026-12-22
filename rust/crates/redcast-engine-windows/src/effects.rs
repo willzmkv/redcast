@@ -166,7 +166,7 @@ impl Effects {
     }
 }
 
-fn sigmoid(x: f32) -> f32 {
+pub(crate) fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
 
@@ -196,14 +196,24 @@ pub(crate) fn box_blur_plane(
             sum += row[(x + r + 1).min(w - 1)] - row[x.saturating_sub(r)];
         }
     }
-    for x in 0..w {
-        let mut sum = tmp[x] * r as f32;
-        for i in 0..=r {
-            sum += tmp[i.min(h - 1) * w + x];
+    // whole rows at a time, so that the compiler can work on many columns at once
+    let line = |y: usize| y * w..(y + 1) * w;
+    let mut sum: Vec<f32> = tmp[line(0)].iter().map(|v| v * r as f32).collect();
+    for i in 0..=r {
+        for (s, v) in sum.iter_mut().zip(&tmp[line(i.min(h - 1))]) {
+            *s += v;
         }
-        for y in 0..h {
-            dst[y * w + x] = sum / n;
-            sum += tmp[(y + r + 1).min(h - 1) * w + x] - tmp[y.saturating_sub(r) * w + x];
+    }
+    for y in 0..h {
+        for (d, s) in dst[line(y)].iter_mut().zip(&sum) {
+            *d = s / n;
+        }
+        let (add, sub) = (
+            &tmp[line((y + r + 1).min(h - 1))],
+            &tmp[line(y.saturating_sub(r))],
+        );
+        for ((s, a), b) in sum.iter_mut().zip(add).zip(sub) {
+            *s += a - b;
         }
     }
 }
@@ -249,23 +259,28 @@ pub(crate) fn max_filter(
     tmp: &mut [f32],
     dst: &mut [f32],
 ) {
+    // one shift of the whole row at a time, so that the compiler can work on many pixels at once
+    fn raise(out: &mut [f32], v: &[f32]) {
+        for (o, v) in out.iter_mut().zip(v) {
+            *o = if *v > *o { *v } else { *o };
+        }
+    }
     for y in 0..h {
-        for x in 0..w {
-            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-            tmp[y * w + x] = src[y * w + a..=y * w + b]
-                .iter()
-                .cloned()
-                .fold(0.0, f32::max);
+        let row = &src[y * w..(y + 1) * w];
+        let out = &mut tmp[y * w..(y + 1) * w];
+        out.fill(0.0);
+        raise(out, row);
+        for d in 1..=r.min(w - 1) {
+            raise(out, &row[d..]);
+            raise(&mut out[d..], row);
         }
     }
     for y in 0..h {
         let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
-        for x in 0..w {
-            let mut m = 0.0f32;
-            for yy in a..=b {
-                m = m.max(tmp[yy * w + x]);
-            }
-            dst[y * w + x] = m;
+        let out = &mut dst[y * w..(y + 1) * w];
+        out.fill(0.0);
+        for yy in a..=b {
+            raise(out, &tmp[yy * w..(yy + 1) * w]);
         }
     }
 }
