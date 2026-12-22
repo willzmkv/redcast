@@ -9,6 +9,7 @@ use crate::netcam::{self, NetCapture};
 use crate::processor::Processor;
 use crate::secrets::{self, NetCam};
 use crate::settings;
+use crate::shutter::Shutter;
 use redcast_engine_core::Platform;
 use redcast_proto::msg::{ApiError, ErrorCode, Event, Secret};
 use redcast_proto::state::{Camera, CameraMode, EngineState, PrepEngine};
@@ -396,6 +397,7 @@ impl WinPlatform {
                 state.video.fps as u32,
             ))
         };
+        capture.set_shutter(Shutter::from_setting(&state.video.shutter));
         let fx = self.effects(state);
         self.processor = Some(Processor::start(capture.clone(), fx));
         self.capture = Some(capture);
@@ -448,6 +450,8 @@ impl Platform for WinPlatform {
         st.stream.vcam.live = false;
         st.stream.bridge.url = self.bridge.as_ref().map(Bridge::url).unwrap_or_default();
         st.cameras = self.camera_entries();
+        // a camera that is asked for 30 pictures a second should give them, also in a dim room (D25)
+        st.video.shutter = "steady".into();
         settings::load_into(&mut st);
         self.want(&st.video.model.clone());
         self.want_depth(&st.video.background.blur_kind.clone());
@@ -512,6 +516,9 @@ impl Platform for WinPlatform {
         });
         if restart && self.capture.is_some() {
             return self.open(state);
+        }
+        if let Some(c) = &self.capture {
+            c.set_shutter(Shutter::from_setting(&state.video.shutter));
         }
         if self.processor.is_some() {
             let fx = self.effects(state);

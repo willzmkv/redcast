@@ -3,6 +3,7 @@
 //! redcastd [--port N] [--engine-json DIR]     run the engine (default port 43117, engine.json in %LOCALAPPDATA%\RedCast)
 //! redcastd --probe-camera                      list cameras and capture 4 s from the first one (fps and brightness only)
 //! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files)
+//! redcastd --probe-shutter                     developer bench: rate and brightness per shutter setting (no picture saved)
 //! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 
 #[cfg(windows)]
@@ -33,6 +34,8 @@ mod processor;
 mod secrets;
 #[cfg(windows)]
 mod settings;
+#[cfg(windows)]
+mod shutter;
 mod single;
 
 #[cfg(windows)]
@@ -137,6 +140,10 @@ fn main() {
     {
         if args.iter().any(|a| a == "--probe-camera") {
             probe_camera();
+            return;
+        }
+        if args.iter().any(|a| a == "--probe-shutter") {
+            offline::probe_shutter();
             return;
         }
         // developer bench: frames to a local folder, then every model on the same frames (see offline.rs)

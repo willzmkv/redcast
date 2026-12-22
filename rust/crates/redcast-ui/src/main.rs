@@ -227,25 +227,29 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         {
             step!(200, move |ui| {
-                // the quality row is below the fold: scroll the panel to it and back
+                // the quality and shutter rows are below the fold: scroll the panel to its end and back
                 ui.window().dispatch_event(WindowEvent::PointerScrolled {
                     position: at(1100.0, 300.0),
                     delta_x: 0.0,
-                    delta_y: -400.0,
+                    delta_y: -900.0,
                 });
             });
         }
         {
             let ck = ck.clone();
             step!(250, move |ui| {
-                click(ui, 1232.0, 766.0);
+                click(ui, 1232.0, 696.0);
                 ck("quality Auto selects 4", ui.get_quality() == 4);
-                click(ui, 955.0, 766.0);
+                click(ui, 955.0, 696.0);
                 ck("quality Ultra selects 0", ui.get_quality() == 0);
+                click(ui, 1203.0, 766.0);
+                ck("shutter Fast selects 2", ui.get_shutter() == 2);
+                click(ui, 973.0, 766.0);
+                ck("shutter Auto selects 0", ui.get_shutter() == 0);
                 ui.window().dispatch_event(WindowEvent::PointerScrolled {
                     position: at(1100.0, 300.0),
                     delta_x: 0.0,
-                    delta_y: 400.0,
+                    delta_y: 900.0,
                 });
             });
         }

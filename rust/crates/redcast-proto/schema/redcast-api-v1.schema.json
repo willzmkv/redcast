@@ -830,6 +830,10 @@
               "intensity": 0.0
             }
           },
+          "shutter": {
+            "default": "",
+            "type": "string"
+          },
           "vcam_device": {
             "default": "",
             "type": "string"
@@ -1089,6 +1093,7 @@
             "enabled": false,
             "intensity": 0.0
           },
+          "shutter": "",
           "vcam_device": "",
           "width": 0
         }
@@ -1362,6 +1367,17 @@
       "path": "/video/vcam_device",
       "setter": "set_vcam_device",
       "type": "string"
+    },
+    {
+      "config_key": "video.shutter",
+      "path": "/video/shutter",
+      "setter": "set_shutter",
+      "type": "enum",
+      "values": [
+        "auto",
+        "steady",
+        "fast"
+      ]
     },
     {
       "config_key": "video.model",

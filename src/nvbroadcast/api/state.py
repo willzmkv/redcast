@@ -105,7 +105,7 @@ def read_state(app, rt: Runtime, cameras) -> dict:
         "video": {
             "camera": cam_id,
             "width": int(v.width), "height": int(v.height), "fps": int(v.fps),
-            "mirror": bool(v.mirror),
+            "mirror": bool(v.mirror), "shutter": "auto",
             "output_format": v.output_format, "vcam_device": v.vcam_device, "model": v.model,
             "quality": {"mode": mode_of(cfg), "preset": v.quality_preset, "precision": v.ai_precision},
             "background": {

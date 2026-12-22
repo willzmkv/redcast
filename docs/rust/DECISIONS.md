@@ -115,6 +115,13 @@ at 0.375 cuts every frame and BiRefNet only *adds* what RVM lost: where a whole 
 that matte, and the last two BiRefNet mattes agree (`assist.rs`). It never takes anything away. If BiRefNet is missing or fails, RVM goes on
 alone. Rejected: mixing in both directions (an old matte cut into a moving arm and left specks in the room).
 
+**D25. The shutter is a setting, and Windows starts with `steady`.** (issue #14) The torn fingers in the owner's recording could be
+reproduced by smearing a cut-out the way a long exposure does: with a known true matte, the mean colour error in the edge band
+was 22.7 of 255 with RVM Ultra at 15 pictures/s and a 0.06 s exposure, 16.3 with Quality, 10.1 with Quality at 30 pictures/s and 0.03 s, 8.7 at 30
+and 0.01 s. So the camera matters more than the matte's edge curve (a softer curve gained about 1). C922, dim room, 720p:
+auto 24 pictures/s at brightness 128, steady 30 at 116, fast 30 at 71. The camera's own settings are put back when it closes
+(not after a crash). `fast` is not the default because it darkens the picture by almost half.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

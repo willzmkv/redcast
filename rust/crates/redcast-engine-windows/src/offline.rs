@@ -42,6 +42,31 @@ fn load_png(path: &Path) -> Result<Frame, String> {
     })
 }
 
+/// Rate and brightness of the first camera for every shutter setting. Only numbers; no picture is kept.
+pub fn probe_shutter() {
+    use crate::shutter::Shutter;
+    let Some(cam) = capture::list_cameras().into_iter().next() else {
+        println!("no camera");
+        return;
+    };
+    let c = Capture::start(&cam.link, 1280, 720, 30);
+    for s in [Shutter::Auto, Shutter::Steady, Shutter::Fast, Shutter::Auto] {
+        c.set_shutter(s);
+        std::thread::sleep(Duration::from_millis(3500));
+        let (n, t) = (c.frames(), Instant::now());
+        std::thread::sleep(Duration::from_secs(3));
+        let fps = (c.frames() - n) as f64 / t.elapsed().as_secs_f64();
+        let light = c.latest().map_or(0.0, |f| {
+            let px = f.rgba.as_chunks::<4>().0;
+            px.iter().map(|p| p[1] as f64).sum::<f64>() / px.len() as f64
+        });
+        println!("{s:?}: {fps:.1} pictures/s, brightness {light:.0}");
+    }
+    if let Some(e) = c.error() {
+        println!("camera: {e}");
+    }
+}
+
 /// Save `count` frames, `interval_ms` apart, from the first camera.
 pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

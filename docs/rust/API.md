@@ -104,6 +104,7 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
     "camera": "dev0",                                  // rw (camera.select)
     "width": 1280, "height": 720, "fps": 30,           // rw (width/height only via set.many)
     "mirror": true,                                    // rw
+    "shutter": "auto|steady|fast",                     // rw; how the camera exposes: steady = never longer than one picture, fast = about 1/60 s (engines may refuse all but auto with `unsupported`)
     "output_format": "YUY2", "vcam_device": "", "model": "rvm",   // rw
     "quality": { "mode": "ultra|quality|balanced|fast|auto", // rw
                  "preset": "quality",                  // rw
@@ -230,6 +231,7 @@ Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._a
 | `/video/height` | i 120-4320 (only in `set.many` with width) | `video.height` | `set_resolution` |
 | `/video/fps` | i 5-60 | `video.fps` | `set_fps` |
 | `/video/mirror` | b | `video.mirror` | `set_mirror` |
+| `/video/shutter` | e auto, steady, fast | `video.shutter` | `set_shutter` |
 | `/video/output_format` | e YUY2, I420, NV12 | `video.output_format` | `set_output_format` |
 | `/video/vcam_device` | s | `video.vcam_device` | `set_vcam_device` |
 | `/video/model` | e rvm, isnet, birefnet, modnet, longpipe | `video.model` | `set_model` |

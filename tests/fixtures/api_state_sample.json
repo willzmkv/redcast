@@ -241,6 +241,7 @@
       "zoom": 1.0
     },
     "mirror": true,
+    "shutter": "auto",
     "model": "rvm",
     "output_format": "YUY2",
     "quality": {

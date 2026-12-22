@@ -2,8 +2,9 @@
 //! thread reads decoded frames (MJPEG/YUY2/NV12 -> RGB32 by the source reader) and keeps only the newest.
 //! Frames live in memory only: nothing here writes a frame anywhere.
 
+use crate::shutter::{Control, Shutter};
 use redcast_server::Frame;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -142,6 +143,8 @@ pub trait FrameSource: Send + Sync {
     fn frames(&self) -> u64;
     /// Why the source ended, if it did.
     fn error(&self) -> Option<String>;
+    /// How the camera exposes from the next picture on. Network cameras decide for themselves.
+    fn set_shutter(&self, _shutter: Shutter) {}
 }
 
 impl FrameSource for Capture {
@@ -156,6 +159,9 @@ impl FrameSource for Capture {
     fn error(&self) -> Option<String> {
         Capture::error(self)
     }
+    fn set_shutter(&self, shutter: Shutter) {
+        Capture::set_shutter(self, shutter)
+    }
 }
 
 /// A running capture. Dropping it stops the thread and releases the camera.
@@ -165,6 +171,7 @@ pub struct Capture {
     latest: Arc<Mutex<Option<Arc<Frame>>>>,
     count: Arc<AtomicU64>,
     failed: Arc<Mutex<Option<String>>>,
+    shutter: Arc<AtomicU8>,
 }
 
 impl Capture {
@@ -174,6 +181,8 @@ impl Capture {
         let latest = Arc::new(Mutex::new(None));
         let count = Arc::new(AtomicU64::new(0));
         let failed = Arc::new(Mutex::new(None));
+        let shutter = Arc::new(AtomicU8::new(0));
+        let sh2 = shutter.clone();
         let (s2, l2, c2, f2, link) = (
             stop.clone(),
             latest.clone(),
@@ -184,7 +193,7 @@ impl Capture {
         let thread = thread::Builder::new()
             .name("redcast-capture".into())
             .spawn(move || {
-                if let Err(e) = unsafe { run(&link, width, height, fps, &s2, &l2, &c2) } {
+                if let Err(e) = unsafe { run(&link, (width, height, fps), &s2, &l2, &c2, &sh2) } {
                     *f2.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.to_string());
                 }
             })
@@ -195,7 +204,13 @@ impl Capture {
             latest,
             count,
             failed,
+            shutter,
         }
+    }
+
+    /// How the camera exposes from the next picture on.
+    pub fn set_shutter(&self, shutter: Shutter) {
+        self.shutter.store(shutter as u8, Ordering::Relaxed);
     }
 
     /// The newest frame (shared, never copied here).
@@ -235,12 +250,11 @@ fn at<T>(what: &str, r: windows::core::Result<T>) -> windows::core::Result<T> {
 
 unsafe fn run(
     link: &str,
-    width: u32,
-    height: u32,
-    fps: u32,
+    (width, height, fps): (u32, u32, u32),
     stop: &AtomicBool,
     latest: &Mutex<Option<Arc<Frame>>>,
     count: &AtomicU64,
+    shutter: &AtomicU8,
 ) -> windows::core::Result<()> {
     init_thread();
     let activate = activates()?
@@ -310,7 +324,20 @@ unsafe fn run(
     let bottom_up = stride < 0;
 
     let row = (w * 4) as usize;
+    let mut control = Control::open(&source);
+    let mut exposing = Shutter::Auto;
     while !stop.load(Ordering::SeqCst) {
+        let wanted = Shutter::from_index(shutter.load(Ordering::Relaxed));
+        if wanted != exposing {
+            exposing = wanted;
+            match control.as_mut().map(|c| (c.apply(wanted), c.describe())) {
+                Some((Ok(()), now)) => eprintln!("[redcastd] shutter {wanted:?}: {now}"),
+                Some((Err(e), now)) => {
+                    eprintln!("[redcastd] shutter {wanted:?} refused: {e}; {now}")
+                }
+                None => eprintln!("[redcastd] this camera has no shutter control"),
+            }
+        }
         let mut flags = 0u32;
         let mut sample: Option<IMFSample> = None;
         at(
@@ -365,6 +392,8 @@ unsafe fn run(
         }
         let _ = buffer.Unlock();
     }
+    // the camera gets its own settings back before it closes
+    drop(control);
     let _ = source.Shutdown();
     Ok(())
 }

@@ -72,6 +72,12 @@ pub static SETTABLE: &[PathSpec] = &[
         "set_vcam_device",
     ),
     r(
+        "/video/shutter",
+        Enum(&["auto", "steady", "fast"]),
+        "video.shutter",
+        "set_shutter",
+    ),
+    r(
         "/video/model",
         Enum(&["rvm", "isnet", "birefnet", "modnet", "longpipe"]),
         "video.model",

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 const QUALITY: [&str; 5] = ["ultra", "quality", "balanced", "fast", "auto"];
 const MODELS: [&str; 5] = ["rvm", "modnet", "isnet", "birefnet", "longpipe"];
 const BLUR_KINDS: [&str; 2] = ["gaussian", "lens"];
+const SHUTTERS: [&str; 3] = ["auto", "steady", "fast"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
 const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
@@ -338,6 +339,10 @@ impl Binding {
             )
         );
         put!(
+            "shutter",
+            ui.set_shutter(SHUTTERS.iter().position(|m| *m == v.shutter).unwrap_or(0) as i32)
+        );
+        put!(
             "blur-kind",
             ui.set_blur_kind(
                 BLUR_KINDS
@@ -645,6 +650,10 @@ impl Binding {
                 (want != v.background.mode)
                     .then(|| vec![set("/video/background/mode", json!(want))])
             }
+            "shutter" => {
+                let want = *SHUTTERS.get(ui.get_shutter() as usize)?;
+                (want != v.shutter).then(|| vec![set("/video/shutter", json!(want))])
+            }
             "blur-kind" => {
                 let want = *BLUR_KINDS.get(ui.get_blur_kind() as usize)?;
                 (want != v.background.blur_kind)
@@ -696,13 +705,14 @@ impl Binding {
     }
 }
 
-const ALL: [&str; 23] = [
+const ALL: [&str; 24] = [
     "live",
     "bg-on",
     "bg-mode",
     "quality",
     "model",
     "blur-kind",
+    "shutter",
     "lens-on",
     "lens-look",
     "frame-on",

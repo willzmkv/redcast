@@ -204,6 +204,7 @@ model!(
         pub height: i64,
         pub fps: i64,
         pub mirror: bool,
+        pub shutter: String,
         pub output_format: String,
         pub vcam_device: String,
         pub model: String,
@@ -326,7 +327,7 @@ impl EngineState {
             "cameras": [],
             "prepare": { "needed": false, "progress": 1.0, "engines": [] },
             "video": {
-                "camera": "", "width": 1280, "height": 720, "fps": 30, "mirror": true,
+                "camera": "", "width": 1280, "height": 720, "fps": 30, "mirror": true, "shutter": "auto",
                 "output_format": "YUY2", "vcam_device": "", "model": "rvm",
                 "quality": { "mode": "quality", "preset": "quality", "precision": "fp16" },
                 "background": { "enabled": false, "mode": "blur", "image": "",
