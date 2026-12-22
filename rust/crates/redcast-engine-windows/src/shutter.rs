@@ -43,6 +43,57 @@ impl Shutter {
     }
 }
 
+/// Finds out when the camera, on automatic, gives clearly fewer pictures than it was asked for. It counts what the camera
+/// delivers, not what the engine finishes: a busy GPU must not be blamed on the light.
+#[derive(Default)]
+pub struct RateWatch {
+    /// seconds left before counting starts: a camera needs a moment to open and to find its exposure
+    settling: f64,
+    seconds: f64,
+    pictures: u64,
+    slow: u32,
+    done: bool,
+}
+
+impl RateWatch {
+    pub fn new() -> RateWatch {
+        RateWatch {
+            settling: 4.0,
+            ..Default::default()
+        }
+    }
+
+    /// `pictures` came in the last `dt` seconds. Returns the rate, once, when it stayed low in two stretches of 3 s in a row.
+    pub fn look(&mut self, dt: f64, pictures: u64, asked: f64) -> Option<i64> {
+        if self.done {
+            return None;
+        }
+        if dt > 3.0 {
+            *self = RateWatch::new(); // the PC slept or hung: this says nothing about the camera
+            return None;
+        }
+        if self.settling > 0.0 {
+            self.settling -= dt;
+            return None;
+        }
+        self.seconds += dt;
+        self.pictures += pictures;
+        if self.seconds < 3.0 {
+            return None;
+        }
+        let rate = self.pictures as f64 / self.seconds;
+        (self.seconds, self.pictures) = (0.0, 0);
+        // no picture at all is a broken camera, not a dark room
+        self.slow = if rate >= 1.0 && rate < 0.85 * asked {
+            self.slow + 1
+        } else {
+            0
+        };
+        self.done = self.slow >= 2;
+        self.done.then_some(rate.round() as i64)
+    }
+}
+
 /// The value nearest to 1/60 s the camera offers. The unit is a power of two: -6 is 1/64 s.
 fn fast_exposure(min: i32, max: i32, step: i32) -> i32 {
     let step = step.max(1);
@@ -75,6 +126,11 @@ impl Control {
             priority,
             now: Shutter::Auto,
         })
+    }
+
+    /// The camera can be told to keep its rate, which is what [`Shutter::Steady`] does.
+    pub fn can_hold_rate(&self) -> bool {
+        self.priority.is_some()
     }
 
     fn set(&self, property: i32, value: i32, flags: i32) -> Result<(), String> {
@@ -159,6 +215,32 @@ impl Drop for Control {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The rate that is reported when the camera gives `rate` pictures/s for 30 s, and how often.
+    fn told(watch: &mut RateWatch, rate: u64, asked: f64) -> Vec<i64> {
+        (0..30)
+            .filter_map(|_| watch.look(1.0, rate, asked))
+            .collect()
+    }
+
+    #[test]
+    fn a_slow_camera_is_reported_once_and_a_good_one_never() {
+        assert_eq!(told(&mut RateWatch::new(), 15, 30.0), [15]); // C922 in a dim room
+        assert_eq!(told(&mut RateWatch::new(), 24, 30.0), [24]);
+        assert!(told(&mut RateWatch::new(), 28, 30.0).is_empty());
+        assert!(told(&mut RateWatch::new(), 15, 15.0).is_empty()); // it was asked for 15
+        assert!(told(&mut RateWatch::new(), 0, 30.0).is_empty()); // broken, not dark
+    }
+
+    #[test]
+    fn a_short_stop_or_a_sleeping_pc_is_not_a_slow_camera() {
+        let mut w = RateWatch::new();
+        assert!(told(&mut w, 30, 30.0).is_empty());
+        assert_eq!(w.look(2.5, 5, 30.0), None);
+        assert!(told(&mut w, 30, 30.0).is_empty());
+        assert_eq!(w.look(3600.0, 5, 30.0), None);
+        assert!(told(&mut w, 30, 30.0).is_empty());
+    }
 
     #[test]
     fn the_fast_exposure_stays_inside_what_the_camera_offers() {

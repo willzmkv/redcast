@@ -9,7 +9,7 @@ use crate::netcam::{self, NetCapture};
 use crate::processor::Processor;
 use crate::secrets::{self, NetCam};
 use crate::settings;
-use crate::shutter::Shutter;
+use crate::shutter::{RateWatch, Shutter};
 use redcast_engine_core::Platform;
 use redcast_proto::msg::{ApiError, ErrorCode, Event, Secret};
 use redcast_proto::state::{Camera, CameraMode, EngineState, PrepEngine};
@@ -65,6 +65,9 @@ pub struct WinPlatform {
     last_frames: u64,
     /// after the fast shutter was picked: when, and how bright the picture was before
     darkened: Option<(Instant, f64)>,
+    /// whether the camera keeps the rate it was asked for, and its pictures at the last look
+    rate: RateWatch,
+    last_delivered: u64,
     last_cpu: f64,
     gpu_name: String,
     vram_mb: i64,
@@ -155,6 +158,8 @@ impl WinPlatform {
             last_tick: Instant::now(),
             last_frames: 0,
             darkened: None,
+            rate: RateWatch::new(),
+            last_delivered: 0,
             last_cpu: process_cpu_seconds(),
             gpu_name,
             vram_mb,
@@ -405,6 +410,8 @@ impl WinPlatform {
         self.processor = Some(Processor::start(capture.clone(), fx));
         self.capture = Some(capture);
         self.last_frames = 0;
+        self.rate = RateWatch::new();
+        self.last_delivered = 0;
         self.update_bridge();
         Ok(())
     }
@@ -526,6 +533,7 @@ impl Platform for WinPlatform {
                     "fast" => c.latest().map(|f| (Instant::now(), brightness(&f.rgba))),
                     _ => None,
                 };
+                self.rate = RateWatch::new();
             }
             c.set_shutter(Shutter::from_setting(&state.video.shutter));
         }
@@ -775,6 +783,23 @@ impl Platform for WinPlatform {
                     events.push(Event::new(
                         "toast",
                         json!({"level": "warn", "key": "shutter.dark", "args": {}}),
+                    ));
+                }
+            }
+        }
+
+        if let Some(c) = &self.capture {
+            let delivered = c.frames();
+            let new = delivered.saturating_sub(self.last_delivered);
+            self.last_delivered = delivered;
+            // said only where Steady really helps: the camera is on automatic and can be told to keep its rate
+            if state.video.shutter == "auto" && c.can_hold_rate() {
+                if let Some(fps) = self.rate.look(dt, new, state.video.fps as f64) {
+                    let asked = state.video.fps;
+                    self.note(format!("the camera gives {fps} of {asked} pictures/s"));
+                    events.push(Event::new(
+                        "toast",
+                        json!({"level": "warn", "key": "camera.slow", "args": {"fps": fps, "of": asked}}),
                     ));
                 }
             }

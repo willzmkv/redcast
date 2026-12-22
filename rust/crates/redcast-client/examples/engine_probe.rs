@@ -126,7 +126,7 @@ fn main() {
                 "set {path}: {}",
                 if result.is_ok() { "ok" } else { "error" }
             ),
-            Ok(Event::Toast { key, .. }) => println!("toast: {key}"),
+            Ok(Event::Toast { key, args, .. }) => println!("toast: {key} {args}"),
             Ok(Event::PreviewReady) => {
                 if let Some(f) = client.take_preview() {
                     frames += 1;

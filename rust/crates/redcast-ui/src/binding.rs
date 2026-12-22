@@ -774,6 +774,7 @@ fn toast_text(key: &str, args: &Value) -> String {
     match key {
         "camera.reconnecting" => format!("Camera lost, reconnecting ({} of {})", n("n"), n("of")),
         "camera.failed" => "The camera stopped. Check that no other app is using it.".to_string(),
+        "camera.slow" => format!("The camera gives {} pictures per second instead of {}, probably because the room is dim. More light helps; Shutter on Steady keeps the rate, with a darker picture.", n("fps"), n("of")),
         "shutter.dark" => "Too little light for the Fast shutter: the picture is dark and the cut-out suffers. Use Steady, or put a light in front of you.".to_string(),
         "matting.failed" => "The AI model could not run on the GPU, so the picture is paused instead of showing your room.".to_string(),
         "model.download_failed" => "The AI model could not be downloaded. Check your connection and try again.".to_string(),
@@ -784,6 +785,12 @@ fn toast_text(key: &str, args: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_slow_camera_message_carries_both_rates() {
+        let text = toast_text("camera.slow", &json!({"fps": 15, "of": 30}));
+        assert!(text.contains("15") && text.contains("30"), "{text}");
+    }
 
     #[test]
     fn the_words_only_claim_what_is_true() {

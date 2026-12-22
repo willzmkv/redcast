@@ -145,6 +145,10 @@ pub trait FrameSource: Send + Sync {
     fn error(&self) -> Option<String>;
     /// How the camera exposes from the next picture on. Network cameras decide for themselves.
     fn set_shutter(&self, _shutter: Shutter) {}
+    /// Whether [`Shutter::Steady`] can make this camera keep its rate.
+    fn can_hold_rate(&self) -> bool {
+        false
+    }
 }
 
 impl FrameSource for Capture {
@@ -162,6 +166,10 @@ impl FrameSource for Capture {
     fn set_shutter(&self, shutter: Shutter) {
         Capture::set_shutter(self, shutter)
     }
+
+    fn can_hold_rate(&self) -> bool {
+        self.holds.load(Ordering::Relaxed)
+    }
 }
 
 /// A running capture. Dropping it stops the thread and releases the camera.
@@ -172,6 +180,8 @@ pub struct Capture {
     count: Arc<AtomicU64>,
     failed: Arc<Mutex<Option<String>>>,
     shutter: Arc<AtomicU8>,
+    /// the camera has the control behind `Shutter::Steady` (known once it is open)
+    holds: Arc<AtomicBool>,
 }
 
 impl Capture {
@@ -183,6 +193,8 @@ impl Capture {
         let failed = Arc::new(Mutex::new(None));
         let shutter = Arc::new(AtomicU8::new(0));
         let sh2 = shutter.clone();
+        let holds = Arc::new(AtomicBool::new(false));
+        let h2 = holds.clone();
         let (s2, l2, c2, f2, link) = (
             stop.clone(),
             latest.clone(),
@@ -193,7 +205,9 @@ impl Capture {
         let thread = thread::Builder::new()
             .name("redcast-capture".into())
             .spawn(move || {
-                if let Err(e) = unsafe { run(&link, (width, height, fps), &s2, &l2, &c2, &sh2) } {
+                if let Err(e) =
+                    unsafe { run(&link, (width, height, fps), &s2, &l2, &c2, (&sh2, &h2)) }
+                {
                     *f2.lock().unwrap_or_else(|p| p.into_inner()) = Some(e.to_string());
                 }
             })
@@ -205,6 +219,7 @@ impl Capture {
             count,
             failed,
             shutter,
+            holds,
         }
     }
 
@@ -254,7 +269,7 @@ unsafe fn run(
     stop: &AtomicBool,
     latest: &Mutex<Option<Arc<Frame>>>,
     count: &AtomicU64,
-    shutter: &AtomicU8,
+    (shutter, holds): (&AtomicU8, &AtomicBool),
 ) -> windows::core::Result<()> {
     init_thread();
     let activate = activates()?
@@ -325,6 +340,10 @@ unsafe fn run(
 
     let row = (w * 4) as usize;
     let mut control = Control::open(&source);
+    holds.store(
+        control.as_ref().is_some_and(Control::can_hold_rate),
+        Ordering::Relaxed,
+    );
     let mut exposing = Shutter::Auto;
     while !stop.load(Ordering::SeqCst) {
         let wanted = Shutter::from_index(shutter.load(Ordering::Relaxed));

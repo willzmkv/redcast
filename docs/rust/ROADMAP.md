@@ -87,7 +87,7 @@ Noise suppression (RNNoise, BSD-3), voice effects, mic meter, a virtual micropho
 The test webcam (Logitech C922) halves its frame rate with auto exposure in a dim room, and the preview then looks like an engine bug.
 Expose the camera's own controls through Media Foundation / `IAMCameraControl` (exposure, "auto exposure priority"/dynamic frame rate,
 gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when the camera, not the engine, limits the rate.
-**Built:** the Shutter setting (Auto, Steady, Fast; D25). Still open: gain, white balance, focus, and the hint.
+**Built:** the Shutter setting (Auto, Steady, Fast; D25) and the hint (D29). Still open: gain, white balance, focus.
 
 ## 9. Quality and performance work on what exists
 

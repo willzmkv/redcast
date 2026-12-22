@@ -154,6 +154,12 @@ pictures/s in, 30 out, with the lens blur; time per picture about 53 ms. While a
   remembered. Now the memory adds nothing (and takes no plain wall away) while the visible room does not fit it, what it adds has to hang
   together with the person, and a small loose piece that looks like the remembered room goes. 7 % are left.
 
+**D29. The app says when the camera is the slow part.** (issue #14) With the shutter on `auto`, the engine counts the pictures the *camera*
+  delivers (not the ones it finishes, so a busy GPU is not blamed on the light). Below 85 % of the asked rate in two stretches of 3 s in a row,
+  it says so once per opening or shutter change. It stays silent for cameras without the control behind `steady`, phones included. Tried on the
+  C922 in the evening: 15 of 30, one message. In that light `steady` gives 30 pictures/s but a third less brightness (94 → 63 of 255; `fast`
+  30), so the message names the price and recommends light first.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

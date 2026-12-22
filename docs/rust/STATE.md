@@ -35,7 +35,7 @@ application: an engine and a Slint window, talking API v1 over a local WebSocket
 | Background **replace** (picture picker) and **remove** (green screen) | works in tests; not exercised in the live window |
 | Matting: RVM (Ultra / Quality / Balanced / Fast / Auto), MODNet, IS-Net, BiRefNet lite with RVM, Longpipe XL | works; RVM is the recommended one (`DECISIONS.md` D6, D23, D24) |
 | Memory of the room that cleans RVM's matte around moving hands (fixed camera) | works, with known defects ([`HANDOFF.md`](HANDOFF.md)) |
-| Shutter: Auto, Steady (default), Fast; warning when Fast is too dark | works on a Logitech C922 |
+| Shutter: Auto, Steady (default), Fast; warnings when Fast is too dark and when Auto makes the camera slow | works on a Logitech C922 |
 | Edge colour from the network's foreground estimate | works |
 | Lens correction (distortion, focal crop, vignette, sharpen) | works, GPU |
 | Preview separate from publishing: the camera opens for the preview, the big button publishes | works |
