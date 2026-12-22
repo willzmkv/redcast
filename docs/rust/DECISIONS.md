@@ -144,13 +144,24 @@ pictures/s in, 30 out, with the lens blur; time per picture about 53 ms. While a
   prepares a session for the first working size. The network is now opened again, about 0.5 s: Ultra after a live switch 27 pictures/s.
 * `fast` shutter: the C922 is already at its highest gain there, so more light is the only help. The app says so when the picture gets a quarter darker.
 
+**D28. RVM in half precision, and what the memory of the room may add.**
+* The published fp16 files of RVM v1.0.0 replace the fp32 ones. Same 60 pictures, same machine: Ultra 35.1 → 21.4 ms, Quality 28.5 → 17.9,
+  Balanced 24.2 → 16.7, Fast 18.7 → 13.3 (this includes filling the input on three threads). The mattes over two moving sequences of 100
+  pictures are on average less than 0.1 of 255 apart. End to end at 720p, Ultra after live switches: 30 pictures/s. That the driver
+  uses the matrix instructions of RDNA 3 for it was not checked. The window showed the *setting* (fp16) while fp32 ran; it now shows what runs.
+* Pieces of furniture and wall floated beside the person. On 1200 raw pictures the network had loose pieces in 2 % of them, the memory of the
+  room (D26) in 22 % with the steady shutter: the exposure jumps when a person passes the window, and then the whole room differs from what is
+  remembered. Now the memory adds nothing (and takes no plain wall away) while the visible room does not fit it, what it adds has to hang
+  together with the person, and a small loose piece that looks like the remembered room goes. 7 % are left.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |
 |---|---|
 | capture | 28–32 fps (camera), 15–16 fps in a dim room (the camera's auto exposure) |
 | RVM mattes, isolated (spike S1) | MobileNet 10.6–16 ms; ResNet50 24 ms @0.375, 34.7 ms @0.5 |
-| engine frame total (matte + edge colour + compose) | Ultra 38, Quality 29, Balanced 26, Fast 20 ms |
+| engine frame total with fp32 (matte + edge colour + compose) | Ultra 38, Quality 29, Balanced 26, Fast 20 ms |
+| network + edge colour with fp16 (D28) | Ultra 21, Quality 18, Balanced 17, Fast 13 ms |
 | GPU post-processing | 2.7–3.5 ms (soft blur), 7.8 ms with the lens blur |
 | MODNet | 22 ms |
 | IS-Net | ~50 ms per matte (async) |

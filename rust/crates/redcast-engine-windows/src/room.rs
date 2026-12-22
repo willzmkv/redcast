@@ -179,6 +179,32 @@ fn around_bin(colours: &[f32], bin: usize) -> f32 {
     sum
 }
 
+/// Every cell that can be reached from `start` over cells that are `open`, `start` included. `seen` marks them.
+fn flood(
+    start: Vec<usize>,
+    seen: &mut [bool],
+    open: impl Fn(usize) -> bool,
+    gw: usize,
+    gh: usize,
+) -> Vec<usize> {
+    let mut cells = start;
+    let mut next = 0;
+    while next < cells.len() {
+        let (x, y) = (cells[next] % gw, cells[next] / gw);
+        next += 1;
+        for ny in y.saturating_sub(1)..(y + 2).min(gh) {
+            for nx in x.saturating_sub(1)..(x + 2).min(gw) {
+                let g = ny * gw + nx;
+                if !seen[g] && open(g) {
+                    seen[g] = true;
+                    cells.push(g);
+                }
+            }
+        }
+    }
+    cells
+}
+
 impl Room {
     fn reset(&mut self, w: usize, h: usize) {
         let cells = w.div_ceil(CELL) * h.div_ceil(CELL);
@@ -234,6 +260,14 @@ impl Room {
                 });
             }
         });
+        // a loose piece that looks exactly like the room behind it is room, however long the network has held on to it
+        let pieces = self.loose_room(&now, &was, &a, gw, gh);
+        if !pieces.is_empty() {
+            for g in pieces {
+                a[g] = 0.0;
+                self.cell(g).for_each(|i| alpha[i] = 0.0);
+            }
+        }
         let (mut tmp, mut buf) = (vec![0.0f32; n], vec![0.0f32; n]);
         // surely room: nothing of the person within two cells
         let person: Vec<f32> = a.iter().map(|v| (*v >= 0.02) as u8 as f32).collect();
@@ -245,7 +279,20 @@ impl Room {
         let watched: Vec<usize> = (0..n)
             .filter(|g| sure[*g] && self.seen[*g] >= 3 && self.age[*g] == 0.0)
             .collect();
+        // how well the memory describes what is visible now: right after a jump of the exposure it does not, and then a
+        // difference is no sign of a person
+        let mut trust = 1.0;
         if watched.len() > 200 {
+            // not beside the person: a finger that the network lost differs from the room as well
+            max_filter(&person, gw, gh, 8, &mut tmp, &mut buf);
+            let clear = || watched.iter().filter(|g| buf[**g] < 0.5);
+            let off = clear().filter(|g| apart(&now[**g], &was[**g]) > 0.6 * SAME_ROOM);
+            trust = 1.0
+                - step(
+                    0.03,
+                    0.10,
+                    off.count() as f32 / clear().count().max(1) as f32,
+                );
             for (c, s) in shift.iter_mut().enumerate() {
                 let mut d: Vec<f32> = watched.iter().map(|g| now[*g][c] - was[*g][c]).collect();
                 let mid = d.len() / 2;
@@ -263,10 +310,63 @@ impl Room {
             }
         }
 
-        if let Some(plan) = self.plan(&now, &was, &a, gw, gh) {
+        if let Some(mut plan) = self.plan(&now, &was, &a, gw, gh) {
+            plan.colourful.iter_mut().for_each(|c| *c *= trust);
+            plan.foreign.iter_mut().for_each(|c| *c *= trust);
+            let before = alpha.to_vec();
             self.fix(rgba, alpha, fgr, edge, &plan);
+            self.only_attached(&before, alpha, &a, gw, gh);
         }
         self.learn(rgba, &now, &was, &sure, shift, dt);
+    }
+
+    /// The pixels of a cell of the grid.
+    fn cell(&self, g: usize) -> impl Iterator<Item = usize> + use<> {
+        let (w, h) = self.size;
+        let (x, y) = (g % w.div_ceil(CELL) * CELL, g / w.div_ceil(CELL) * CELL);
+        (y..(y + CELL).min(h)).flat_map(move |y| (x..(x + CELL).min(w)).map(move |x| y * w + x))
+    }
+
+    /// The cells of small pieces of the matte `a` that touch no larger one and look like the remembered room.
+    fn loose_room(&self, now: &[Rgb], was: &[Rgb], a: &[f32], gw: usize, gh: usize) -> Vec<usize> {
+        let mut seen = vec![false; a.len()];
+        let mut pieces = Vec::new();
+        for g in 0..a.len() {
+            if a[g] >= 0.02 && !seen[g] {
+                seen[g] = true;
+                pieces.push(flood(vec![g], &mut seen, |g| a[g] >= 0.02, gw, gh));
+            }
+        }
+        let largest = pieces.iter().map(Vec::len).max().unwrap_or(0);
+        pieces.retain(|p| {
+            let same = |g: &&usize| self.seen[**g] >= 3 && apart(&now[**g], &was[**g]) < SAME_ROOM;
+            p.len() * 10 < largest && p.iter().filter(same).count() * 10 >= p.len() * 8
+        });
+        pieces.concat()
+    }
+
+    /// What was added to the matte has to hang together with what the network found; the rest is put back.
+    fn only_attached(&self, before: &[f32], alpha: &mut [f32], a: &[f32], gw: usize, gh: usize) {
+        let mean = |v: &[f32], g: usize| {
+            let (sum, n) = self
+                .cell(g)
+                .fold((0.0, 0.0), |(s, n), i| (s + v[i], n + 1.0));
+            sum / n
+        };
+        let after: Vec<f32> = (0..a.len()).map(|g| mean(alpha, g)).collect();
+        let mut held: Vec<bool> = a.iter().map(|v| *v > 0.3).collect();
+        let start = (0..a.len()).filter(|g| held[*g]).collect();
+        flood(start, &mut held, |g| after[g] > 0.25, gw, gh);
+        // the soft rim of what is held stays too
+        let rim: Vec<f32> = held.iter().map(|h| *h as u8 as f32).collect();
+        let (mut tmp, mut wide) = (vec![0.0f32; a.len()], vec![0.0f32; a.len()]);
+        max_filter(&rim, gw, gh, 2, &mut tmp, &mut wide);
+        for g in 0..a.len() {
+            if wide[g] < 0.5 && after[g] > a[g] {
+                self.cell(g)
+                    .for_each(|i| alpha[i] = alpha[i].min(before[i]));
+            }
+        }
     }
 
     fn plan(&mut self, now: &[Rgb], was: &[Rgb], a: &[f32], gw: usize, gh: usize) -> Option<Plan> {
@@ -745,6 +845,42 @@ mod tests {
         assert!((share - 0.5).abs() < 0.12, "alpha after the curve {share}");
         // the colour is the skin again, not skin mixed with the wall
         assert!(fgr[i * 4 + 1].abs_diff(110) < 25, "{}", fgr[i * 4 + 1]);
+    }
+
+    #[test]
+    fn a_jump_of_the_exposure_does_not_turn_the_room_into_a_person() {
+        let mut room = learned();
+        let (mut rgba, alpha) = scene(100, 200, 1.0);
+        for px in rgba.as_chunks_mut::<4>().0 {
+            for v in &mut px[..3] {
+                *v = (*v as f32 * 0.9) as u8; // less than what restarts the memory
+            }
+        }
+        let (a, _) = clean(&mut room, &rgba, &alpha);
+        let added = (0..W * H)
+            .filter(|i| alpha[*i] == 0.0 && a[*i] > 0.1)
+            .count();
+        assert_eq!(added, 0);
+    }
+
+    #[test]
+    fn a_loose_piece_goes_only_when_it_looks_like_the_room() {
+        let (rgba, mut alpha) = scene(100, 200, 1.0);
+        for y in 80..100 {
+            alpha[y * W + 260..y * W + 280].fill(0.8); // held on to by the network
+        }
+        let (a, _) = clean(&mut learned(), &rgba, &alpha);
+        assert_eq!(a[90 * W + 270], 0.0);
+        assert!(a[90 * W + 150] > 0.95);
+        // a hand whose arm is out of the picture stays
+        let mut hand = rgba.clone();
+        for y in 80..100 {
+            for x in 260..280 {
+                hand[(y * W + x) * 4..][..3].copy_from_slice(&[190, 110, 95]);
+            }
+        }
+        let (a, _) = clean(&mut learned(), &hand, &alpha);
+        assert!(a[90 * W + 270] > 0.7, "{}", a[90 * W + 270]);
     }
 
     #[test]
