@@ -51,11 +51,24 @@ model!(
     }
 );
 model!(
+    /// The local motion-JPEG address other programs (OBS) can read while publishing.
+    pub struct Bridge {
+        /// empty when the engine has no bridge
+        pub url: String,
+        /// programs connected to it now
+        pub clients: i64,
+    }
+);
+model!(
     pub struct Stream {
+        /// the camera is open and the preview runs
+        pub capturing: bool,
+        /// the picture is being published to other programs
         pub running: bool,
         pub fps: f64,
         pub latency_ms: f64,
         pub vcam: Vcam,
+        pub bridge: Bridge,
         pub width: i64,
         pub height: i64,
         pub cpu_mode: bool,
@@ -306,7 +319,8 @@ impl EngineState {
             "api": crate::API_VERSION,
             "engine": { "name": "", "version": "", "platform": "", "gpu": { "name": "", "backend": "", "precision": "fp16", "vram_mb": 0 },
                         "ready": false, "features": [], "modes": [] },
-            "stream": { "running": false, "fps": 0.0, "latency_ms": 0.0, "vcam": { "name": "RedCast Camera", "live": false },
+            "stream": { "capturing": false, "running": false, "fps": 0.0, "latency_ms": 0.0, "vcam": { "name": "RedCast Camera", "live": false },
+                        "bridge": { "url": "", "clients": 0 },
                         "width": 1280, "height": 720, "cpu_mode": false, "engine_provider": "" },
             "stats": { "gpu_pct": 0.0, "cpu_pct": 0.0, "compiles_live": 0 },
             "cameras": [],

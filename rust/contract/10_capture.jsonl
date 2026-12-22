@@ -1,0 +1,35 @@
+{"server": {}}
+{"connect": "a"}
+{"conn": "a", "send": {"id": 1, "method": "hello", "params": {"client": "contract", "api": 1, "token": "$TOKEN"}}}
+{"conn": "a", "expect": {"id": 1, "result": {"api": 1}}}
+{"conn": "a", "send": {"id": 2, "method": "preview.configure", "params": {"max_fps": 30, "max_width": 320, "format": "jpeg"}}}
+{"conn": "a", "expect": {"id": 2, "result": {"max_fps": 30}}}
+{"note": "capture.start opens the camera and the preview; nothing is published"}
+{"conn": "a", "send": {"id": 3, "method": "capture.start"}}
+{"conn": "a", "expect": {"id": 3, "result": {"ok": true}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/stream/capturing", "value": true}, {"op": "replace", "path": "/stream/fps", "value": 29.8}, {"op": "replace", "path": "/stream/latency_ms", "value": 38.0}]}}}
+{"conn": "a", "expect_binary": {"kind": 1, "stream": 0, "width": 320, "height": 180}}
+{"note": "stream.start publishes, stream.stop ends publishing and the preview keeps running"}
+{"conn": "a", "send": {"id": 4, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 4, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 5, "method": "stream.stop"}}
+{"conn": "a", "expect": {"id": 5, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 6, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 6, "result": {"stream": {"capturing": true, "running": false}}}}
+{"conn": "a", "expect_binary": {"kind": 1, "stream": 0}}
+{"note": "capture.stop closes the camera"}
+{"conn": "a", "send": {"id": 7, "method": "capture.stop"}}
+{"conn": "a", "expect": {"id": 7, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "expect_none": true, "within_ms": 500}
+{"note": "a client that never asked for the capture gets the old behaviour: stream.stop closes everything"}
+{"conn": "a", "send": {"id": 8, "method": "stream.start"}}
+{"conn": "a", "expect": {"id": 8, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 9, "method": "stream.stop"}}
+{"conn": "a", "expect": {"id": 9, "result": {"ok": true}}}
+{"conn": "a", "drain": true}
+{"conn": "a", "send": {"id": 10, "method": "state.get"}}
+{"conn": "a", "expect": {"id": 10, "result": {"stream": {"capturing": false, "running": false}}}}

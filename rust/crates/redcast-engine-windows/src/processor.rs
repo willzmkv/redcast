@@ -2,6 +2,7 @@
 //! It runs on its own thread, always on the newest frame (frames that arrive while it is busy are skipped, never
 //! queued), and keeps nothing on disk.
 
+use crate::bridge::Feed;
 use crate::capture::FrameSource;
 use crate::depth::{self, DepthMap, DepthWorker};
 use crate::effects::{self, BlurKind, Effects, Mode};
@@ -15,15 +16,37 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// One finished picture and the camera frame it was made from.
+struct Output {
+    picture: Arc<Frame>,
+    source: Arc<Frame>,
+    /// the picture was flipped left to right
+    mirrored: bool,
+}
+
 #[derive(Default)]
 struct Shared {
     effects: RwLock<Option<Effects>>,
-    output: Mutex<Option<Arc<Frame>>>,
+    output: Mutex<Option<Output>>,
     frames: AtomicU64,
     /// milliseconds x 10 of the last frame's processing
     latency_x10: AtomicU64,
     error: Mutex<Option<String>>,
     stop: AtomicBool,
+}
+
+impl Feed for Shared {
+    fn count(&self) -> u64 {
+        self.frames.load(Ordering::Relaxed)
+    }
+
+    fn latest(&self) -> Option<Arc<Frame>> {
+        self.output
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(|o| o.picture.clone())
+    }
 }
 
 pub struct Processor {
@@ -55,11 +78,26 @@ impl Processor {
     }
 
     pub fn latest(&self) -> Option<Arc<Frame>> {
-        self.shared
-            .output
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.shared.latest()
+    }
+
+    /// The pictures, for the OBS bridge.
+    pub fn feed(&self) -> Arc<dyn Feed> {
+        self.shared.clone()
+    }
+
+    /// The camera frame behind [`Processor::latest`], flipped like it so that both can be laid over each other.
+    pub fn latest_source(&self) -> Option<Frame> {
+        let (source, mirrored) = {
+            let g = self.shared.output.lock().unwrap_or_else(|p| p.into_inner());
+            let o = g.as_ref()?;
+            (o.source.clone(), o.mirrored)
+        };
+        let mut f = (*source).clone();
+        if mirrored {
+            effects::mirror(&mut f);
+        }
+        Some(f)
     }
 
     pub fn frames(&self) -> u64 {
@@ -333,7 +371,11 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     (t0.elapsed().as_secs_f64() * 10_000.0) as u64,
                     Ordering::Relaxed,
                 );
-                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {
+                    picture: Arc::new(out),
+                    source: frame,
+                    mirrored: false,
+                });
                 sh.frames.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -418,7 +460,11 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
         }
         sh.latency_x10
             .store((total * 10.0) as u64, Ordering::Relaxed);
-        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {
+            picture: Arc::new(out),
+            source: frame,
+            mirrored: fx.mirror,
+        });
         sh.frames.fetch_add(1, Ordering::Relaxed);
     }
 }

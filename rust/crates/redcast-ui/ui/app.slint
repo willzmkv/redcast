@@ -461,6 +461,15 @@ export component AppWindow inherits Window {
     in-out property <float> sharp: 25;
     in property <string> fps-text: "29.8";
     in property <image> original;
+    // what is really happening, in words (binding.rs `status_words`)
+    in property <string> status-text: root.live ? "Live, nothing connected" : "Preview only";
+    in property <string> publish-title: root.live ? "Broadcasting" : "Not broadcasting";
+    in property <string> publish-detail: root.live ? "waiting for OBS (see Engine)" : "Only you see this";
+    in property <string> latency-text: "39";
+    // the address OBS reads; empty when the engine has none
+    in property <string> obs-url: "http://127.0.0.1:43118/demo/";
+    in property <int> obs-clients: 0;
+    in-out property <bool> obs-copied: false;
     in property <string> rec-time: "00:00";
     in property <[string]> sources;
     in-out property <int> source-idx: 0;
@@ -515,6 +524,7 @@ export component AppWindow inherits Window {
     changed sharp => { root.ui-changed("sharp"); }
     changed source-idx => { root.ui-changed("source-idx"); }
     changed size-idx => { root.ui-changed("size-idx"); }
+    changed compare-on => { root.ui-changed("compare"); }
     Timer { interval: 800ms; running: root.live; triggered => { root.breath = !root.breath; } }
     changed tab => { Tips.hide(); }
 
@@ -544,8 +554,8 @@ export component AppWindow inherits Window {
                 Btn { text: root.gpu-text; y: 7px; height: 34px; clicked => { root.tab = 3; } help-title: "GPU"; help-body: "The GPU running the matting engines. Click for engine details."; }
                 Rectangle { horizontal-stretch: 1; }
                 Rectangle { width: 8px; height: 8px; y: 20px; background: Theme.accent; opacity: root.live ? (root.breath ? 1.0 : 0.35) : 0.35; animate opacity { duration: 800ms; easing: ease-in-out; } }
-                Text { text: root.engine-status != "" ? root.engine-status : (root.live ? "RedCast Camera  live" : "RedCast Camera  idle"); color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
-                Text { text: fps-text + " fps  /  39 ms"; color: Theme.dim; font-family: Theme.num; font-weight: 500; font-size: 13.5px; vertical-alignment: center; }
+                Text { text: root.engine-status != "" ? root.engine-status : root.status-text; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 13px; vertical-alignment: center; }
+                Text { text: fps-text + " fps  /  " + root.latency-text + " ms"; color: Theme.dim; font-family: Theme.num; font-weight: 500; font-size: 13.5px; vertical-alignment: center; }
             }
         }
         HorizontalLayout {
@@ -640,8 +650,8 @@ export component AppWindow inherits Window {
                         Rectangle { horizontal-stretch: 1; }
                         if root.wide: VerticalLayout {
                             alignment: center;
-                            Text { text: root.live ? "Broadcasting" : "Not broadcasting"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: right; }
-                            Text { text: root.live ? "to RedCast Camera" : "Start to publish RedCast Camera"; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; horizontal-alignment: right; }
+                            Text { text: root.publish-title; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 14px; horizontal-alignment: right; }
+                            Text { text: root.publish-detail; color: Theme.dim; font-family: Theme.ui; font-size: 12.5px; horizontal-alignment: right; }
                         }
                         Rectangle {
                             width: 64px;
@@ -671,7 +681,8 @@ export component AppWindow inherits Window {
                             live-ta := HelpArea {
                                 clicked => { root.live = !root.live; }
                                 help-title: root.live ? "Stop broadcasting" : "Start broadcasting";
-                                help-body: "Publishes RedCast Camera so Zoom, Meet and OBS can pick it. Stop to release the virtual camera.";
+                                help-body: "Sends the picture to OBS (the address is in the Engine tab). Stopping sends black instead; your preview keeps running.";
+                                help-cost: "There is no camera device for Zoom or Meet yet: use OBS's own virtual camera for those.";
                             }
                         }
                     }
@@ -762,9 +773,43 @@ export component AppWindow inherits Window {
                         Ruler { title: "Vignette"; hint: "- lifts corners, + darkens"; min: -100; max: 100; value <=> root.vig; shown: Theme.fmt2(root.vig / 100); lo: "-1.00"; mid: "0.00"; hi: "1.00"; help-title: "Vignette"; help-body: "Darkens the corners (+) or lifts them (-)."; }
                         Ruler { title: "Sharpen"; min: 0; max: 100; value <=> root.sharp; shown: Theme.fmt2(root.sharp / 100); lo: "0.00"; mid: "0.50"; hi: "1.00"; help-title: "Sharpen"; help-body: "A 3x3 unsharp mask that brings back detail lost to the lens and to compression."; help-cost: "Above about 0.5 it starts to show halos."; }
                     }
-                    if root.tab >= 2: VerticalLayout {
+                    if root.tab == 2: VerticalLayout {
                         padding: 16px;
-                        Text { text: "Prototype: this tab is built after the design is signed off."; color: Theme.faint; font-size: 13px; wrap: word-wrap; }
+                        Text { text: "Audio effects are not built yet."; color: Theme.dim; font-size: 13px; wrap: word-wrap; }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                    if root.tab == 3: VerticalLayout {
+                        padding: 16px;
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: "Send to OBS"; color: Theme.text; font-family: Theme.ui; font-weight: 600; font-size: 16px; }
+                        if root.obs-url == "": Text { text: "This engine has no address for OBS."; color: Theme.dim; font-family: Theme.ui; font-size: 13px; wrap: word-wrap; }
+                        if root.obs-url != "": VerticalLayout {
+                            spacing: 12px;
+                            Text { text: "1.  Copy the address.\n2.  In OBS, add a Browser source and paste it as the URL. Use your capture size as width and height.\n3.  Start broadcasting here."; color: Theme.dim; font-family: Theme.ui; font-size: 13px; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                alignment: start;
+                                Btn {
+                                    height: 34px;
+                                    text: root.obs-copied ? "Copied" : "Copy OBS address";
+                                    clicked => { url-text.select-all(); url-text.copy(); url-text.clear-selection(); root.obs-copied = true; }
+                                    help-title: "Copy OBS address";
+                                    help-body: "The address holds a secret: whoever has it can watch your broadcast on this PC. It stays the same after a restart.";
+                                    help-cost: "The picture is only encoded while OBS is connected.";
+                                }
+                                Text { text: root.obs-clients == 0 ? "Nothing connected" : (root.obs-clients == 1 ? "1 program connected" : root.obs-clients + " programs connected"); color: Theme.text; font-family: Theme.ui; font-size: 13px; vertical-alignment: center; }
+                            }
+                            Text { text: "For Zoom, Meet or Teams, start OBS's own virtual camera and choose it there."; color: Theme.dim; font-family: Theme.ui; font-size: 13px; wrap: word-wrap; }
+                            // only here to reach the clipboard: never drawn, because the address holds a secret
+                            Rectangle {
+                                height: 0px;
+                                clip: true;
+                                url-text := TextInput { text: root.obs-url; read-only: true; opacity: 0; }
+                            }
+                        }
+                        Timer { interval: 2s; running: root.obs-copied; triggered => { root.obs-copied = false; } }
+                        Text { text: "GPU load, logs and model status are not built yet."; color: Theme.dim; font-family: Theme.ui; font-size: 13px; wrap: word-wrap; }
                     }
                 }
             }

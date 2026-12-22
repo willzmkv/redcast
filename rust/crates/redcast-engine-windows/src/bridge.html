@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>RedCast</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden }
+  canvas { display: block; width: 100vw; height: 100vh; object-fit: contain }
+</style>
+<canvas></canvas>
+<script>
+// Shows video.mjpg. A plain <img> would freeze on the last picture when the engine closes, and never come back.
+const canvas = document.querySelector("canvas"), ctx = canvas.getContext("2d");
+const black = () => { ctx.fillStyle = "#000"; ctx.fillRect(0, 0, canvas.width, canvas.height); };
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+function headEnd(b) {
+  for (let i = 0; i + 3 < b.length; i++)
+    if (b[i] === 13 && b[i + 1] === 10 && b[i + 2] === 13 && b[i + 3] === 10) return i + 4;
+  return -1;
+}
+
+async function play() {
+  const abort = new AbortController();
+  let heard = performance.now();
+  // the engine sends something at least twice a second, also while nothing is published
+  const watch = setInterval(() => { if (performance.now() - heard > 2000) abort.abort(); }, 250);
+  try {
+    const answer = await fetch("video.mjpg", { signal: abort.signal, cache: "no-store" });
+    if (!answer.ok) return;
+    const reader = answer.body.getReader();
+    let buf = new Uint8Array(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      heard = performance.now();
+      const joined = new Uint8Array(buf.length + value.length);
+      joined.set(buf); joined.set(value, buf.length);
+      buf = joined;
+      let newest = null;
+      for (;;) {
+        const start = headEnd(buf);
+        if (start < 0) break;
+        const size = /content-length: (\d+)/i.exec(new TextDecoder().decode(buf.subarray(0, start)));
+        if (!size) return;
+        const end = start + Number(size[1]);
+        if (buf.length < end) break;
+        newest = buf.slice(start, end);
+        buf = buf.slice(end);
+      }
+      if (newest) {
+        const picture = await createImageBitmap(new Blob([newest], { type: "image/jpeg" }));
+        if (canvas.width !== picture.width || canvas.height !== picture.height) {
+          canvas.width = picture.width; canvas.height = picture.height;
+        }
+        ctx.drawImage(picture, 0, 0);
+        picture.close();
+      }
+    }
+  } catch (e) {
+    // the engine closed or went silent: go black and try again
+  } finally {
+    clearInterval(watch);
+    abort.abort();
+    black();
+  }
+}
+
+(async () => { for (;;) { await play(); await sleep(1000); } })();
+</script>

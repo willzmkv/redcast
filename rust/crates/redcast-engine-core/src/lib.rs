@@ -34,6 +34,18 @@ pub trait Platform: Send + 'static {
     fn start_stream(&mut self, state: &mut EngineState) -> Result<(), ApiError>;
     fn stop_stream(&mut self, state: &mut EngineState);
 
+    /// Open the camera for the preview only: nothing is published. Same checks as [`Platform::start_stream`].
+    fn start_capture(&mut self, _state: &mut EngineState) -> Result<(), ApiError> {
+        Err(ApiError::new(
+            ErrorCode::Unsupported,
+            "this engine cannot show a preview without streaming",
+        ))
+    }
+    /// Stop publishing but keep the camera and the preview. Only called after a successful `start_capture`.
+    fn stop_publishing(&mut self, state: &mut EngineState) {
+        self.stop_stream(state);
+    }
+
     fn refresh_cameras(&mut self, _state: &mut EngineState) {}
     /// The core already validated the address. Never echo it.
     fn probe_camera(&mut self, _url: &Secret) -> Result<(bool, String), ApiError> {
@@ -115,6 +127,8 @@ pub trait Platform: Send + 'static {
 pub struct Core<P: Platform> {
     pub state: EngineState,
     pub platform: P,
+    /// a client asked for the preview itself (`capture.start`), so `stream.stop` must not close the camera
+    capture_held: bool,
 }
 
 /// `(scheme, host)` of a camera address, or `None` when it is not http(s)/rtsp(s) with a host.
@@ -142,7 +156,11 @@ const BAD_ADDRESS: &str = "address must be http://, https://, rtsp:// or rtsps:/
 impl<P: Platform> Core<P> {
     pub fn new(mut platform: P) -> Self {
         let state = platform.initial_state();
-        Self { state, platform }
+        Self {
+            state,
+            platform,
+            capture_held: false,
+        }
     }
 
     /// Run `f`; on `Ok` return the patch it caused, on `Err` put the state back as it was.
@@ -185,6 +203,23 @@ impl<P: Platform> Core<P> {
         if let Err(e) = self.platform.apply(&self.state, &changed) {
             self.state = before;
             return Err(e);
+        }
+        Ok(())
+    }
+
+    /// What has to hold before the camera is opened.
+    fn can_open_camera(&self) -> Result<(), ApiError> {
+        if !self.state.engine.ready {
+            return Err(ApiError::new(
+                ErrorCode::NotReady,
+                "engines are still being prepared",
+            ));
+        }
+        if self.cam_health() == "error" {
+            return Err(ApiError::new(
+                ErrorCode::CameraError,
+                "the selected camera is not available",
+            ));
         }
         Ok(())
     }
@@ -356,22 +391,41 @@ impl<P: Platform> Backend for Core<P> {
             Method::SetMany(items) => self.set_many(items, true),
             Method::LensPreset { name } => self.lens_preset(name),
             Method::StreamStart => {
-                if !self.state.engine.ready {
-                    return Handled::err(ApiError::new(
-                        ErrorCode::NotReady,
-                        "engines are still being prepared",
-                    ));
-                }
-                if self.cam_health() == "error" {
-                    return Handled::err(ApiError::new(
-                        ErrorCode::CameraError,
-                        "the selected camera is not available",
-                    ));
+                if let Err(e) = self.can_open_camera() {
+                    return Handled::err(e);
                 }
                 let r = self.edit(|p, st| p.start_stream(st).map(|_| json!({"ok": true})));
                 self.done(r)
             }
             Method::StreamStop => {
+                let keep_preview = self.capture_held && self.state.stream.capturing;
+                let r = self.edit(|p, st| {
+                    if keep_preview {
+                        p.stop_publishing(st);
+                    } else {
+                        p.stop_stream(st);
+                    }
+                    Ok(json!({"ok": true}))
+                });
+                self.done(r)
+            }
+            Method::CaptureStart => {
+                if let Err(e) = self.can_open_camera() {
+                    return Handled::err(e);
+                }
+                let open = self.state.stream.capturing;
+                let r = self.edit(|p, st| {
+                    if !open {
+                        p.start_capture(st)?;
+                    }
+                    Ok(json!({"ok": true}))
+                });
+                self.capture_held |= r.is_ok();
+                self.done(r)
+            }
+            Method::CaptureStop => {
+                // no camera, nothing to publish either
+                self.capture_held = false;
                 let r = self.edit(|p, st| {
                     p.stop_stream(st);
                     Ok(json!({"ok": true}))

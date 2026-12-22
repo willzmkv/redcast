@@ -142,7 +142,8 @@ impl Running {
     }
 }
 
-fn random_token() -> String {
+/// 32 hex digits from the operating system's randomness.
+pub fn random_token() -> String {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).expect("os randomness");
     b.iter().map(|x| format!("{x:02x}")).collect()

@@ -212,10 +212,10 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
         ui,
         vec![
             WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(931.0, 450.0),
+                position: slint::LogicalPosition::new(931.0, 490.0),
             },
             WindowEvent::PointerPressed {
-                position: slint::LogicalPosition::new(931.0, 450.0),
+                position: slint::LogicalPosition::new(931.0, 490.0),
                 button: PointerEventButton::Left,
             },
         ],
@@ -224,7 +224,7 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
         pointer(
             ui,
             vec![WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(x, 452.0),
+                position: slint::LogicalPosition::new(x, 492.0),
             }],
         );
         std::thread::sleep(Duration::from_millis(30));
@@ -232,7 +232,7 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
     pointer(
         ui,
         vec![WindowEvent::PointerReleased {
-            position: slint::LogicalPosition::new(1250.0, 452.0),
+            position: slint::LogicalPosition::new(1250.0, 492.0),
             button: PointerEventButton::Left,
         }],
     );
@@ -267,7 +267,7 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
             && wait_ui(ui, 5, |u| u.get_lens_look(), 4),
     );
 
-    on_ui(ui, |u| u.set_quality(3));
+    on_ui(ui, |u| u.set_quality(4));
     ck(
         "quality Auto is sent as mode auto",
         obs.until(5, |s| s.video.quality.mode == "auto"),
@@ -294,6 +294,38 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
         obs.until(5, |s| s.video.camera == "dev1"),
     );
 
+    // the preview alone: the camera is open, nothing is broadcast
+    ck(
+        "the header says the camera is off",
+        wait_ui(
+            ui,
+            3,
+            |u| u.get_status_text().to_string(),
+            "Camera off".into(),
+        ),
+    );
+    on_ui(ui, |_| {
+        crate::binding::call(redcast_proto::msg::Method::CaptureStart)
+    });
+    ck(
+        "the preview runs without broadcasting",
+        obs.until(5, |s| s.stream.capturing && !s.stream.running)
+            && wait_ui(
+                ui,
+                3,
+                |u| u.get_status_text().to_string(),
+                "Preview only".into(),
+            ),
+    );
+    ck("Compare brings the raw picture", {
+        on_ui(ui, |u| {
+            u.set_original(Default::default());
+            u.set_compare_on(true);
+        });
+        wait_ui(ui, 15, |u| u.get_original().size().width > 0, true)
+    });
+    on_ui(ui, |u| u.set_compare_on(false));
+
     click(ui, 860.0, 757.0); // record
     ck(
         "the record button starts the stream",
@@ -311,6 +343,10 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
     ck(
         "the record button stops the stream",
         obs.until(5, |s| !s.stream.running),
+    );
+    ck(
+        "the preview keeps running after the broadcast ends",
+        obs.until(2, |s| s.stream.capturing),
     );
 }
 

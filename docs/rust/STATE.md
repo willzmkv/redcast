@@ -36,6 +36,9 @@ application: an engine and a Slint window, talking API v1 over a local WebSocket
 | Matting: RVM (Ultra / Quality / Balanced / Fast / Auto), MODNet, IS-Net | works; RVM is the recommended one (see `DECISIONS.md` D6) |
 | Edge colour from the network's foreground estimate | works |
 | Lens correction (distortion, focal crop, vignette, sharpen) | works, GPU |
+| Preview separate from publishing: the camera opens for the preview, the big button publishes | works |
+| **OBS bridge**: motion JPEG on `127.0.0.1:43118` with a secret in the path, black unless publishing | works in OBS 33.0.3 (Browser source, isolated copy): 30 fps, black when stopped or closed, reconnects. If OBS opens first, the source needs one Refresh |
+| Compare (original / processed) | works in the self-test; not exercised in the live window |
 | Models: download on first use, SHA-256 checked | works |
 | `/video/*` settings persisted in `%APPDATA%\RedCast\settings.json` | works |
 | **Virtual camera**, Auto-frame, Eye contact, Relight, Beauty, Audio, recording | **not built** (SOON in the window); `vcam.live` is always false |
@@ -45,9 +48,10 @@ Typical cost per frame at 720p on an RX 7700 XT: Ultra 38 ms, Quality 29, Balanc
 
 ## Known problems and limits
 
-* **No other program can use the picture** (no virtual camera). The window header says "RedCast Camera live" while streaming; that is
-  a label, not a device.
-* The Engine and Audio tabs of the window are placeholders.
+* **No camera device** (no virtual camera): other programs get the picture only through the OBS bridge.
+* Compare lays the original over the result; with lens correction on, the two do not line up (the original is not corrected).
+* The camera stays open when the window closes while the engine keeps running.
+* The Audio tab is a placeholder; the Engine tab only has the OBS address.
 * Auto quality mode = Balanced (does not adapt yet).
 * MODNet cuts an arm held away from the body; IS-Net keeps objects behind you; both are weaker than RVM on the frames we judged.
 * Single-frame models have weaker temporal stability than RVM.

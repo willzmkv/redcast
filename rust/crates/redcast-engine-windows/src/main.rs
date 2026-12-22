@@ -6,6 +6,8 @@
 //! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 
 #[cfg(windows)]
+mod bridge;
+#[cfg(windows)]
 mod capture;
 #[cfg(windows)]
 mod depth;
@@ -97,6 +99,12 @@ fn serve(args: &[String]) -> std::io::Result<()> {
     let port: u16 = value("--port")
         .and_then(|p| p.parse().ok())
         .unwrap_or(43117);
+    // the OBS address sits next to the API port; port 0 (any free one) stays 0
+    let bridge_port = if port == 0 {
+        0
+    } else {
+        port.checked_add(1).unwrap_or(0)
+    };
     let dir = value("--engine-json")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -109,7 +117,9 @@ fn serve(args: &[String]) -> std::io::Result<()> {
             engine_json_dir: Some(dir),
             ..Default::default()
         },
-        Box::new(Core::new(platform::WinPlatform::new())),
+        Box::new(Core::new(
+            platform::WinPlatform::new().with_bridge(bridge_port),
+        )),
     )?;
     println!("[redcastd] listening on 127.0.0.1:{} (api 1)", running.port);
     while !running.stopped() {

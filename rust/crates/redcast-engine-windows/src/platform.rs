@@ -1,6 +1,7 @@
 //! The Windows [`Platform`]: Media Foundation capture, ONNX Runtime + DirectML matting, DXGI for the GPU name,
 //! settings on disk.
 
+use crate::bridge::{self, Bridge};
 use crate::capture::{self, CameraInfo, Capture, FrameSource};
 use crate::effects::{Effects, Image};
 use crate::models::{self, Model};
@@ -47,6 +48,10 @@ pub struct WinPlatform {
     /// phone and network cameras the user added
     net: Vec<NetCam>,
     processor: Option<Processor>,
+    /// where OBS reads the picture; `None` when it could not be opened
+    bridge: Option<Bridge>,
+    /// the picture goes out to other programs, not only to the preview
+    publishing: bool,
     downloads: Downloads,
     /// the single-frame model chosen in /video/model (IS-Net, MODNet), fetched when first chosen
     selected: Option<Model>,
@@ -136,6 +141,8 @@ impl WinPlatform {
             capture: None,
             net: secrets::load(),
             processor: None,
+            bridge: None,
+            publishing: false,
             downloads: Arc::new(Mutex::new([
                 Download::Idle,
                 Download::Idle,
@@ -167,6 +174,44 @@ impl WinPlatform {
         }
         p.start_download();
         p
+    }
+
+    /// Open the local address OBS can read (see `bridge.rs`).
+    pub fn with_bridge(mut self, port: u16) -> Self {
+        match Bridge::start(port, bridge::saved_token()) {
+            Ok(b) => {
+                if port != 0 && b.port() != port {
+                    self.note(format!(
+                        "port {port} is taken: the OBS address uses {} this time",
+                        b.port()
+                    ));
+                }
+                self.bridge = Some(b);
+            }
+            Err(e) => self.note(format!("the OBS bridge could not open: {e}")),
+        }
+        self
+    }
+
+    /// Tell the bridge what to send: the running pipeline while publishing, otherwise nothing.
+    fn update_bridge(&self) {
+        if let Some(b) = &self.bridge {
+            let feed = self.processor.as_ref().filter(|_| self.publishing);
+            b.publish(feed.map(|p| p.feed()));
+        }
+    }
+
+    /// Release the camera and stop everything that depends on it.
+    fn close(&mut self, state: &mut EngineState) {
+        self.publishing = false;
+        self.processor = None;
+        self.capture = None;
+        self.update_bridge();
+        state.stream.capturing = false;
+        state.stream.running = false;
+        state.stream.vcam.live = false;
+        state.stream.fps = 0.0;
+        state.stream.latency_ms = 0.0;
     }
 
     fn note(&mut self, line: String) {
@@ -342,6 +387,7 @@ impl WinPlatform {
         // release first: a camera opens once
         self.processor = None;
         self.capture = None;
+        self.update_bridge();
         let capture: Arc<dyn FrameSource> = if state.video.camera.starts_with("net") {
             let url = self.net_url(&state.video.camera).ok_or_else(unavailable)?;
             Arc::new(NetCapture::start(&url))
@@ -358,6 +404,7 @@ impl WinPlatform {
         self.processor = Some(Processor::start(capture.clone(), fx));
         self.capture = Some(capture);
         self.last_frames = 0;
+        self.update_bridge();
         Ok(())
     }
 }
@@ -367,9 +414,18 @@ impl Platform for WinPlatform {
         HelloInfo {
             engine: "redcast-engine-windows".into(),
             version: env!("CARGO_PKG_VERSION").into(),
-            features: ["preview", "background", "lens", "gpu_post"]
-                .map(String::from)
-                .to_vec(),
+            features: [
+                "preview",
+                "background",
+                "lens",
+                "gpu_post",
+                "compare",
+                "capture",
+            ]
+            .into_iter()
+            .chain(self.bridge.as_ref().map(|_| "obs_bridge"))
+            .map(String::from)
+            .collect(),
             platform: "windows".into(),
         }
     }
@@ -394,6 +450,7 @@ impl Platform for WinPlatform {
             .collect();
         st.stream.engine_provider = "DmlExecutionProvider".into();
         st.stream.vcam.live = false;
+        st.stream.bridge.url = self.bridge.as_ref().map(Bridge::url).unwrap_or_default();
         st.cameras = self.camera_entries();
         settings::load_into(&mut st);
         if st.video.model == "birefnet" {
@@ -479,22 +536,36 @@ impl Platform for WinPlatform {
     }
 
     fn start_stream(&mut self, state: &mut EngineState) -> Result<(), ApiError> {
-        self.open(state)?;
+        if self.processor.is_none() {
+            self.start_capture(state)?;
+        }
+        self.publishing = true;
+        self.update_bridge();
         state.stream.running = true;
         // no virtual camera driver yet: be honest about it
         state.stream.vcam.live = false;
-        self.note(format!("stream started on {}", state.video.camera));
+        self.note("publishing started".into());
         Ok(())
     }
 
-    fn stop_stream(&mut self, state: &mut EngineState) {
-        self.processor = None;
-        self.capture = None;
+    fn start_capture(&mut self, state: &mut EngineState) -> Result<(), ApiError> {
+        self.open(state)?;
+        state.stream.capturing = true;
+        self.note(format!("camera {} opened", state.video.camera));
+        Ok(())
+    }
+
+    fn stop_publishing(&mut self, state: &mut EngineState) {
+        self.publishing = false;
+        self.update_bridge();
         state.stream.running = false;
         state.stream.vcam.live = false;
-        state.stream.fps = 0.0;
-        state.stream.latency_ms = 0.0;
-        self.note("stream stopped".into());
+        self.note("publishing stopped, the preview keeps running".into());
+    }
+
+    fn stop_stream(&mut self, state: &mut EngineState) {
+        self.close(state);
+        self.note("camera closed".into());
     }
 
     fn probe_camera(&mut self, url: &Secret) -> Result<(bool, String), ApiError> {
@@ -551,9 +622,7 @@ impl Platform for WinPlatform {
         self.net.retain(|c| c.id != id);
         let _ = secrets::save(&self.net);
         if state.video.camera == id {
-            self.processor = None;
-            self.capture = None;
-            state.stream.running = false;
+            self.close(state);
         }
         state.cameras = self.camera_entries();
         if !state.cameras.iter().any(|c| c.id == state.video.camera) {
@@ -719,11 +788,11 @@ impl Platform for WinPlatform {
                 {
                     c.health = "error".into();
                 }
-                self.processor = None;
-                self.capture = None;
-                state.stream.running = false;
-                state.stream.fps = 0.0;
+                self.close(state);
             }
+        }
+        if let Some(b) = &self.bridge {
+            state.stream.bridge.clients = b.clients() as i64;
         }
         events
     }
@@ -731,6 +800,10 @@ impl Platform for WinPlatform {
     fn frame(&mut self, _state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
         let f = self.processor.as_ref()?.latest()?;
         Some((*f).clone())
+    }
+
+    fn raw_frame(&mut self, _state: &EngineState, _max_width: u32, _t: f32) -> Option<Frame> {
+        self.processor.as_ref()?.latest_source()
     }
 }
 
@@ -787,8 +860,10 @@ mod tests {
         std::env::set_var("APPDATA", &dir);
         let url = fake_phone();
 
-        let mut p = WinPlatform::new();
+        let mut p = WinPlatform::new().with_bridge(0);
         let mut st = p.initial_state();
+        let obs = format!("{}video.mjpg", st.stream.bridge.url);
+        assert!(obs.starts_with("http://127.0.0.1:"), "{obs}");
         let (ok, message) = p.probe_camera(&Secret(url.clone())).expect("probe answers");
         assert!(ok, "the fake phone should answer: {message}");
         assert!(message.contains("96x64"), "{message}");
@@ -807,7 +882,8 @@ mod tests {
         );
 
         st.video.camera = id.clone();
-        p.start_stream(&mut st).expect("starts");
+        p.start_capture(&mut st).expect("starts");
+        assert!(st.stream.capturing && !st.stream.running);
         let t = std::time::Instant::now();
         let frame = loop {
             if let Some(f) = p.frame(&st, 640, 0.0) {
@@ -820,7 +896,32 @@ mod tests {
         };
         let f = frame.expect("the phone's picture reaches the output");
         assert_eq!((f.width, f.height), (96, 64));
+        // compare: with only the mirror on, the raw source laid over the result is the same picture
+        assert!(st.video.mirror && !st.video.background.enabled);
+        assert!(
+            (0..20).any(|_| {
+                let (a, b) = (p.frame(&st, 640, 0.0), p.raw_frame(&st, 640, 0.0));
+                a.expect("result").rgba == b.expect("source").rgba
+            }),
+            "the source is flipped like the result"
+        );
+        // the preview alone reaches no other program: OBS gets the black picture (it has a standard size)
+        assert_eq!(netcam::probe(&obs, 8).expect("answers"), (1280, 720));
+        p.start_stream(&mut st).expect("publishes");
+        assert!(st.stream.running && !st.stream.vcam.live);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(netcam::probe(&obs, 8).expect("answers"), (96, 64));
+        // ending the broadcast leaves the preview running
+        p.stop_publishing(&mut st);
+        assert!(st.stream.capturing && !st.stream.running);
+        assert!(p.frame(&st, 640, 0.0).is_some());
         p.stop_stream(&mut st);
+        assert!(!st.stream.capturing && p.frame(&st, 640, 0.0).is_none());
+        // the secret of the address is kept, but not in the clear
+        let secret = obs.split('/').nth(3).expect("a secret").to_string();
+        assert_eq!(bridge::saved_token(), secret);
+        let kept = std::fs::read_to_string(dir.join("RedCast").join("bridge.json")).expect("saved");
+        assert!(!kept.contains(&secret));
 
         p.remove_camera(&mut st, &id).expect("removes");
         assert!(!st.cameras.iter().any(|c| c.id == id));

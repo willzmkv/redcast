@@ -105,6 +105,8 @@ pub struct Client {
 #[derive(Default)]
 struct PreviewSlot {
     frame: Mutex<Option<PreviewFrame>>,
+    /// the raw source (compare); its own slot, so it never replaces a processed frame
+    raw: Mutex<Option<PreviewFrame>>,
     signalled: AtomicBool,
 }
 
@@ -156,6 +158,11 @@ impl Client {
     pub fn take_preview(&self) -> Option<PreviewFrame> {
         self.preview.signalled.store(false, Ordering::SeqCst);
         self.preview.frame.lock().ok()?.take()
+    }
+
+    /// The newest frame of the raw source; they only come while `compare` is configured.
+    pub fn take_raw_preview(&self) -> Option<PreviewFrame> {
+        self.preview.raw.lock().ok()?.take()
     }
 }
 
@@ -480,7 +487,11 @@ fn handle_binary(bytes: &[u8], slot: &PreviewSlot, ev: &Sender<Event>) {
         rgba,
         seq: h.seq,
     };
-    if let Ok(mut g) = slot.frame.lock() {
+    let target = match h.stream {
+        redcast_proto::preview::Stream::Raw => &slot.raw,
+        _ => &slot.frame,
+    };
+    if let Ok(mut g) = target.lock() {
         *g = Some(frame); // latest wins
     }
     if !slot.signalled.swap(true, Ordering::SeqCst) {

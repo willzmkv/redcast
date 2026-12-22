@@ -31,7 +31,7 @@
 {"conn": "a", "expect": {"id": 11, "result": {"engine": {"ready": true}, "prepare": {"needed": false, "progress": 1.0}}}}
 {"conn": "a", "send": {"id": 12, "method": "stream.start"}}
 {"conn": "a", "expect": {"id": 12, "result": {"ok": true}}}
-{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/stream/running", "value": true}, {"op": "replace", "path": "/stream/vcam/live", "value": true}, {"op": "replace", "path": "/stream/fps", "value": 29.8}, {"op": "replace", "path": "/stream/latency_ms", "value": 38.0}]}}}
+{"conn": "a", "expect": {"event": "state.patch", "data": {"$unordered": [{"op": "replace", "path": "/stream/capturing", "value": true}, {"op": "replace", "path": "/stream/running", "value": true}, {"op": "replace", "path": "/stream/vcam/live", "value": true}, {"op": "replace", "path": "/stream/fps", "value": 29.8}, {"op": "replace", "path": "/stream/latency_ms", "value": 38.0}]}}}
 {"note": "a processed frame arrives: header kind 1 = jpeg, stream byte 0"}
 {"conn": "a", "expect_binary": {"kind": 1, "stream": 0, "width": 320, "height": 180}}
 {"note": "no raw frames unless compare is on"}

@@ -48,6 +48,21 @@ Use `--release`: debug builds draw the preview far too slowly.
 * **Lens** tab: distortion fix, zoom (focal crop), vignette, sharpen.
 * **+** next to the camera list: add a phone, see below.
 
+### Send the picture to OBS (and from there to Zoom, Meet, Teams)
+
+There is no camera device yet, so OBS reads a local address:
+
+1. In the **Engine** tab, click **Copy OBS address**.
+2. In OBS, add a **Browser** source, paste the address as the URL and set width and height to your capture size.
+3. Press the big round button in RedCast. Until then, and after you stop, OBS gets a **black** picture; your own preview keeps
+   running either way.
+4. For call apps, click **Start Virtual Camera** in OBS and choose "OBS Virtual Camera" in the app.
+
+If RedCast closes, OBS turns black and reconnects by itself when RedCast is back. If OBS was opened **before** RedCast, select the
+source and click **Refresh** once.
+
+The address stays the same after a restart, unless another program holds the port. It contains a secret: do not show it on stream.
+
 ### Phone as a camera
 
 1. Install an app that serves motion JPEG over Wi-Fi: **DroidCam** (`http://IP:4747/video`) or **IP Webcam**
@@ -63,6 +78,7 @@ Addresses are stored encrypted for your Windows user in `%APPDATA%\RedCast\netwo
 |---|---|
 | `%APPDATA%\RedCast\settings.json` | your settings (validated against the path table on load) |
 | `%APPDATA%\RedCast\network_cameras.json` | phone cameras, address encrypted with DPAPI |
+| `%APPDATA%\RedCast\bridge.json` | the secret in the OBS address, encrypted with DPAPI (delete it to get a new address) |
 | `%LOCALAPPDATA%\RedCast\models\` | downloaded networks (see [`MODELS.md`](MODELS.md)) |
 | `%LOCALAPPDATA%\RedCast\backgrounds\` | copies of the replace-background pictures you picked |
 | `%LOCALAPPDATA%\RedCast\engine.json` | port and token of the running engine |

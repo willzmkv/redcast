@@ -67,6 +67,8 @@ impl Platform for MockPlatform {
                 "eye_contact",
                 "relighting",
                 "beauty",
+                "capture",
+                "obs_bridge",
             ]
             .map(String::from)
             .to_vec(),
@@ -98,6 +100,8 @@ impl Platform for MockPlatform {
         v["video"]["camera"] = json!("dev0");
         v["video"]["vcam_device"] = json!("/dev/video10");
         v["stream"]["engine_provider"] = json!("MockExecutionProvider");
+        // an address to show; the mock serves nothing there
+        v["stream"]["bridge"]["url"] = json!("http://127.0.0.1:43118/mock/");
         v["audio"]["devices"] = json!({
             "inputs": [ {"id": "mic0", "label": "Mock USB microphone"} ],
             "outputs": [ {"id": "spk0", "label": "Mock speakers"} ]
@@ -114,16 +118,27 @@ impl Platform for MockPlatform {
     }
 
     fn start_stream(&mut self, state: &mut EngineState) -> Result<(), ApiError> {
+        self.start_capture(state)?;
         state.stream.running = true;
         state.stream.vcam.live = true;
+        Ok(())
+    }
+
+    fn start_capture(&mut self, state: &mut EngineState) -> Result<(), ApiError> {
+        state.stream.capturing = true;
         state.stream.fps = 29.8;
         state.stream.latency_ms = 38.0;
         Ok(())
     }
 
-    fn stop_stream(&mut self, state: &mut EngineState) {
+    fn stop_publishing(&mut self, state: &mut EngineState) {
         state.stream.running = false;
         state.stream.vcam.live = false;
+    }
+
+    fn stop_stream(&mut self, state: &mut EngineState) {
+        self.stop_publishing(state);
+        state.stream.capturing = false;
         state.stream.fps = 0.0;
         state.stream.latency_ms = 0.0;
     }
@@ -255,7 +270,7 @@ impl Platform for MockPlatform {
         let jitter_lat = (36.0 + self.rnd() * 6.0).round();
         let gpu = (35.0 + self.rnd() * 12.0).round();
         let cpu = (90.0 + self.rnd() * 10.0).round();
-        if state.stream.running {
+        if state.stream.capturing {
             state.stream.fps = jitter_fps;
             state.stream.latency_ms = jitter_lat;
             state.stats.gpu_pct = gpu;
@@ -295,7 +310,7 @@ impl Platform for MockPlatform {
     }
 
     fn frame(&mut self, state: &EngineState, max_width: u32, t: f32) -> Option<Frame> {
-        if !(state.engine.ready && state.stream.running) {
+        if !(state.engine.ready && state.stream.capturing) {
             return None;
         }
         let bg = &state.video.background;
@@ -319,7 +334,7 @@ impl Platform for MockPlatform {
     }
 
     fn raw_frame(&mut self, state: &EngineState, max_width: u32, t: f32) -> Option<Frame> {
-        if !(state.engine.ready && state.stream.running) {
+        if !(state.engine.ready && state.stream.capturing) {
             return None;
         }
         let (w, h) = (max_width.min(1280), max_width.min(1280) * 9 / 16);

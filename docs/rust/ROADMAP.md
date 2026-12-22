@@ -8,9 +8,8 @@ Legend: effort S (days) / M (a week or two) / L (weeks) / XL (research project).
 
 ## 1. A real virtual camera ("RedCast Camera")  ·  effort XL  ·  risk high  ·  highest value
 
-**Today the app does not send its picture to any other program.** The header says "RedCast Camera live" while streaming, but
-no device exists: `stream.vcam.live` is always `false` in the engine state. Without this, RedCast cannot be used with OBS, Meet,
-Zoom or Teams.
+**No camera device exists**: `stream.vcam.live` is always `false`. OBS can read the picture through the bridge (item 2), and other
+apps only through OBS's own virtual camera.
 
 *Approach.* Windows 11 has a user-mode virtual camera API: `MFCreateVirtualCamera` (Media Foundation). It needs a **media
 source** COM object (`IMFMediaSource` + `IMFMediaStream`, plus `IMFMediaSourceEx`, `IKsControl`, sample allocator control; see
@@ -32,7 +31,9 @@ through OBS (item 2).
 *Done when:* "RedCast Camera" is selectable in OBS **and** in a browser call, 30 fps at 720p, with effects on, and removing the
 camera leaves no registry or file residue.
 
-## 2. OBS bridge (stopgap)  ·  S  ·  low risk
+## 2. OBS bridge (stopgap)  ·  built and tried in OBS
+
+Built in `bridge.rs` (`DECISIONS.md` D19, D20). The original plan:
 
 Serve the final picture as motion JPEG on `http://127.0.0.1:<port>/video.mjpg` (token-protected or loopback-only) so OBS can add it as
 a *Media Source* and use **OBS's own virtual camera** for other apps. Not a device, but works in a day and unblocks real use while

@@ -76,6 +76,21 @@ already existed. Addresses are encrypted with DPAPI because they can hold passwo
 **D18. Contract changes are additive.** Added: quality mode `ultra`, model `modnet`, `/video/background/blur_kind`. The Python engine
 answers `unsupported` for what it cannot do.
 
+**D19. Capturing and publishing are two things.** (owner feedback, issue #3) `capture.start` opens the camera for the preview,
+`stream.start` publishes. Additive: a client that never calls `capture.start` gets the old behaviour, where `stream.stop` closes the
+camera. The window says "Preview only", "Live, nothing connected" or "Live to OBS", and names the camera device only when
+`vcam.live` is true.
+
+**D20. The OBS bridge is motion JPEG with a secret in the address.** OBS cannot send headers, so the secret is in the path; it is kept
+(DPAPI) so the address saved in OBS survives a restart. While nothing is published it sends black, not the last picture: a frozen face
+after "stop" would be a surprise. OBS opens a small
+page that plays the stream: the raw stream as a page froze on the last face when the engine closed and never came back (seen in OBS
+33.0.3). JPEG quality 92, full colour resolution, because OBS compresses again. Encoding happens on its own
+thread and only while somebody is connected. Measured with a synthetic 720p30 network camera: 30.0 fps at the reader; from the
+camera sending a picture to the reader having it, median 19 ms with no effects and 46 ms with blur in Quality (whose pipeline takes 27).
+In OBS, with no effects, the picture is in the scene after a median of 63 ms (the raw stream as a page took about 100). With the real C922 in a dim
+room the reader got every picture the camera gave: 15 fps, with and without effects.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

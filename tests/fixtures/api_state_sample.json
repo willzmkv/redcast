@@ -171,6 +171,11 @@
     "gpu_pct": 41.0
   },
   "stream": {
+    "bridge": {
+      "clients": 0,
+      "url": ""
+    },
+    "capturing": false,
     "cpu_mode": true,
     "engine_provider": "CPUExecutionProvider",
     "fps": 0.0,

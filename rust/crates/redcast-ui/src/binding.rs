@@ -51,14 +51,57 @@ struct Binding {
     size_labels: Vec<String>,
 }
 
-/// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
-pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
-    opts.preview = Some(PreviewConfig {
+fn preview_config(compare: bool) -> PreviewConfig {
+    PreviewConfig {
         max_fps: 30,
         max_width: 1280,
         format: "jpeg".into(),
-        compare: false,
-    });
+        compare,
+    }
+}
+
+/// What is really happening, in words: the header, and the title and detail next to the broadcast button. "Live" on a
+/// camera device is only said when the engine reports one.
+fn status_words(st: &EngineState) -> (&'static str, &'static str, String) {
+    let s = &st.stream;
+    if s.running && s.vcam.live {
+        return (
+            "Live on RedCast Camera",
+            "Broadcasting",
+            "to RedCast Camera".into(),
+        );
+    }
+    if s.running {
+        return match (s.bridge.url.is_empty(), s.bridge.clients) {
+            (true, _) => (
+                "Live, no output",
+                "Broadcasting",
+                "but this engine has no output yet".into(),
+            ),
+            (_, 0) => (
+                "Live, nothing connected",
+                "Broadcasting",
+                "waiting for OBS (see Engine)".into(),
+            ),
+            (_, 1) => ("Live to OBS", "Broadcasting", "1 program connected".into()),
+            (_, n) => (
+                "Live to OBS",
+                "Broadcasting",
+                format!("{n} programs connected"),
+            ),
+        };
+    }
+    let header = if s.capturing {
+        "Preview only"
+    } else {
+        "Camera off"
+    };
+    (header, "Not broadcasting", "Only you see this".into())
+}
+
+/// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
+pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
+    opts.preview = Some(preview_config(false));
     let (client, rx) = Client::connect(opts);
     let weak = ui.as_weak();
     BINDING.with(|b| {
@@ -82,6 +125,8 @@ pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
     });
     ui.set_engine_status("Connecting to the engine...".into());
     ui.set_has_compare(false);
+    ui.set_obs_url("".into());
+    ui.set_status_text("Camera off".into());
     ui.set_demo(false);
     ui.on_ui_changed(|name| with(|b| b.ui_changed(name.as_str())));
     ui.on_pick_image(|| {
@@ -125,6 +170,13 @@ fn with(f: impl FnOnce(&mut Binding)) {
                 f(b);
             }
         }
+    });
+}
+
+/// Send one request as the window would (self-test only: the window starts its preview by itself).
+pub fn call(m: Method) {
+    with(|b| {
+        b.client.call(m);
     });
 }
 
@@ -187,11 +239,18 @@ impl Binding {
                 if !self.auto_started
                     && self.state.engine.ready
                     && !self.state.stream.running
+                    && !self.state.stream.capturing
                     && !self.state.cameras.is_empty()
                 {
                     // there is no point in a camera app that waits for a click before showing the camera
                     self.auto_started = true;
-                    self.client.call(Method::StreamStart);
+                    let own_preview = self.state.engine.features.iter().any(|f| f == "capture");
+                    // an older engine has one switch for the camera and the broadcast
+                    self.client.call(if own_preview {
+                        Method::CaptureStart
+                    } else {
+                        Method::StreamStart
+                    });
                 }
             }
             Event::Toast {
@@ -212,6 +271,12 @@ impl Binding {
                         &f.rgba, f.width, f.height,
                     );
                     ui.set_preview(Image::from_rgba8(buf));
+                }
+                if let Some(f) = self.client.take_raw_preview() {
+                    let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                        &f.rgba, f.width, f.height,
+                    );
+                    ui.set_original(Image::from_rgba8(buf));
                 }
             }
             Event::Disconnected { reason } => {
@@ -252,6 +317,12 @@ impl Binding {
             };
         }
         put!("live", ui.set_live(st.stream.running));
+        let (header, title, detail) = status_words(st);
+        ui.set_status_text(header.into());
+        ui.set_publish_title(title.into());
+        ui.set_publish_detail(detail.into());
+        ui.set_obs_url(st.stream.bridge.url.as_str().into());
+        ui.set_obs_clients(st.stream.bridge.clients as i32);
         put!("bg-on", ui.set_bg_on(bg.enabled));
         put!(
             "bg-mode",
@@ -366,6 +437,7 @@ impl Binding {
 
         ui.set_mode_text(format!("{}x{} / {}", v.width, v.height, v.fps).into());
         ui.set_fps_text(format!("{:.1}", st.stream.fps).into());
+        ui.set_latency_text(format!("{:.0}", st.stream.latency_ms).into());
         if !st.engine.gpu.name.is_empty() {
             let gb = if st.engine.gpu.vram_mb > 0 {
                 format!(" / {:.1} GB", st.engine.gpu.vram_mb as f64 / 1024.0)
@@ -420,6 +492,12 @@ impl Binding {
     /// The window changed `name` because of the user (or an echo of our own `apply`, which compares equal and sends nothing).
     fn ui_changed(&mut self, name: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
+        if name == "compare" {
+            // the raw picture is only sent while it is being looked at
+            self.client
+                .configure_preview(preview_config(ui.get_compare_on()));
+            return;
+        }
         let Some(name) = ALL.iter().copied().find(|n| *n == name) else {
             return;
         };
@@ -652,5 +730,27 @@ fn toast_text(key: &str, args: &Value) -> String {
         "matting.failed" => "The AI model could not run on the GPU, so the picture is paused instead of showing your room.".to_string(),
         "model.download_failed" => "The AI model could not be downloaded. Check your connection and try again.".to_string(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_only_claim_what_is_true() {
+        let mut st = EngineState::default();
+        assert_eq!(status_words(&st).0, "Camera off");
+        st.stream.capturing = true;
+        assert_eq!(status_words(&st).0, "Preview only");
+        st.stream.running = true;
+        assert_eq!(status_words(&st).0, "Live, no output");
+        st.stream.bridge.url = "http://127.0.0.1:1/x/".into();
+        assert_eq!(status_words(&st).0, "Live, nothing connected");
+        st.stream.bridge.clients = 1;
+        assert_eq!(status_words(&st).0, "Live to OBS");
+        assert_eq!(status_words(&st).2, "1 program connected");
+        st.stream.vcam.live = true;
+        assert_eq!(status_words(&st).0, "Live on RedCast Camera");
     }
 }
