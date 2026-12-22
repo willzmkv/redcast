@@ -6,6 +6,8 @@
 //! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 
 #[cfg(windows)]
+mod assist;
+#[cfg(windows)]
 mod bridge;
 #[cfg(windows)]
 mod capture;

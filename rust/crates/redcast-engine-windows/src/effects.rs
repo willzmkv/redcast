@@ -95,6 +95,8 @@ pub struct Effects {
     pub model: Model,
     /// RVM `downsample_ratio`: lower is faster and coarser
     pub ratio: f32,
+    /// a second network that fills what `model` loses (see `assist`)
+    pub assist: Option<Model>,
     pub image: Option<Arc<Image>>,
     pub kind: BlurKind,
 }
@@ -108,7 +110,8 @@ impl Effects {
         let (model, ratio) = match (st.video.model.as_str(), st.video.quality.mode.as_str()) {
             ("isnet", _) => (Model::IsNet, 1.0),
             ("modnet", _) => (Model::ModNet, 1.0),
-            ("birefnet", _) => (Model::BiRefNet, 1.0),
+            // RVM for the outline of every frame (at the size that keeps the shape best), BiRefNet for the shape
+            ("birefnet", _) => (Model::ResNet50, 0.375),
             ("longpipe", _) => (Model::Longpipe, 1.0),
             (_, "ultra") => (Model::ResNet50, 0.5),
             (_, "quality") => (Model::ResNet50, 0.375),
@@ -142,6 +145,7 @@ impl Effects {
             mirror: st.video.mirror,
             model,
             ratio,
+            assist: (st.video.model == "birefnet").then_some(Model::BiRefNet),
             image,
             kind: if bg.blur_kind == "lens" {
                 BlurKind::Lens

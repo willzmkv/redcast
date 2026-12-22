@@ -173,3 +173,67 @@ impl Matter {
         Ok(Matte { pha, fgr: packed })
     }
 }
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+    use crate::models::{self, Model};
+    use crate::single::SingleMatter;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    /// The networks share one GPU from several threads. Needs a GPU and the model files, so it only runs on request:
+    /// `cargo test --release -p redcast-engine-windows -- --ignored --nocapture networks_run_side_by_side`
+    #[test]
+    #[ignore = "needs a GPU and the downloaded models"]
+    fn networks_run_side_by_side() {
+        let (w, h) = (1280usize, 720usize);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|i| [(i % 251) as u8, (i % 241) as u8, (i % 239) as u8, 255])
+            .collect();
+        for others in [
+            &[][..],
+            &[Model::Depth][..],
+            &[Model::BiRefNet][..],
+            &[Model::BiRefNet, Model::Depth][..],
+        ] {
+            let stop = AtomicBool::new(false);
+            std::thread::scope(|sc| {
+                for m in others {
+                    let (stop, rgba) = (&stop, &rgba);
+                    sc.spawn(move || {
+                        let mut net = SingleMatter::new(*m).unwrap();
+                        let (t, mut n) = (Instant::now(), 0);
+                        while !stop.load(Ordering::SeqCst) {
+                            net.raw(rgba, w, h).unwrap();
+                            n += 1;
+                            if *m == Model::Depth {
+                                std::thread::sleep(Duration::from_millis(250));
+                            }
+                        }
+                        println!("   {m:?}: {n} runs in {:.1} s", t.elapsed().as_secs_f64());
+                    });
+                }
+                let mut rvm = Matter::new(&models::path(Model::ResNet50), 0).unwrap();
+                let (begin, mut ms) = (Instant::now(), Vec::new());
+                while begin.elapsed() < Duration::from_secs(10) {
+                    let t = Instant::now();
+                    rvm.matte(&rgba, w, h, 0.375).unwrap();
+                    ms.push(t.elapsed().as_secs_f64() * 1000.0);
+                    std::thread::sleep(Duration::from_millis(33).saturating_sub(t.elapsed()));
+                }
+                stop.store(true, Ordering::SeqCst);
+                // the first seconds are loading and shader compilation
+                let mut ms = ms.split_off(ms.len() / 3);
+                ms.sort_by(f64::total_cmp);
+                let at = |p: f64| ms[((ms.len() - 1) as f64 * p) as usize];
+                println!(
+                    "RVM with {others:?}: median {:.1} ms, p95 {:.1} ms, max {:.1} ms",
+                    at(0.5),
+                    at(0.95),
+                    at(1.0)
+                );
+            });
+        }
+    }
+}

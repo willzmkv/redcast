@@ -2,6 +2,7 @@
 //! It runs on its own thread, always on the newest frame (frames that arrive while it is busy are skipped, never
 //! queued), and keeps nothing on disk.
 
+use crate::assist::Assist;
 use crate::bridge::Feed;
 use crate::capture::FrameSource;
 use crate::depth::{DepthMap, DepthWorker};
@@ -225,8 +226,10 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
     let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
     // a model that failed is not retried until the stream restarts; another model is unaffected
     let mut failed: std::collections::HashSet<Model> = std::collections::HashSet::new();
-    // the single-frame model that is running, on its own thread
+    // the single-frame model that is running on its own thread, alone or as the help of RVM
     let mut single: Option<(Model, SingleWorker)> = None;
+    // what the network of the shape filled in last time
+    let mut assist = Assist::default();
     // the single-frame model that runs in step with the camera
     let mut fast_single: Option<(Model, SingleMatter)> = None;
     // distance of everything in the room, for the lens blur, and the distance of the person (the focus)
@@ -316,7 +319,6 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     }
                 }
             } else {
-                single = None;
                 fast_single = None;
                 if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
                     match Matter::new(&models::path(fx.model), 0) {
@@ -336,7 +338,33 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
                 matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
                 match matte {
-                    Some(Ok(m)) => (m.pha, Some(m.fgr)),
+                    Some(Ok(mut m)) => {
+                        // The second network is a help, not a condition: while it loads, or if it fails, the picture
+                        // goes on with the first one alone.
+                        match fx
+                            .assist
+                            .filter(|a| !failed.contains(a) && models::exists(*a))
+                        {
+                            Some(helper) => {
+                                if single.as_ref().is_none_or(|(s, _)| *s != helper) {
+                                    single = Some((helper, SingleWorker::assisting(helper)));
+                                    assist = Assist::default();
+                                }
+                                let (_, worker) = single.as_ref().expect("just set");
+                                worker.submit(frame.clone());
+                                if let Some(shape) = worker.latest(frame.width, frame.height) {
+                                    assist.fill(&frame.rgba, &mut m.pha, &mut m.fgr, w, h, &shape);
+                                }
+                                if let Some(e) = worker.take_error() {
+                                    failed.insert(helper);
+                                    single = None;
+                                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                                }
+                            }
+                            None => single = None,
+                        }
+                        (m.pha, Some(m.fgr))
+                    }
                     Some(Err(e)) => {
                         failed.insert(fx.model);
                         *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);

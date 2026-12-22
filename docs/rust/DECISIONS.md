@@ -107,7 +107,13 @@ real loose hair.
 
 **D23. Two more networks, and RVM stays the default for now.** (issue #23) BiRefNet lite kept the whole subject in all five bench
 pictures, RVM Ultra in two (`MODELS.md`). It is slow, so its outline trails; which one looks better on a moving person is the
-owner's call on the live picture. Next idea: BiRefNet for the shape and a fast network for the outline of every frame.
+owner's call on the live picture. D24 changes what the option runs.
+
+**D24. The BiRefNet option runs two networks.** On a real recording of the owner moving, BiRefNet alone left sharp pieces of the
+room beside the head and blurred the hands, because its matte is several pictures old; RVM followed the movement. Now RVM ResNet50
+at 0.375 cuts every frame and BiRefNet only *adds* what RVM lost: where a whole patch is missing, the picture has not changed since
+that matte, and the last two BiRefNet mattes agree (`assist.rs`). It never takes anything away. If BiRefNet is missing or fails, RVM goes on
+alone. Rejected: mixing in both directions (an old matte cut into a moving arm and left specks in the room).
 
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 

@@ -48,7 +48,8 @@ filter (not in the original app) closes the soft band around the person. On our 
 output is relative inverse depth, normalised per update between its 2nd and 98th percentile and smoothed. The person's own depth
 is the focus, and the person is then taken out of the map (`DECISIONS.md` D21); the Lens blur grows with the distance from it.
 
-**BiRefNet lite** at 512×512 takes ~110 ms per matte, on its own thread, so the outline trails fast movement by one or two pictures.
+**BiRefNet lite** at 512×512 takes ~110 ms per matte, so it does not cut the picture itself: RVM cuts every frame and BiRefNet fills what
+RVM lost while the picture is still (D24). The bench table below shows BiRefNet alone.
 (The original app's 1024² fp32 file took 3.5 s.) No guided filter: it follows brightness and would open a white cap in front of a
 white wall. **Longpipe XL** takes ~21 ms, in step with the camera. It looks for a face: with the face hidden by a cap it found nobody.
 

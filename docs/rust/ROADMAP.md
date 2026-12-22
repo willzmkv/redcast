@@ -108,7 +108,7 @@ gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when t
 | Effect | Where it is known from | What it would fix here | Source and licence |
 |---|---|---|---|
 | Edge colour decontamination | After Effects "decontaminate edge colors" | rim of the old room; **built** for the single-frame networks | own code from the formula; the Photoroom repository has no licence, so nothing was copied |
-| Shape + outline from two networks | - | BiRefNet's trailing outline | own work |
+| Shape + outline from two networks | - | BiRefNet's trailing outline; **built** (D24) | own work |
 | Temporal denoise, motion compensated | Premiere / Neat-style denoisers | grain of the C922 in a dim room | ideas in `divergentnn/flowdenoise` (GPL-3.0, CUDA/Metal); Longpipe ships an optical-flow network (MIT) |
 | Light wrap | keying plug-ins | cut-out look with Replace | `Halsu/halsu-plugins-for-streaming` (GPL-2.0: check "or later" before copying) |
 | Skin smoothing | beauty filters | Beauty tile | `pixpark/gpupixel` (Apache-2.0) |
