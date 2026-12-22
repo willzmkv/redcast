@@ -2,7 +2,7 @@
 //!
 //! redcastd [--port N] [--engine-json DIR]     run the engine (default port 43117, engine.json in %LOCALAPPDATA%\RedCast)
 //! redcastd --probe-camera                      list cameras and capture 4 s from the first one (fps and brightness only)
-//! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files)
+//! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files); MS 0 = every picture, for movement
 //! redcastd --probe-shutter                     developer bench: rate and brightness per shutter setting (no picture saved)
 //! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 

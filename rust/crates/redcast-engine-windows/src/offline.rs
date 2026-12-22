@@ -74,6 +74,7 @@ pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     let cam = cams.first().ok_or("no camera found")?;
     println!("camera: {}", cam.label);
     let cap = Capture::start(&cam.link, 1280, 720, 30);
+    cap.set_shutter(crate::shutter::Shutter::Steady); // as the engine starts
     let t = Instant::now();
     while cap.latest().is_none() {
         if let Some(e) = cap.error() {
@@ -86,6 +87,27 @@ pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     }
     // let the exposure settle
     std::thread::sleep(Duration::from_secs(2));
+    if interval_ms == 0 {
+        // every picture the camera gives, kept in memory first: writing files would lose some
+        println!("move now");
+        let (mut seen, mut all) = (cap.frames(), Vec::with_capacity(count));
+        while all.len() < count {
+            if let Some(e) = cap.error() {
+                return Err(format!("capture failed: {e}"));
+            }
+            if cap.frames() != seen {
+                seen = cap.frames();
+                all.extend(cap.latest());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        println!("stop; saving");
+        for (i, f) in all.iter().enumerate() {
+            save_png(&dir.join(format!("frame_{i:03}.png")), f)?;
+        }
+        println!("saved {count} frames to {}", dir.display());
+        return Ok(());
+    }
     for i in 0..count {
         println!("frame {}/{count}: pose now", i + 1);
         std::thread::sleep(Duration::from_millis(interval_ms));

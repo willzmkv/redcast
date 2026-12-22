@@ -9,7 +9,7 @@
 use crate::AppWindow;
 use redcast_client::{Client, ConnectOptions, Event};
 use redcast_proto::msg::{Method, PreviewConfig, Secret, SetItem};
-use redcast_proto::state::EngineState;
+use redcast_proto::state::{EngineState, Lens};
 use serde_json::{json, Value};
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
@@ -25,6 +25,25 @@ const BLUR_KINDS: [&str; 2] = ["gaussian", "lens"];
 const SHUTTERS: [&str; 3] = ["auto", "steady", "fast"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
+/// What the looks 1 to 3 set: distortion, zoom, vignette, sharpen (the table in API.md).
+const LENS_LOOK_VALUES: [[f64; 4]; 3] = [
+    [0.45, 1.0, -0.2, 0.25],
+    [0.85, 1.05, -0.3, 0.30],
+    [0.5, 1.45, 0.2, 0.30],
+];
+
+/// The entry of the Look list that describes what is on the picture. The engine keeps the name of a look also while the
+/// correction is off, and forgets it when it restarts, so the switch and the values decide, not the name.
+fn lens_look(l: &Lens) -> usize {
+    if !l.enabled {
+        return 0;
+    }
+    let have = [l.distortion, l.zoom, l.vignette, l.sharpen];
+    LENS_LOOK_VALUES
+        .iter()
+        .position(|v| v.iter().zip(&have).all(|(a, b)| (a - b).abs() < 0.005))
+        .map_or(4, |i| i + 1)
+}
 const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
 /// After the user touched a control, engine echoes for it are ignored this long (no fight while dragging).
 const TOUCH_GRACE: Duration = Duration::from_millis(700);
@@ -356,15 +375,7 @@ impl Binding {
             ui.set_model(MODELS.iter().position(|m| *m == v.model).unwrap_or(0) as i32)
         );
         put!("lens-on", ui.set_lens_on(v.lens.enabled));
-        put!(
-            "lens-look",
-            ui.set_lens_look(
-                LENS_LOOKS
-                    .iter()
-                    .position(|m| *m == v.lens.preset)
-                    .unwrap_or(4) as i32
-            )
-        );
+        put!("lens-look", ui.set_lens_look(lens_look(&v.lens) as i32));
         put!("frame-on", ui.set_frame_on(v.auto_frame.enabled));
         put!("eye-on", ui.set_eye_on(v.eye_contact.enabled));
         put!("relight-on", ui.set_relight_on(v.relighting.enabled));
@@ -592,6 +603,10 @@ impl Binding {
                 json!(value)
             };
             self.client.set(path, json);
+            // moving a lens slider asks for the correction: without this nothing would change on the picture
+            if path.starts_with("/video/lens/") && !self.state.video.lens.enabled {
+                self.client.set("/video/lens/enabled", json!(true));
+            }
         }
     }
 
@@ -623,7 +638,19 @@ impl Binding {
                 ui.get_bg_on(),
                 v.background.enabled,
             ),
-            "lens-on" => toggle("/video/lens/enabled", ui.get_lens_on(), v.lens.enabled),
+            "lens-on" => {
+                let l = &v.lens;
+                let nothing_set =
+                    l.distortion == 0.0 && l.zoom == 1.0 && l.vignette == 0.0 && l.sharpen == 0.0;
+                let mut calls = toggle("/video/lens/enabled", ui.get_lens_on(), l.enabled)?;
+                if ui.get_lens_on() && nothing_set {
+                    // switched on for the first time: start from the look made for a webcam
+                    calls.push(Method::LensPreset {
+                        name: "webcam".into(),
+                    });
+                }
+                Some(calls)
+            }
             "frame-on" => toggle(
                 "/video/auto_frame/enabled",
                 ui.get_frame_on(),
@@ -668,13 +695,23 @@ impl Binding {
                 (want != v.quality.mode).then(|| vec![set("/video/quality/mode", json!(want))])
             }
             "lens-look" => {
-                let want = *LENS_LOOKS.get(ui.get_lens_look() as usize)?;
-                // "custom" is what editing a slider produces; it is not something to ask for
-                (want != "custom" && want != v.lens.preset).then(|| {
-                    vec![Method::LensPreset {
+                let index = ui.get_lens_look() as usize;
+                let want = *LENS_LOOKS.get(index)?;
+                if index == lens_look(&v.lens) {
+                    return None;
+                }
+                // `lens.preset` leaves the switch alone, so a look picked while the correction is off turns it on too
+                let mut calls = Vec::new();
+                if want != "off" && !v.lens.enabled {
+                    calls.push(set("/video/lens/enabled", json!(true)));
+                }
+                // "custom" keeps the values that are there: nothing else to ask for
+                if want != "custom" {
+                    calls.push(Method::LensPreset {
                         name: want.to_string(),
-                    }]
-                })
+                    });
+                }
+                (!calls.is_empty()).then_some(calls)
             }
             "source-idx" => {
                 let id = self.camera_ids.get(ui.get_source_idx() as usize)?;

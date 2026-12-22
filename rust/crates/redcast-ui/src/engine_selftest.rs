@@ -267,6 +267,33 @@ fn normal_scenario(ui: &Ui, obs: &mut Observer, ck: &mut dyn FnMut(&str, bool)) 
             && wait_ui(ui, 5, |u| u.get_lens_look(), 4),
     );
 
+    on_ui(ui, |u| u.set_lens_look(0));
+    ck(
+        "the look Off turns the lens off",
+        obs.until(5, |s| !s.video.lens.enabled) && wait_ui(ui, 5, |u| u.get_lens_on(), false),
+    );
+    for (look, name) in [(3, "portrait"), (1, "webcam"), (2, "phone")] {
+        on_ui(ui, move |u| u.set_lens_look(look));
+        ck(
+            &format!("the look {name} is applied and the lens is on"),
+            obs.until(5, move |s| {
+                s.video.lens.enabled && s.video.lens.preset == name
+            }) && wait_ui(ui, 5, |u| u.get_lens_look(), look),
+        );
+    }
+    on_ui(ui, |u| u.set_lens_on(false));
+    ck(
+        "the lens switch shows the look Off",
+        obs.until(5, |s| !s.video.lens.enabled) && wait_ui(ui, 5, |u| u.get_lens_look(), 0),
+    );
+    on_ui(ui, |u| u.set_zoom(130.0));
+    ck(
+        "moving a lens slider while it is off turns the lens on",
+        obs.until(5, |s| {
+            s.video.lens.enabled && (s.video.lens.zoom - 1.3).abs() < 0.01
+        }) && wait_ui(ui, 5, |u| u.get_lens_look(), 4),
+    );
+
     on_ui(ui, |u| u.set_quality(4));
     ck(
         "quality Auto is sent as mode auto",
