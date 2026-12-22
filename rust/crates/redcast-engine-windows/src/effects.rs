@@ -265,6 +265,118 @@ pub(crate) fn max_filter(
     }
 }
 
+/// Remove thin slivers of matte that run along a line of the room.
+///
+/// The matting network works on a small picture and is scaled up along the lines of the camera picture, so its edge
+/// creeps a few pixels up every groove or cable that touches the person: small spikes above the head. A sliver is taken
+/// off only when the same colour runs on in a straight line to where there is no person. A hair ends, so it stays.
+pub fn remove_spikes(alpha: &mut [f32], rgba: &[u8], w: usize, h: usize) {
+    let src = alpha.to_vec();
+    let (wi, hi) = (w as i32, h as i32);
+    let eroded = |x: i32, y: i32| {
+        let mut m = 1.0f32;
+        for yy in y - 2..=y + 2 {
+            for xx in x - 2..=x + 2 {
+                m = m.min(src[(yy.clamp(0, hi - 1) * wi + xx.clamp(0, wi - 1)) as usize]);
+            }
+        }
+        m
+    };
+    let apart = |p: usize, q: usize| {
+        (0..3)
+            .map(|c| rgba[p * 4 + c].abs_diff(rgba[q * 4 + c]))
+            .max()
+            .unwrap_or(0) as i32
+    };
+    let runs_on = |x: i32, y: i32| {
+        let me = (y * wi + x) as usize;
+        for (dy, dx) in (-4i32..=4).flat_map(|dy| (-4i32..=4).map(move |dx| (dy, dx))) {
+            if dx.abs().max(dy.abs()) != 4 {
+                continue;
+            }
+            let mut outside = 0;
+            for s in 1..=24 {
+                let (cx, cy) = (x + ((dx * s + 2) >> 2), y + ((dy * s + 2) >> 2));
+                // the closest colour of three neighbours across the line: a thin line is never exactly on the grid
+                let (mut best, mut a) = (256, 1.0);
+                for o in -1..=1 {
+                    let (qx, qy) = if dx.abs() == 4 {
+                        (cx, cy + o)
+                    } else {
+                        (cx + o, cy)
+                    };
+                    if qx < 0 || qy < 0 || qx >= wi || qy >= hi {
+                        continue;
+                    }
+                    let q = (qy * wi + qx) as usize;
+                    let d = apart(me, q);
+                    if d < best {
+                        (best, a) = (d, src[q]);
+                    }
+                }
+                if best >= 24 {
+                    break;
+                }
+                outside = if a < 0.02 { outside + 1 } else { 0 };
+                if outside == 4 {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    for y in 0..hi {
+        for x in 0..wi {
+            let i = (y * wi + x) as usize;
+            if src[i] <= 0.1 || src[i] - eroded(x, y) <= 0.1 {
+                continue;
+            }
+            let mut opened = 0.0f32;
+            for yy in (y - 2).max(0)..=(y + 2).min(hi - 1) {
+                for xx in (x - 2).max(0)..=(x + 2).min(wi - 1) {
+                    opened = opened.max(eroded(xx, yy));
+                }
+            }
+            if src[i] - opened > 0.1 && runs_on(x, y) {
+                alpha[i] = opened;
+            }
+        }
+    }
+}
+
+/// For the tests: a head against a light wall with a dark groove every 24 pixels. The matte creeps 12 pixels up the
+/// grooves at 48 and 96; a dark hair that ends after 14 pixels stands at 72, between two grooves.
+#[cfg(test)]
+pub(crate) fn spike_scene() -> (Vec<u8>, Vec<f32>, usize, usize) {
+    let (w, h) = (160usize, 120usize);
+    let (mut rgba, mut alpha) = (vec![255u8; w * h * 4], vec![0.0f32; w * h]);
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let head = y >= 60 && (30..130).contains(&x);
+            let groove = x % 24 < 2 && x / 24 != 3;
+            let hair = (72..74).contains(&x) && (46..60).contains(&y);
+            let v = if head || hair {
+                30
+            } else if groove {
+                50
+            } else {
+                190
+            };
+            rgba[i * 4..i * 4 + 3].fill(v);
+            let creep = groove && (x / 24 == 2 || x / 24 == 4) && (48..60).contains(&y);
+            alpha[i] = if head {
+                1.0
+            } else if creep || hair {
+                0.8
+            } else {
+                0.0
+            };
+        }
+    }
+    (rgba, alpha, w, h)
+}
+
 /// Sharpen the matte edge with a sigmoid, then widen and soften it (the `edge` settings).
 pub fn refine_alpha(alpha: &mut [f32], w: usize, h: usize, e: &Edge) {
     let (k, mid) = (e.strength, e.midpoint);
@@ -624,6 +736,21 @@ mod tests {
         e.background = true;
         e.mode = mode;
         e
+    }
+
+    #[test]
+    fn spikes_along_a_line_of_the_room_go_and_a_hair_stays() {
+        let (rgba, mut alpha, w, h) = spike_scene();
+        let before = alpha.clone();
+        remove_spikes(&mut alpha, &rgba, w, h);
+        for y in 48..56 {
+            assert_eq!(alpha[y * w + 48], 0.0, "spike left at row {y}");
+            assert_eq!(alpha[y * w + 97], 0.0, "spike left at row {y}");
+        }
+        for y in 46..60 {
+            assert_eq!(alpha[y * w + 72], 0.8, "the hair was cut at row {y}");
+        }
+        assert_eq!(alpha[62 * w..], before[62 * w..], "the head changed");
     }
 
     #[test]

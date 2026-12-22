@@ -132,6 +132,7 @@ impl Drop for Processor {
 fn matte_picture(frame: &Frame, raw: &[f32], edge: &effects::Edge, band: bool) -> Frame {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let mut refined = raw.to_vec();
+    effects::remove_spikes(&mut refined, &frame.rgba, w, h);
     effects::refine_alpha(&mut refined, w, h, edge);
     if band {
         // the real picture with the edge band tinted: red where the person is partly transparent (0.02..0.98),
@@ -414,6 +415,7 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
             ) {
                 Some(o) => (o, true),
                 None => {
+                    effects::remove_spikes(&mut alpha, &frame.rgba, w, h);
                     effects::refine_alpha(&mut alpha, w, h, &fx.edge);
                     (
                         effects::compose_with(

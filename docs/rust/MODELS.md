@@ -59,6 +59,9 @@ removed from the Windows engine (a saved choice of it falls back to RVM).
 
 ## Candidates looked at and not adopted
 
+Same frames, all five settings (backlit dummy, dark clothes, 2026-12-22): RVM was clearly the best. MODNet kept the bed and a chair,
+IS-Net left a soft halo and parts of the wall.
+
 * **MatAnyone / MatAnyone 2** (CVPR 2025, memory-based video matting): promising quality; a community ONNX export exists, but
   published speeds are on datacenter GPUs and it needs a first-frame mask. Worth a benchmark on a consumer GPU (see the roadmap).
 * **MediaPipe selfie segmentation, PP-HumanSeg, SINet**: lighter and lower quality; the OBS background-removal plugin uses them.

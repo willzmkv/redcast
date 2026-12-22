@@ -35,11 +35,81 @@ fn unpack(p: u32) -> vec3<f32> {
   return vec3<f32>(f32(p & 255u), f32((p >> 8u) & 255u), f32((p >> 16u) & 255u));
 }
 
+// ---- spikes: thin slivers of matte that run along a line of the room (`effects::remove_spikes`) ----
+
+fn alpha_at(x: i32, y: i32) -> f32 {
+  return alpha_a[u32(clamp(y, 0, i32(P.a.y) - 1)) * P.a.x + u32(clamp(x, 0, i32(P.a.x) - 1))];
+}
+
+fn eroded(x: i32, y: i32) -> f32 {
+  var m = 1.0;
+  for (var dy = -2; dy <= 2; dy = dy + 1) {
+    for (var dx = -2; dx <= 2; dx = dx + 1) { m = min(m, alpha_at(x + dx, y + dy)); }
+  }
+  return m;
+}
+
+fn apart(p: u32, q: u32) -> i32 {
+  let d = abs(vec3<i32>(unpack(p)) - vec3<i32>(unpack(q)));
+  return max(d.x, max(d.y, d.z));
+}
+
+fn runs_on(x: i32, y: i32) -> bool {
+  let w = i32(P.a.x); let h = i32(P.a.y);
+  let me = frame[u32(y * w + x)];
+  for (var dy = -4; dy <= 4; dy = dy + 1) {
+    for (var dx = -4; dx <= 4; dx = dx + 1) {
+      if (max(abs(dx), abs(dy)) != 4) { continue; }
+      let flat_line = abs(dx) == 4;
+      var outside = 0;
+      for (var s = 1; s <= 24; s = s + 1) {
+        let cx = x + ((dx * s + 2) >> 2u);
+        let cy = y + ((dy * s + 2) >> 2u);
+        var best = 256;
+        var a = 1.0;
+        for (var o = -1; o <= 1; o = o + 1) {
+          let qx = select(cx + o, cx, flat_line);
+          let qy = select(cy, cy + o, flat_line);
+          if (qx < 0 || qy < 0 || qx >= w || qy >= h) { continue; }
+          let q = u32(qy * w + qx);
+          let d = apart(me, frame[q]);
+          if (d < best) { best = d; a = alpha_a[q]; }
+        }
+        if (best >= 24) { break; }
+        outside = select(0, outside + 1, a < 0.02);
+        if (outside == 4) { return true; }
+      }
+    }
+  }
+  return false;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn despike(@builtin(global_invocation_id) g: vec3<u32>) {
+  if (g.x >= P.a.x || g.y >= P.a.y) { return; }
+  let i = g.y * P.a.x + g.x;
+  let x = i32(g.x); let y = i32(g.y);
+  var a = alpha_a[i];
+  if (a > 0.1 && a - eroded(x, y) > 0.1) {
+    var opened = 0.0;
+    for (var dy = -2; dy <= 2; dy = dy + 1) {
+      for (var dx = -2; dx <= 2; dx = dx + 1) {
+        let qx = x + dx; let qy = y + dy;
+        if (qx < 0 || qy < 0 || qx >= i32(P.a.x) || qy >= i32(P.a.y)) { continue; }
+        opened = max(opened, eroded(qx, qy));
+      }
+    }
+    if (a - opened > 0.1 && runs_on(x, y)) { a = opened; }
+  }
+  alpha_b[i] = a;
+}
+
+// reads what `despike` wrote
 @compute @workgroup_size(8, 8, 1)
 fn sigmoid(@builtin(global_invocation_id) g: vec3<u32>) {
   if (g.x >= P.a.x || g.y >= P.a.y) { return; }
   let i = g.y * P.a.x + g.x;
-  let s = 1.0 / (1.0 + exp(-(P.d.x * (alpha_a[i] - P.d.y))));
+  let s = 1.0 / (1.0 + exp(-(P.d.x * (alpha_b[i] - P.d.y))));
   alpha_a[i] = clamp((s - P.d.z) * P.d.w, 0.0, 1.0);
 }
 
@@ -312,7 +382,8 @@ fn lens_sharpen(@builtin(global_invocation_id) g: vec3<u32>) {
 }
 "#;
 
-const ENTRY_POINTS: [&str; 12] = [
+const ENTRY_POINTS: [&str; 13] = [
+    "despike",
     "lens_bokeh",
     "sigmoid",
     "dilate_h",
@@ -662,7 +733,7 @@ impl GpuPost {
 
         let mut order: Vec<&str> = Vec::new();
         if !no_matte {
-            order.push("sigmoid");
+            order.extend(["despike", "sigmoid"]);
             if dilate_r > 0 {
                 order.extend(["dilate_h", "dilate_v"]);
             }
@@ -773,6 +844,8 @@ mod tests {
 
     fn cpu_with(frame: &Frame, fg: &[u8], alpha: &[f32], fx: &Effects) -> Frame {
         let mut a = alpha.to_vec();
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        effects::remove_spikes(&mut a, &frame.rgba, w, h);
         effects::refine_alpha(
             &mut a,
             frame.width as usize,
@@ -859,6 +932,30 @@ mod tests {
                 "{mode:?} mirror={mirror}: GPU and CPU pictures differ (max {max}, mean {mean:.3})"
             );
         }
+    }
+
+    #[test]
+    fn the_gpu_removes_the_same_spikes_as_the_cpu() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (rgba, alpha, w, h) = effects::spike_scene();
+        let frame = Frame {
+            width: w as u32,
+            height: h as u32,
+            rgba,
+        };
+        let fx = effects_for(Mode::Remove, false);
+        let g = gpu.process(&frame, Some(&alpha), &fx).expect("gpu runs");
+        let (max, mean) = diff(&cpu(&frame, &alpha, &fx), &g);
+        assert!(
+            max <= 3 && mean < 0.2,
+            "GPU and CPU differ (max {max}, mean {mean:.3})"
+        );
     }
 
     #[test]

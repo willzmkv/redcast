@@ -98,6 +98,13 @@ drawn unblurred: thin vertical lines above a cap (the grooves of the wall) and s
 person over a striped wall in the whole engine: sharp pixels next to the person 0.9% before, 0.0% after, with the same speed (27.9
 fps). Edge softness, dilation and the sigmoid were compared on the owner's screenshots and left alone: the differences were tiny.
 
+**D22. Spikes above the head are removed by asking where the line goes.** (issue #20) RVM works on a small picture and is scaled up
+along the lines of the camera picture, so the matte creeps up every groove of a panelled wall; the smaller the ratio, the longer the
+spike (worst in Fast). A plain "remove thin things" filter would eat hair. `remove_spikes` takes off a thin sliver only when the same
+colour runs on in a straight line to where there is no person: a groove goes on, a hair ends. On real frames (a dummy with a cap in
+front of a panelled wall) the spikes were gone in every quality mode; of hairs *drawn* onto such a frame 98.9% stayed. Not judged on
+real loose hair.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |
