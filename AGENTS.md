@@ -11,7 +11,8 @@ window (`redcast-ui`) that talks to it over **API v1** (WebSocket on `127.0.0.1`
 to use; a Linux engine and a virtual-camera driver are not written. The repository also contains the **upstream Python
 app** (NV Broadcast by DocZeus, GPL-3.0) in `src/nvbroadcast/`; it is legacy scaffolding and must keep its credits.
 
-Read next, in this order: [`docs/rust/STATE.md`](docs/rust/STATE.md) (what is true now),
+Read next, in this order: [`docs/rust/HANDOFF.md`](docs/rust/HANDOFF.md) (where the last session stopped),
+[`docs/rust/STATE.md`](docs/rust/STATE.md) (what is true now),
 [`docs/rust/ROADMAP.md`](docs/rust/ROADMAP.md) (what is wanted), [`docs/rust/DECISIONS.md`](docs/rust/DECISIONS.md)
 (what was decided and why, with measurements), [`docs/rust/API.md`](docs/rust/API.md) (the contract).
 
@@ -35,7 +36,8 @@ src/nvbroadcast/              upstream Python app (legacy; api/ is a Python engi
 
 Engine internals (`rust/crates/redcast-engine-windows/src`): `platform.rs` (the `Platform` impl: cameras, models,
 settings, tick), `processor.rs` (the per-frame pipeline thread), `capture.rs` (Media Foundation + `FrameSource` trait),
-`netcam.rs` (phone cameras), `matting.rs` (RVM), `single.rs` (IS-Net / MODNet, guided filter), `depth.rs` (depth for
+`shutter.rs` (exposure), `netcam.rs` (phone cameras), `matting.rs` (RVM on its own thread), `room.rs` (memory of the room that cleans the
+matte), `assist.rs` (BiRefNet fills what RVM lost), `bridge.rs` (OBS), `single.rs` (IS-Net / MODNet, guided filter), `depth.rs` (depth for
 the lens blur), `gpu.rs` (WGSL compute shaders + host code), `effects.rs` (`Effects` + the **CPU reference** of every
 GPU pass), `models.rs`, `secrets.rs` (DPAPI), `settings.rs`, `offline.rs` (validation bench).
 

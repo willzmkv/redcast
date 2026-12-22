@@ -3,6 +3,7 @@
 | Read this | When |
 |---|---|
 | [`GETTING_STARTED.md`](GETTING_STARTED.md) | you want to build and run it |
+| [`HANDOFF.md`](HANDOFF.md) | you continue the work: where it stopped, known defects, next steps |
 | [`STATE.md`](STATE.md) | you want to know what works **today** and what the limits are |
 | [`ROADMAP.md`](ROADMAP.md) | you want to know what is wanted and not built, with the approach for each item |
 | [`DECISIONS.md`](DECISIONS.md) | you want to know why something is the way it is, with the evidence |

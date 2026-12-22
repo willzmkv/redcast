@@ -83,7 +83,7 @@ their room blurred, and each picture was judged as a still, so this says little 
 | BackgroundMattingV2 HD | 29 | not judged | MIT; needs a photo of the empty room |
 
 Not run: MatAnyone 2 and MatAnyone-E (first-frame mask, S-Lab licence), SnapMat (no weights found), Generative Video Matting,
-SAM2Matting, StreamMatte. RMBG-2.0 is non-commercial.
+SAM2Matting, StreamMatte, μMatting (CVPR 2026), VideoMaMa++ (the last two were only seen in a search on 2026-12-22). RMBG-2.0 is non-commercial.
 
 * **MatAnyone / MatAnyone 2** (CVPR 2025, memory-based video matting): promising quality; a community ONNX export exists, but
   published speeds are on datacenter GPUs and it needs a first-frame mask. Worth a benchmark on a consumer GPU (see the roadmap).

@@ -92,8 +92,8 @@ gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when t
 ## 9. Quality and performance work on what exists
 
 * **Auto quality mode** currently equals Balanced. Make it adapt to GPU load and camera rate so the camera never drops frames.
-* **Pipelining:** capture, inference and post-processing run in one thread per frame; overlapping the post-processing readback with the
-  next inference would hide ~4 ms. Matting + edge colour + compose is 29 ms in Quality: 30 fps is tight, Ultra (38 ms) cannot reach it.
+* **Pipelining: built.** RVM works on the next picture while this one is cleaned and composed (D26), in half precision (D28): Ultra gives 30
+  pictures/s at 720p. Open: what to use the saved time for (see [`HANDOFF.md`](HANDOFF.md)).
 * **Lens blur tuning:** circle-of-confusion curve, a foreground-blur option, bokeh shape (disc vs polygon aperture blades), highlight
   bloom amount, sample count vs noise; validate on varied rooms. Today's constants live in `effects.rs` (`LENS_*`) and `gpu.rs`.
 * **Single-frame models (MODNet, IS-Net):** temporal stability is weaker than RVM's. Either improve it (optical-flow warp of the previous
@@ -135,6 +135,6 @@ ONNX Runtime with ROCm/MIGraphX or a Vulkan path, GPU post through `wgpu` (Vulka
 ## 12. Decisions the owner has not made yet
 
 1. Keep or remove **MODNet** and **IS-Net** from the model selector (evidence says remove).
-2. Keep **Ultra** (+9 ms for a barely visible gain on still frames)?
+2. Keep **Ultra** (+3.5 ms since D28, for a barely visible gain on still frames)?
 3. First target for the virtual camera: spike on Media Foundation, or ship the OBS bridge first?
 4. Whether to publish releases (binaries) or source only.
