@@ -1,3 +1,9 @@
+> **RedCast note.** This file comes from the upstream project (NV Broadcast, Python application). For work on **RedCast's Rust
+> workspace** (`rust/`) read [`AGENTS.md`](AGENTS.md) (working rules, gates, contract discipline) and
+> [`docs/rust/README.md`](docs/rust/README.md) first. Pick something from [`docs/rust/ROADMAP.md`](docs/rust/ROADMAP.md), write the
+> acceptance test or validation recipe first, keep commits small, and say in your pull request what you did **not** verify.
+> Never include camera frames, tokens or phone-camera addresses in issues or pull requests.
+
 # Contributing to NVIDIA Broadcast for Linux
 
 Thank you for your interest in contributing! This project was built for the Linux community and contributions are welcome.

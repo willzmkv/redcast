@@ -1,0 +1,30 @@
+name: RedCast Rust CI
+
+on:
+  push:
+    branches: [redcast/amd-backends, main]
+    paths: ["rust/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/ci.yml"]
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      # GPU tests skip themselves when no adapter opens; the runner has only a software adapter.
+      - name: Test
+        run: cargo test --workspace

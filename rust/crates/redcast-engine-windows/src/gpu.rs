@@ -377,6 +377,13 @@ impl GpuPost {
         }))
         .map_err(|e| format!("no GPU adapter: {e}"))?;
         let name = adapter.get_info().name;
+        // the post pass binds ten storage buffers: refuse an adapter that cannot, instead of failing later
+        let storage = adapter.limits().max_storage_buffers_per_shader_stage;
+        if storage < 10 {
+            return Err(format!(
+                "{name}: allows {storage} storage buffers per shader, the post pass needs 10"
+            ));
+        }
         let (device, queue) = pollster::block_on(
             adapter.request_device(&wgpu::DeviceDescriptor {
                 // the post pass binds ten storage buffers; the default limit is eight

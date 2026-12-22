@@ -1,0 +1,91 @@
+# Decisions and the evidence behind them
+
+A log of the choices that shape the project, newest area first within each group. Each entry: what was decided, **why**, and the
+measurement or observation it rests on. If you want to reverse one, start by reading its evidence.
+
+## Product and process
+
+**D1. One native engine per operating system; no dependency on the original Python code.** (2026-12-19, owner)
+Windows runs Rust only (Media Foundation, DirectML, wgpu). Linux will get its own engine later. What is shared is the Slint
+front, API v1 and `redcast-engine-core`. *Why:* the first Windows attempt ran the Python engine inside WSL2/ROCm; the owner wanted
+"no Linux on Windows". The WSL setup also showed two spinning HSA threads and broken GTK popups.
+
+**D2. The UI only speaks API v1.** The window never reaches into an engine, so the same window drives the mock engine, the Python
+engine and the Windows engine (and later Linux). Contract tests (`rust/contract/*.jsonl`) pin the semantics.
+
+**D3. No silent quality-for-speed trades.** (2026-12-20, owner correction) The Windows engine first ran every quality mode on
+MobileNetV3 "to keep the fps", without saying so or comparing. The owner objected. Measuring the faithful ResNet50 mode showed it
+cost only ~3 ms more at the time. *Rule:* measure the faithful version first; if a cheaper one is needed, say so before, with the number.
+
+**D4. Validate on real frames, locally.** (2026-12-21, owner) Validating blind produced several wrong claims. The owner allowed
+saving camera frames **locally only**; the offline bench exists for that (`VALIDATION.md`). Frames are deleted afterwards and never
+leave the machine.
+
+**D5. Never restart what the user is using.** Several measurements were taken from a user's live session by accident, and builds
+failed on locked executables. See `AGENTS.md`.
+
+## Picture pipeline
+
+**D6. RVM is the default matting model; it is the only one with memory between frames.** On the same 12 frames, RVM was clean in
+every variant; MODNet had a dark rim and cut a raised arm into blocks; IS-Net kept a fan and left junk (`MODELS.md`,
+`VALIDATION.md`). Searches found no model that clearly beats RVM for live webcam use on AMD hardware (RVM's own paper reports better
+handling of moving body parts than MODNet). **Open:** remove MODNet and IS-Net from the selector (roadmap §12).
+
+**D7. BiRefNet removed.** 3.5 s per matte on DirectML (Swin transformer at 1024², fp32). Unusable live; the original app also
+warns that it needs a large NVIDIA GPU.
+
+**D8. Compose the edge with the network's foreground colour (`fgr`).** The camera pixel on a soft edge already contains the room;
+composing it leaves a light fringe (visible on the owner's shoulder against a bright wall). The original app reserves the `fgr`
+output but never uses it. `fgr` differs from the camera by 0.3/255 inside the person (no seam) and 14–35/255 on the edge. Cost
++5 ms (read-back 1.1, pack on 4 threads 2.5, release 1.3). Only edge pixels are converted: converting the whole image cost 4 ms more.
+
+**D9. The blur only samples background.** The background blur is computed from pixels weighted by `(1 − alpha)²` and normalised
+after interpolation, so the person's hair and skin never smear into the room. Fixed a dark halo seen in the owner's screenshot.
+
+**D10. Blur strength is continuous.** The first version used whole-pixel box radii at ¼ resolution, so the slider moved in steps of
+about 10 %, then jumped between 0 % and 1 %. Now: fractional radii, and the first 10 % fade in from the sharp room (the pipeline cannot
+blur less than a few pixels). Regression tests keep it that way.
+
+**D11. Lens blur = depth + gather bokeh.** The owner pointed out (correctly) that OBS plugins offer a depth-based focal blur and that
+a flat blur does not look like a DSLR. Depth Anything V2 Small gives a relative depth map; the person's depth is the focus; a
+half-resolution gather pass (96 samples on a disc rotated per pixel, matte-aware, highlights weighted up) makes the bokeh; the full-size
+pixel is kept where the blur is small (the half-size result would soften what is in focus: found by a test). Cost +4–5 ms/frame.
+The depth network runs on its own thread, a few times a second: a room hardly moves.
+
+**D12. Guided filter for the single-frame models.** A 1024² network squeezed onto the frame gives a soft band around the subject; a
+guided filter (He et al., half-size, window ≈ h/16) closes it. Not in the original app. A first window of h/90 did nothing: the fit
+sees a flat patch unless the window reaches across the unsure band.
+
+**D13. Remove = green screen, Replace without a picture = grey 128, Dim scale 0.6**: all as in the original app (the first
+version used black and 0.8; both were deviations).
+
+## Engine and platform
+
+**D14. ONNX Runtime + DirectML through the `ort` crate, one global environment, `error_on_failure`.** No silent CPU fallback; the
+matte is never skipped: if the network cannot run, the picture pauses and a toast says so (the effect is a promise, so the raw camera
+is never shown instead).
+
+**D15. GPU post-processing in `wgpu` (D3D12) compute shaders, with a CPU reference.** CPU post-processing was 27 ms of a 45 ms frame
+(22 fps); on the GPU it is 2.7–3.5 ms. The CPU path stays as the reference for tests and as the fallback.
+
+**D16. Single-frame models run on a worker thread when they are slow (IS-Net), in step with the camera when they are fast (MODNet).**
+
+**D17. Phone cameras over HTTP motion JPEG first.** RTSP needs a client plus an H.264 decoder; the contract (`camera.probe/add/remove`)
+already existed. Addresses are encrypted with DPAPI because they can hold passwords.
+
+**D18. Contract changes are additive.** Added: quality mode `ultra`, model `modnet`, `/video/background/blur_kind`. The Python engine
+answers `unsupported` for what it cannot do.
+
+## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
+
+| Item | Measured |
+|---|---|
+| capture | 28–32 fps (camera), 15–16 fps in a dim room (the camera's auto exposure) |
+| RVM mattes, isolated (spike S1) | MobileNet 10.6–16 ms; ResNet50 24 ms @0.375, 34.7 ms @0.5 |
+| engine frame total (matte + edge colour + compose) | Ultra 38, Quality 29, Balanced 26, Fast 20 ms |
+| GPU post-processing | 2.7–3.5 ms (soft blur), 7.8 ms with the lens blur |
+| MODNet | 22 ms |
+| IS-Net | ~50 ms per matte (async) |
+| Depth Anything V2 Small | ~39 ms per map at 518² (non-square sizes were 2–3× slower) |
+| BiRefNet | 3.5–3.7 s per matte |
+| guided filter | 19 ms at 720p (on the worker thread) |
