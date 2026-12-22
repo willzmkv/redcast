@@ -91,6 +91,13 @@ camera sending a picture to the reader having it, median 19 ms with no effects a
 In OBS, with no effects, the picture is in the scene after a median of 63 ms (the raw stream as a page took about 100). With the real C922 in a dim
 room the reader got every picture the camera gave: 15 fps, with and without effects.
 
+**D21. The person is not in the depth map of the lens blur.** (owner screenshots, issue #20) The map is coarser than the picture and
+a few hundred milliseconds old, and the person is the focus. Their depth therefore reached past the outline, and the room there was
+drawn unblurred: thin vertical lines above a cap (the grooves of the wall) and sharp pieces behind the neck. Now the matte of the
+*same* frame, plus a margin, is cut out of the map and the room around fills it; the focus is read before that. Checked with a moving
+person over a striped wall in the whole engine: sharp pixels next to the person 0.9% before, 0.0% after, with the same speed (27.9
+fps). Edge softness, dilation and the sigmoid were compared on the owner's screenshots and left alone: the differences were tiny.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

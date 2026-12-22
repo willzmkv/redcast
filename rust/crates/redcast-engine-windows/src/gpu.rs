@@ -944,8 +944,8 @@ mod tests {
             .map(|i| if (i % n) < n / 2 { 0.8 } else { 0.1 })
             .collect();
         let map = DepthMap {
-            size: n,
             near,
+            focus: Some(0.8),
             version: 1,
         };
         let mut fx = effects_for(Mode::Blur, false);
@@ -980,6 +980,80 @@ mod tests {
             far < sharp / 5.0,
             "the far side should be blurred: {far:.1} vs {sharp:.1}"
         );
+    }
+
+    /// The depth map is older and coarser than the picture: the person in it is a little bigger and beside the matte.
+    /// The room next to the outline must be blurred all the same (it used to stay sharp, as thin lines above a cap).
+    #[test]
+    fn the_lens_blur_leaves_no_sharp_room_around_the_person() {
+        let mut gpu = match GpuPost::new() {
+            Ok(g) => g,
+            Err(e) => {
+                eprintln!("skipped: {e}");
+                return;
+            }
+        };
+        let (w, h) = (640usize, 360usize);
+        let mut frame = scene(w as u32, h as u32);
+        for (i, px) in frame.rgba.chunks_mut(4).enumerate() {
+            let v = if (i % w / 3) % 2 == 0 { 230 } else { 25 };
+            px[..3].fill(v);
+        }
+        let dist = |x: f32, y: f32| ((x - 320.0).powi(2) + (y - 180.0).powi(2)).sqrt();
+        let alpha: Vec<f32> = (0..w * h)
+            .map(|i| (dist((i % w) as f32, (i / w) as f32) < 80.0) as u8 as f32)
+            .collect();
+        let n = DEPTH_SIZE;
+        let stale: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = (
+                    (i % n) as f32 * w as f32 / n as f32,
+                    (i / n) as f32 * h as f32 / n as f32,
+                );
+                if dist(x - 5.0, y) < 87.0 {
+                    0.8
+                } else {
+                    0.1
+                }
+            })
+            .collect();
+        let mut fx = effects_for(Mode::Blur, false);
+        fx.kind = BlurKind::Lens;
+        (fx.blur, fx.dim, fx.desaturate) = (0.5, 0.0, 0.0);
+        let mut around = |near: Vec<f32>, version: u64| {
+            let map = DepthMap {
+                near,
+                focus: Some(0.8),
+                version,
+            };
+            let out = gpu
+                .process_with(&frame, Some(&alpha), None, &fx, Some((&map, 0.8)))
+                .expect("gpu runs");
+            let (mut s, mut k) = (0.0, 0);
+            for i in 0..w * h - 1 {
+                if (84.0..90.0).contains(&dist((i % w) as f32, (i / w) as f32)) {
+                    s += out.rgba[i * 4].abs_diff(out.rgba[i * 4 + 4]) as f64;
+                    k += 1;
+                }
+            }
+            s / k as f64
+        };
+        let before = around(stale.clone(), 1);
+        let mut near = stale;
+        crate::depth::remove_person(&mut near, n, &alpha, w, h);
+        assert!(
+            near.iter().all(|v| (*v - 0.1).abs() < 0.01),
+            "the person is gone"
+        );
+        let after = around(near, 2);
+        println!(
+            "stripes next to the person: {before:.1} with them in the map, {after:.1} without"
+        );
+        assert!(
+            before > 30.0,
+            "the test no longer shows the problem: {before:.1}"
+        );
+        assert!(after < 10.0, "sharp room next to the person: {after:.1}");
     }
 
     #[test]

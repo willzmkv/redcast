@@ -236,7 +236,14 @@ fn box_blur_frac(src: &[f32], w: usize, h: usize, r: f32, tmp: &mut [f32], dst: 
     }
 }
 
-fn max_filter(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], dst: &mut [f32]) {
+pub(crate) fn max_filter(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    r: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
     for y in 0..h {
         for x in 0..w {
             let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));

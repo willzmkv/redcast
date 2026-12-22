@@ -275,15 +275,16 @@ pub fn compare(dir: &Path) -> Result<(), String> {
             if iw != DEPTH_SIZE || ih != DEPTH_SIZE {
                 return Err("unexpected depth map size".into());
             }
-            let (near, _, _) = depth::normalise(&raw);
+            let (mut near, _, _) = depth::normalise(&raw);
+            let (w, h) = (frame.width as usize, frame.height as usize);
+            let focus = depth::focus_depth(&near, DEPTH_SIZE, alpha, w, h);
+            depth::remove_person(&mut near, DEPTH_SIZE, alpha, w, h);
             depth_version += 1;
             let map = DepthMap {
-                size: DEPTH_SIZE,
                 near,
+                focus,
                 version: depth_version,
             };
-            let focus =
-                depth::focus_depth(&map, alpha, frame.width as usize, frame.height as usize);
             println!("{stem} focus depth {focus:?}");
             let mut cells = vec![half(&frame)];
             let mut grey = frame.clone();

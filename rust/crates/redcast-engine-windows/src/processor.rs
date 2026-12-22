@@ -4,7 +4,7 @@
 
 use crate::bridge::Feed;
 use crate::capture::FrameSource;
-use crate::depth::{self, DepthMap, DepthWorker};
+use crate::depth::{DepthMap, DepthWorker};
 use crate::effects::{self, BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
 use crate::matting::Matter;
@@ -387,13 +387,13 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                 && !failed.contains(&Model::Depth)
             {
                 let worker = depth_worker.get_or_insert_with(DepthWorker::start);
-                worker.submit(frame.clone());
+                worker.submit(&frame, &alpha);
                 if let Some(e) = worker.take_error() {
                     failed.insert(Model::Depth);
                     depth_worker = None;
                     *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
                 } else if let Some(map) = worker.latest() {
-                    if let Some(f) = depth::focus_depth(&map, &alpha, w, h) {
+                    if let Some(f) = map.focus {
                         focus = Some(focus.map_or(f, |p| 0.9 * p + 0.1 * f));
                     }
                     depth_arg = focus.map(|f| (map, f));

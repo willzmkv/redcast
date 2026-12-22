@@ -45,7 +45,7 @@ filter (not in the original app) closes the soft band around the person. On our 
 
 **Depth Anything V2 Small** (`depth.rs`). 518×518 squeezed, ~39 ms per map on its own thread, one map every 250 ms or more;
 output is relative inverse depth, normalised per update between its 2nd and 98th percentile and smoothed. The person's own depth
-is the focus; the Lens blur grows with the distance from it.
+is the focus, and the person is then taken out of the map (`DECISIONS.md` D21); the Lens blur grows with the distance from it.
 
 **BiRefNet** took 3.5 s per matte on DirectML (a Swin transformer at 1024² in fp32), useless for live video, so it was
 removed from the Windows engine (a saved choice of it falls back to RVM).
