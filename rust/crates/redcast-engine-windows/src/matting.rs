@@ -7,7 +7,6 @@ use ort::ep;
 use ort::session::{OutputSelector, RunOptions, Session};
 use ort::value::TensorRef;
 use redcast_server::Frame;
-use std::collections::hash_map::{Entry, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -45,6 +44,8 @@ pub struct Matter {
     size: (usize, usize),
     ratio: f32,
     input: Vec<f32>,
+    /// the exponent the picture is brightened with for the network (1 = as it is)
+    lift: f32,
 }
 
 pub(crate) fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_ {
@@ -53,10 +54,15 @@ pub(crate) fn err<E: std::fmt::Display>(what: &str) -> impl Fn(E) -> String + '_
 
 /// Write the foreground colour (planar floats `fgr`, 0..1) into `packed` (RGBA8) for the pixels whose matte is below
 /// [`EDGE_BELOW`]. Split over a few threads: on one it costs several milliseconds a frame.
-fn pack_edge(packed: &mut [u8], pha: &[f32], fgr: &[f32], wh: usize) {
+fn pack_edge(packed: &mut [u8], pha: &[f32], fgr: &[f32], wh: usize, power: f32) {
     const PARTS: usize = 4;
     let per = wh.div_ceil(PARTS);
-    let to8 = |v: f32| (v * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+    // from the brightness the network saw to that of the camera
+    let table: Vec<u8> = (0..=1024)
+        .map(|v| ((v as f32 / 1024.0).powf(power) * 255.0 + 0.5) as u8)
+        .collect();
+    let table = &table;
+    let to8 = move |v: f32| table[(v.clamp(0.0, 1.0) * 1024.0 + 0.5) as usize];
     std::thread::scope(|sc| {
         for (part, chunk) in packed.chunks_mut(per * 4).enumerate() {
             let start = part * per;
@@ -73,6 +79,35 @@ fn pack_edge(packed: &mut [u8], pha: &[f32], fgr: &[f32], wh: usize) {
             });
         }
     });
+}
+
+/// The median brightness (0..255) of the person, `None` when there is hardly anybody.
+fn person_light(rgba: &[u8], pha: &[f32]) -> Option<f32> {
+    let mut counts = [0u32; 256];
+    let mut n = 0;
+    for (px, a) in rgba.as_chunks::<4>().0.iter().zip(pha).step_by(37) {
+        if *a > 0.9 {
+            let luma = (px[0] as u32 * 54 + px[1] as u32 * 183 + px[2] as u32 * 19) >> 8;
+            counts[luma as usize] += 1;
+            n += 1;
+        }
+    }
+    if n < 300 {
+        return None;
+    }
+    let mut below = 0;
+    counts
+        .iter()
+        .position(|c| {
+            below += c;
+            below * 2 >= n
+        })
+        .map(|v| v as f32)
+}
+
+/// How much a person of this brightness is brightened for the network: not at all from 70 on, most at 15 and darker.
+fn lift_for(light: f32) -> f32 {
+    0.55 + 0.45 * ((light - 15.0) / 55.0).clamp(0.0, 1.0)
 }
 
 /// What [`Ahead`] made of one camera picture.
@@ -109,8 +144,9 @@ impl Ahead {
         let thread = thread::Builder::new()
             .name("redcast-matte".into())
             .spawn(move || {
-                // one network per model kind, opened when first needed and kept
-                let mut nets: HashMap<Model, Matter> = HashMap::new();
+                // DirectML prepares a network for the first size it sees: at another working size the same session is
+                // almost twice as slow (Ultra 50 ms instead of 29), so a change opens the network again
+                let mut net: Option<((Model, u32, usize, usize), Matter)> = None;
                 let mut seen = 0u64;
                 while !s.stop.load(Ordering::SeqCst) {
                     let wish = *lock(&s.wish);
@@ -124,24 +160,28 @@ impl Ahead {
                         continue;
                     };
                     seen = n;
-                    let net = match nets.entry(model) {
-                        Entry::Occupied(e) => Ok(e.into_mut()),
-                        Entry::Vacant(e) => {
-                            Matter::new(&models::path(model), 0).map(|m| e.insert(m))
+                    let (w, h) = (frame.width as usize, frame.height as usize);
+                    let kind = (model, ratio.to_bits(), w, h);
+                    if net.as_ref().is_none_or(|(k, _)| *k != kind) {
+                        net = None; // free the memory of the old one first
+                        match Matter::new(&models::path(model), 0) {
+                            Ok(m) => net = Some((kind, m)),
+                            Err(e) => {
+                                *lock(&s.wish) = None;
+                                *lock(&s.done) = Some((model, Err(e)));
+                                s.ready.notify_one();
+                                continue;
+                            }
                         }
-                    };
+                    }
+                    let (_, matter) = net.as_mut().expect("just set");
                     let started = Instant::now();
-                    let result = net
-                        .and_then(|m| {
-                            let (w, h) = (frame.width as usize, frame.height as usize);
-                            m.matte(&frame.rgba, w, h, ratio)
-                        })
-                        .map(|matte| Cut {
-                            frame,
-                            matte,
-                            started,
-                            ms: started.elapsed().as_secs_f64() * 1000.0,
-                        });
+                    let result = matter.matte(&frame.rgba, w, h, ratio).map(|matte| Cut {
+                        frame,
+                        matte,
+                        started,
+                        ms: started.elapsed().as_secs_f64() * 1000.0,
+                    });
                     if result.is_err() {
                         *lock(&s.wish) = None; // not again until it is asked for again
                     }
@@ -231,6 +271,7 @@ impl Matter {
             size: (0, 0),
             ratio: 0.0,
             input: Vec::new(),
+            lift: 1.0,
         })
     }
 
@@ -248,12 +289,15 @@ impl Matter {
         }
         let wh = w * h;
         self.input.resize(3 * wh, 0.0);
+        // a dark person against the light gets a brighter copy: the network loses a black arm in front of a black desk
+        let lift = self.lift;
+        let light: [f32; 256] = std::array::from_fn(|v| (v as f32 / 255.0).powf(lift));
         let (r, rest) = self.input.split_at_mut(wh);
         let (g, b) = rest.split_at_mut(wh);
         for (i, px) in rgba.as_chunks::<4>().0.iter().enumerate().take(wh) {
-            r[i] = px[0] as f32 * (1.0 / 255.0);
-            g[i] = px[1] as f32 * (1.0 / 255.0);
-            b[i] = px[2] as f32 * (1.0 / 255.0);
+            r[i] = light[px[0] as usize];
+            g[i] = light[px[1] as usize];
+            b[i] = light[px[2] as usize];
         }
         let ds = [ratio];
         let mk = |e: ort::Error| format!("input: {e}");
@@ -298,7 +342,19 @@ impl Matter {
         // Inside the person the foreground colour is the camera colour (measured: 0.3/255 apart), so only the edge
         // pixels are converted from the planar floats; everywhere else the camera pixel stays.
         let mut packed = rgba[..4 * wh].to_vec();
-        pack_edge(&mut packed, &pha, fgr, wh);
+        pack_edge(&mut packed, &pha, fgr, wh, 1.0 / lift);
+        // follow the light slowly, so that the matte does not jump
+        self.lift = match person_light(rgba, &pha) {
+            Some(light) => {
+                let next = lift + 0.15 * (lift_for(light) - lift);
+                if next > 0.995 {
+                    1.0
+                } else {
+                    next
+                }
+            }
+            None => lift,
+        };
         Ok(Matte { pha, fgr: packed })
     }
 }
@@ -364,5 +420,27 @@ mod gpu_tests {
                 );
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_dark_person_is_brightened_for_the_network() {
+        assert_eq!(lift_for(120.0), 1.0);
+        assert_eq!(lift_for(70.0), 1.0);
+        assert!((lift_for(5.0) - 0.55).abs() < 1e-6);
+        // a white room does not hide that the person is dark
+        let n = 640 * 360;
+        let (mut rgba, mut pha) = (vec![250u8; n * 4], vec![0.0f32; n]);
+        for i in 0..n / 4 {
+            rgba[i * 4..i * 4 + 3].fill(20);
+            pha[i] = 1.0;
+        }
+        let light = person_light(&rgba, &pha).expect("a person");
+        assert!((light - 20.0).abs() < 1.5, "{light}");
+        assert!(person_light(&rgba, &vec![0.0; n]).is_none());
     }
 }

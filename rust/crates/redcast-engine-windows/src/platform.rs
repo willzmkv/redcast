@@ -18,7 +18,7 @@ use serde_json::json;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE,
@@ -63,6 +63,8 @@ pub struct WinPlatform {
     log: VecDeque<String>,
     last_tick: Instant,
     last_frames: u64,
+    /// after the fast shutter was picked: when, and how bright the picture was before
+    darkened: Option<(Instant, f64)>,
     last_cpu: f64,
     gpu_name: String,
     vram_mb: i64,
@@ -152,6 +154,7 @@ impl WinPlatform {
             log: VecDeque::new(),
             last_tick: Instant::now(),
             last_frames: 0,
+            darkened: None,
             last_cpu: process_cpu_seconds(),
             gpu_name,
             vram_mb,
@@ -518,6 +521,12 @@ impl Platform for WinPlatform {
             return self.open(state);
         }
         if let Some(c) = &self.capture {
+            if changed.iter().any(|p| p == "/video/shutter") {
+                self.darkened = match state.video.shutter.as_str() {
+                    "fast" => c.latest().map(|f| (Instant::now(), brightness(&f.rgba))),
+                    _ => None,
+                };
+            }
             c.set_shutter(Shutter::from_setting(&state.video.shutter));
         }
         if self.processor.is_some() {
@@ -753,6 +762,20 @@ impl Platform for WinPlatform {
             self.note("matting models ready".into());
         }
 
+        if let (Some((since, before)), Some(c)) = (self.darkened, &self.capture) {
+            if since.elapsed() > Duration::from_millis(1500) {
+                self.darkened = None;
+                if c.latest()
+                    .is_some_and(|f| too_dark(before, brightness(&f.rgba)))
+                {
+                    events.push(Event::new(
+                        "toast",
+                        json!({"level": "warn", "key": "shutter.dark", "args": {}}),
+                    ));
+                }
+            }
+        }
+
         if let Some(proc) = &self.processor {
             let frames = proc.frames();
             state.stream.fps =
@@ -801,9 +824,32 @@ impl Platform for WinPlatform {
     }
 }
 
+/// The mean green level (0..255) of a picture.
+fn brightness(rgba: &[u8]) -> f64 {
+    let (mut sum, mut n) = (0u64, 0u64);
+    for px in rgba.as_chunks::<4>().0.iter().step_by(31) {
+        sum += px[1] as u64;
+        n += 1;
+    }
+    sum as f64 / n.max(1) as f64
+}
+
+/// Whether a shorter exposure took too much light: a quarter less, and not bright any more.
+fn too_dark(before: f64, now: f64) -> bool {
+    now < 0.75 * before && now < 100.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fast_shutter_warns_only_when_the_light_is_missing() {
+        assert!(too_dark(104.0, 66.0)); // C922 against a window
+        assert!(!too_dark(104.0, 95.0));
+        assert!(!too_dark(200.0, 140.0)); // plenty of light left
+        assert_eq!(brightness(&[0, 50, 0, 255].repeat(1000)), 50.0);
+    }
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;

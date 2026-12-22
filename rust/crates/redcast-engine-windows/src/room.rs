@@ -98,8 +98,12 @@ struct Plan {
     person: [Vec<f32>; 3],
     /// 0..1: there is a person nearby to take the colour from
     known: Vec<f32>,
+    /// 0..1: that colour is bright enough to be recognised
+    colourful: Vec<f32>,
     /// 0..1: the room was seen here a moment ago, as between moving fingers
     moment: Vec<f32>,
+    /// 0..1: the person has nothing of the room's colour here, so the colour alone proves that it is room
+    foreign: Vec<f32>,
     /// something to do here: not simply room that the network already sees as room
     busy: Vec<bool>,
 }
@@ -111,6 +115,8 @@ pub struct Room {
     /// pictures in which the cell was seen, and seconds since the last one
     seen: Vec<u16>,
     age: Vec<f32>,
+    /// how much of the person has which colour
+    colours: Vec<f32>,
 }
 
 /// The part `[x0, x1) x [y0, y1)` of a grid, enlarged `scale` times (bilinear). `cells` gives the value at (x, y).
@@ -149,6 +155,30 @@ fn enlarge(
     out
 }
 
+/// The colours are counted in cubes of this many steps per channel.
+const BINS: usize = 8;
+
+fn colour_bin(c: &Rgb) -> usize {
+    c.iter().fold(0, |b, v| {
+        b * BINS + ((*v as usize) * BINS / 256).min(BINS - 1)
+    })
+}
+
+/// What is counted in a cube and in the ones that touch it.
+fn around_bin(colours: &[f32], bin: usize) -> f32 {
+    let at = [bin / BINS / BINS, bin / BINS % BINS, bin % BINS];
+    let range = |i: usize| at[i].saturating_sub(1)..=(at[i] + 1).min(BINS - 1);
+    let mut sum = 0.0;
+    for r in range(0) {
+        for g in range(1) {
+            for b in range(2) {
+                sum += colours[(r * BINS + g) * BINS + b];
+            }
+        }
+    }
+    sum
+}
+
 impl Room {
     fn reset(&mut self, w: usize, h: usize) {
         let cells = w.div_ceil(CELL) * h.div_ceil(CELL);
@@ -156,6 +186,7 @@ impl Room {
         self.picture = vec![[0.0; 3]; w * h];
         self.seen = vec![0; cells];
         self.age = vec![f32::MAX / 2.0; cells];
+        self.colours = vec![0.0; BINS * BINS * BINS];
     }
 
     /// Correct `alpha` and the edge colours `fgr` of the picture `rgba`, then learn from it. `dt` is the time since the
@@ -238,7 +269,7 @@ impl Room {
         self.learn(rgba, &now, &was, &sure, shift, dt);
     }
 
-    fn plan(&self, now: &[Rgb], was: &[Rgb], a: &[f32], gw: usize, gh: usize) -> Option<Plan> {
+    fn plan(&mut self, now: &[Rgb], was: &[Rgb], a: &[f32], gw: usize, gh: usize) -> Option<Plan> {
         let n = gw * gh;
         let (mut tmp, mut buf) = (vec![0.0f32; n], vec![0.0f32; n]);
         let open: Vec<f32> = a.iter().map(|v| (*v < 0.3) as u8 as f32).collect();
@@ -289,6 +320,30 @@ impl Room {
         let busy = (0..n)
             .map(|g| usable[g] > 0.02 && (a[g] > 0.004 || apart(&now[g], &was[g]) > 7.0))
             .collect();
+        // a person who is nearly black cannot be told from a shadow: nothing is added to them
+        let colourful = (0..n)
+            .map(|g| step(25.0, 50.0, (0..3).map(|c| person[c][g]).fold(0.0, f32::max)))
+            .collect();
+        // the colours of the person, from what has been in front of the camera for a while
+        self.colours.iter_mut().for_each(|c| *c *= 0.97);
+        for g in 0..n {
+            if solid[g] > 0.0 && (self.seen[g] < 3 || self.age[g] > MOMENT.1) {
+                self.colours[colour_bin(&now[g])] += 1.0;
+            }
+        }
+        let total: f32 = self.colours.iter().sum();
+        let mut share = vec![None; self.colours.len()];
+        let foreign = was
+            .iter()
+            .map(|c| {
+                if total < 500.0 {
+                    return 0.0; // not enough of the person seen yet
+                }
+                let bin = colour_bin(c);
+                let near = share[bin].get_or_insert_with(|| around_bin(&self.colours, bin) / total);
+                1.0 - step(0.002, 0.01, *near)
+            })
+            .collect();
         let moment = self
             .age
             .iter()
@@ -296,10 +351,12 @@ impl Room {
             .collect();
         Some(Plan {
             moment,
+            foreign,
             busy,
             usable,
             person,
             known: far.iter().map(|v| step(0.001, 0.008, *v)).collect(),
+            colourful,
         })
     }
 
@@ -390,7 +447,8 @@ impl Room {
         let n = hw * hh;
         let small = |v: &[f32]| enlarge(|x, y| v[y * grid.0 + x], grid, CELL / 2, (hx, hy, kx, ky));
         let (usable, known) = (small(&plan.usable), small(&plan.known));
-        let moment = small(&plan.moment);
+        let (moment, foreign) = (small(&plan.moment), small(&plan.foreign));
+        let colourful = small(&plan.colourful);
         let person: [Vec<f32>; 3] = std::array::from_fn(|c| small(&plan.person[c]));
         // the way from room to person (squared), the picture along it, the picture itself (squared)
         let (mut way, mut along, mut all) = (vec![0.0f32; n], vec![0.0f32; n], vec![0.0f32; n]);
@@ -441,8 +499,8 @@ impl Room {
             around(&all, AROUND),
         );
         // How much of the room's texture shows in the picture. Colour alone does not prove that a pixel is room: a white
-        // cap in front of a white wall has the same. Only where the texture shows may the person be taken away. On a plain
-        // wall nothing is taken, and nothing sharp can be seen there either.
+        // cap in front of a white wall has the same. The person may be taken away only where the texture shows, or where the
+        // person has nothing of that colour.
         let (room_mean, mean) = (around(&room_luma, TEXTURE), around(&luma, TEXTURE));
         let mut own_texture = vec![0.0f32; n];
         for k in 0..n {
@@ -462,7 +520,8 @@ impl Room {
                 let (p, s) = (strength[k], shown[k].max(0.0));
                 // the same pattern, not only something dark in the same place (correlation, squared)
                 let alike = step(0.1, 0.35, s * s / (p * total[k] + 1.0));
-                1.0 - moment[k] * step(15.0, 60.0, p) * alike * (1.25 * s / (p + 1.0)).min(1.0)
+                let texture = step(15.0, 60.0, p) * alike * (1.25 * s / (p + 1.0)).min(1.0);
+                1.0 - moment[k] * texture.max(foreign[k])
             })
             .collect();
         let (mut near_mix, mut sure, mut cut) = (vec![0.0f32; n], vec![0.0f32; n], vec![0.0f32; n]);
@@ -483,7 +542,7 @@ impl Room {
                 * usable[k]
                 * (1.0 - step(30.0, 60.0, off));
             cut[k] = (1.0 - step(9.0, 20.0, same[k])) * usable[k];
-            more[k] = (stretch(t) - own[k]).max(0.0);
+            more[k] = (stretch(t) - own[k]).max(0.0) * colourful[k];
         }
         // what is added must be a patch, not a speck or a line: opened with a square
         let negative: Vec<f32> = more.iter().map(|v| 1.0 - v).collect();
@@ -714,6 +773,36 @@ mod tests {
         }
         let lowest = (100..200).map(|x| last[100 * W + x]).fold(1.0, f32::min);
         assert!(lowest > 0.95, "after 0.8 s: {lowest}");
+    }
+
+    #[test]
+    fn a_plain_wall_beside_the_hand_goes_when_the_person_has_nothing_of_its_colour() {
+        let plain = |x1: usize| {
+            let (mut rgba, alpha) = scene(100, x1, 1.0);
+            for y in 0..H {
+                for x in (0..100).chain(x1..W) {
+                    rgba[(y * W + x) * 4..][..3].copy_from_slice(&[200, 210, 208]);
+                }
+            }
+            (rgba, alpha)
+        };
+        let mut room = Room::default();
+        let (wall, _) = plain(100);
+        for _ in 0..5 {
+            clean(&mut room, &wall, &vec![0.0; W * H]);
+        }
+        let (rgba, alpha) = plain(200);
+        for _ in 0..25 {
+            clean(&mut room, &rgba, &alpha);
+        }
+        let mut wrong = alpha.clone();
+        for y in 0..H {
+            wrong[y * W + 200..y * W + 216].fill(1.0); // wall taken for the person
+        }
+        let (a, _) = clean(&mut room, &rgba, &wrong);
+        let left = Curve::new(&EDGE).apply(a[100 * W + 210]);
+        assert!(left < 0.1, "wall left on screen: {left}");
+        assert!(a[100 * W + 150] > 0.95, "{}", a[100 * W + 150]);
     }
 
     #[test]

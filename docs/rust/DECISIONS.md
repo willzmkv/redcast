@@ -134,6 +134,16 @@ Cost at 720p: 12–15 ms on 8 threads (about two cores while hands move). It run
 pictures/s in, 30 out, with the lens blur; time per picture about 53 ms. While another copy of the app shared the GPU it was 65 ms and
 25 pictures/s, against 44 ms and 28 without the memory. The memory starts again when the camera is moved.
 
+**D27. Dark rooms, plain walls and switching the quality.** From a second recording of the owner (backlit, background replaced):
+* White wall stayed between the fingers, because D26 took only *textured* room away. The memory now counts the person's colours: where the
+  room's colour is not among them, the colour alone is proof. A person with a white cap keeps the protection.
+* A nearly black person cannot be told from a shadow: the memory no longer adds anything to them (it drew dark blots).
+* RVM lost a dark arm in front of a dark desk. When the median brightness of the person is below 70 of 255, the network gets a brighter
+  copy (exponent down to 0.55) and its colours are converted back; nothing changes for a well lit person.
+* Changing the quality while running made RVM almost twice as slow (Ultra 50 ms instead of 29, Quality 42 instead of 23), because DirectML
+  prepares a session for the first working size. The network is now opened again, about 0.5 s: Ultra after a live switch 27 pictures/s.
+* `fast` shutter: the C922 is already at its highest gain there, so more light is the only help. The app says so when the picture gets a quarter darker.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |
