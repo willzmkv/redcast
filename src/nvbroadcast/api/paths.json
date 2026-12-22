@@ -61,7 +61,8 @@
       "rvm",
       "isnet",
       "birefnet",
-      "modnet"
+      "modnet",
+      "longpipe"
     ]
   },
   {

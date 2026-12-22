@@ -276,7 +276,9 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     // composed with the newest matte that is ready: it trails the picture by one inference
                     Some(done) => {
                         matte_ms = worker.infer_ms();
-                        (done.alpha.clone(), None)
+                        let alpha = done.alpha.clone();
+                        let fgr = effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+                        (alpha, Some(fgr))
                     }
                     None => {
                         // the first matte is not ready yet (the model is loading)
@@ -302,7 +304,10 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                 let matte = matter.matte(&frame.rgba, w, h);
                 matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
                 match matte {
-                    Ok(alpha) => (alpha, None),
+                    Ok(alpha) => {
+                        let fgr = effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+                        (alpha, Some(fgr))
+                    }
                     Err(e) => {
                         failed.insert(fx.model);
                         fast_single = None;

@@ -103,6 +103,17 @@ gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when t
 * Evaluate **MatAnyone 2** (community ONNX) on a consumer GPU: quality candidate, speed unknown (see `MODELS.md`).
 * Higher resolutions (1080p, 4K), more than one camera, recording to file, hotkeys.
 
+### Post-processing worth porting (survey of 2026-12-22; nothing here is built except the first line)
+
+| Effect | Where it is known from | What it would fix here | Source and licence |
+|---|---|---|---|
+| Edge colour decontamination | After Effects "decontaminate edge colors" | rim of the old room; **built** for the single-frame networks | own code from the formula; the Photoroom repository has no licence, so nothing was copied |
+| Shape + outline from two networks | - | BiRefNet's trailing outline | own work |
+| Temporal denoise, motion compensated | Premiere / Neat-style denoisers | grain of the C922 in a dim room | ideas in `divergentnn/flowdenoise` (GPL-3.0, CUDA/Metal); Longpipe ships an optical-flow network (MIT) |
+| Light wrap | keying plug-ins | cut-out look with Replace | `Halsu/halsu-plugins-for-streaming` (GPL-2.0: check "or later" before copying) |
+| Skin smoothing | beauty filters | Beauty tile | `pixpark/gpupixel` (Apache-2.0) |
+| Exposure, contrast, temperature, 3D LUT | Lumetri, OBS LUT filter | backlit, dark face | small own shader |
+
 ## 10. Linux engine (CachyOS first)  ·  XL
 
 One engine per operating system, each native, sharing only the Slint front, the API v1 contract and `redcast-engine-core`.

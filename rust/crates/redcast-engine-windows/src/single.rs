@@ -317,12 +317,14 @@ impl SingleWorker {
                     let t = Instant::now();
                     match matter.matte(&frame.rgba, frame.width as usize, frame.height as usize) {
                         Ok(mut alpha) => {
-                            guided_filter(
-                                &frame.rgba,
-                                &mut alpha,
-                                frame.width as usize,
-                                frame.height as usize,
-                            );
+                            if model.needs_guided_filter() {
+                                guided_filter(
+                                    &frame.rgba,
+                                    &mut alpha,
+                                    frame.width as usize,
+                                    frame.height as usize,
+                                );
+                            }
                             s2.infer_x10.store(
                                 (t.elapsed().as_secs_f64() * 10_000.0) as u64,
                                 Ordering::Relaxed,

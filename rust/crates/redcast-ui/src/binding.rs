@@ -20,7 +20,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 const QUALITY: [&str; 5] = ["ultra", "quality", "balanced", "fast", "auto"];
-const MODELS: [&str; 3] = ["rvm", "modnet", "isnet"];
+const MODELS: [&str; 5] = ["rvm", "modnet", "isnet", "birefnet", "longpipe"];
 const BLUR_KINDS: [&str; 2] = ["gaussian", "lens"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];

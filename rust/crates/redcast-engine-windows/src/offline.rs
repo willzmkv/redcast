@@ -139,7 +139,7 @@ struct Config {
     ratio: f32,
 }
 
-const CONFIGS: [Config; 5] = [
+const CONFIGS: [Config; 7] = [
     Config {
         name: "rvm-ultra",
         model: Model::ResNet50,
@@ -165,6 +165,16 @@ const CONFIGS: [Config; 5] = [
         model: Model::IsNet,
         ratio: 1.0,
     },
+    Config {
+        name: "birefnet",
+        model: Model::BiRefNet,
+        ratio: 1.0,
+    },
+    Config {
+        name: "longpipe",
+        model: Model::Longpipe,
+        ratio: 1.0,
+    },
 ];
 
 /// The matte (and the foreground colour, for RVM) of `frame` with one configuration.
@@ -181,10 +191,11 @@ fn matte(
         }
         let m = single.get_mut(&cfg.model).expect("just inserted");
         let mut alpha = m.matte(&frame.rgba, w, h)?;
-        if cfg.model.on_worker() {
+        if cfg.model.needs_guided_filter() {
             guided_filter(&frame.rgba, &mut alpha, w, h);
         }
-        return Ok((alpha, None));
+        let fgr = crate::effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+        return Ok((alpha, Some(fgr)));
     }
     if let std::collections::hash_map::Entry::Vacant(slot) = rvm.entry(cfg.model) {
         slot.insert(Matter::new(&models::path(cfg.model), 0)?);
@@ -334,7 +345,7 @@ pub fn compare(dir: &Path) -> Result<(), String> {
         detail.extend(shoulder_cells);
         save_png(
             &dir.join(format!("{stem}_sheet_detail.png")),
-            &sheet(&detail, 6),
+            &sheet(&detail, CONFIGS.len() + 1),
         )?;
         save_png(
             &dir.join(format!("{stem}_sheet_blur.png")),
@@ -342,7 +353,7 @@ pub fn compare(dir: &Path) -> Result<(), String> {
         )?;
     }
     println!(
-        "sheets written next to the frames in {} (original, rvm-ultra, rvm-quality, rvm-fast, modnet, isnet)",
+        "sheets written next to the frames in {} (original, rvm-ultra, rvm-quality, rvm-fast, modnet, isnet, birefnet, longpipe)",
         dir.display()
     );
     Ok(())

@@ -104,11 +104,12 @@ impl Effects {
         let bg = &st.video.background;
         // Same pairs as the original app's presets: Ultra = ResNet50 at 0.5, Quality = ResNet50 at 0.375, Balanced = MobileNetV3 at 0.5,
         // Fast = MobileNetV3 at 0.25. Auto is Balanced until it learns to adapt to the load. IS-Net is a single-frame
-        // network: the quality presets do not apply to it. (BiRefNet, the original's third model, is not offered: about
-        // 3.5 s per matte on this GPU.)
+        // network: the quality presets do not apply to it, nor to the other single-frame networks.
         let (model, ratio) = match (st.video.model.as_str(), st.video.quality.mode.as_str()) {
             ("isnet", _) => (Model::IsNet, 1.0),
             ("modnet", _) => (Model::ModNet, 1.0),
+            ("birefnet", _) => (Model::BiRefNet, 1.0),
+            ("longpipe", _) => (Model::Longpipe, 1.0),
             (_, "ultra") => (Model::ResNet50, 0.5),
             (_, "quality") => (Model::ResNet50, 0.375),
             (_, "fast") => (Model::MobileNet, 0.25),
@@ -263,6 +264,55 @@ pub(crate) fn max_filter(
             dst[y * w + x] = m;
         }
     }
+}
+
+/// The person's own colour at the edge, for the networks that give only a matte. An edge pixel of the camera is a mix of
+/// person and room, and composed as it is it leaves a rim of the old room. This is the blur-fusion estimate (Forte,
+/// "Approximate Fast Foreground Colour Estimation", ICIP 2021): the average person and the average room around the
+/// pixel, corrected by what the mix of the two does not explain. The averages are taken on a quarter-size copy.
+pub fn estimate_foreground(rgba: &[u8], alpha: &[f32], w: usize, h: usize) -> Vec<u8> {
+    const S: usize = 4;
+    const R: usize = 5;
+    let (sw, sh) = (w.div_ceil(S), h.div_ceil(S));
+    let n = sw * sh;
+    // sums over a cell: person colour (3), room colour (3), person weight, room weight
+    let mut planes = vec![vec![0.0f32; n]; 8];
+    for y in 0..h {
+        for x in 0..w {
+            let (i, k) = (y * w + x, (y / S) * sw + x / S);
+            let a = alpha[i];
+            for c in 0..3 {
+                let v = rgba[i * 4 + c] as f32;
+                planes[c][k] += v * a;
+                planes[3 + c][k] += v * (1.0 - a);
+            }
+            planes[6][k] += a;
+            planes[7][k] += 1.0 - a;
+        }
+    }
+    let (mut tmp, mut buf) = (vec![0.0f32; n], vec![0.0f32; n]);
+    for p in &mut planes {
+        box_blur_plane(p, sw, sh, R, &mut tmp, &mut buf);
+        p.copy_from_slice(&buf);
+    }
+    let mut out = rgba[..w * h * 4].to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let (i, k) = (y * w + x, (y / S) * sw + x / S);
+            let a = alpha[i];
+            // inside the person the camera colour is right; far from them there is nothing to estimate
+            if a >= 0.99 || planes[6][k] < 1e-3 {
+                continue;
+            }
+            for c in 0..3 {
+                let person = planes[c][k] / planes[6][k];
+                let room = planes[3 + c][k] / planes[7][k].max(1e-3);
+                let left = rgba[i * 4 + c] as f32 - a * person - (1.0 - a) * room;
+                out[i * 4 + c] = (person + a * left + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Remove thin slivers of matte that run along a line of the room.
@@ -736,6 +786,34 @@ mod tests {
         e.background = true;
         e.mode = mode;
         e
+    }
+
+    #[test]
+    fn the_edge_gets_the_colour_of_the_person_not_of_the_room() {
+        // a red person on the left, a white room on the right, 8 mixed columns between them
+        let (w, h) = (96usize, 48usize);
+        let (red, white) = ([180.0f32, 30.0, 30.0], [240.0f32, 240.0, 240.0]);
+        let alpha: Vec<f32> = (0..w * h)
+            .map(|i| (1.0 - ((i % w) as f32 - 44.0) / 9.0).clamp(0.0, 1.0))
+            .collect();
+        let rgba: Vec<u8> = alpha
+            .iter()
+            .flat_map(|a| {
+                let mix = |c: usize| (red[c] * a + white[c] * (1.0 - a)) as u8;
+                [mix(0), mix(1), mix(2), 255]
+            })
+            .collect();
+        let fg = estimate_foreground(&rgba, &alpha, w, h);
+        let row = 24 * w;
+        for x in 45..53 {
+            let (g, cam) = (fg[(row + x) * 4 + 1], rgba[(row + x) * 4 + 1]);
+            let (off, was) = (g.abs_diff(30), cam.abs_diff(30));
+            assert!(
+                off < 45 && off <= was,
+                "column {x}: green {g}, the camera had {cam}"
+            );
+        }
+        assert_eq!(fg[(row + 10) * 4..][..3], rgba[(row + 10) * 4..][..3]);
     }
 
     #[test]

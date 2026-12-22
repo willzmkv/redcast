@@ -105,6 +105,10 @@ colour runs on in a straight line to where there is no person: a groove goes on,
 front of a panelled wall) the spikes were gone in every quality mode; of hairs *drawn* onto such a frame 98.9% stayed. Not judged on
 real loose hair.
 
+**D23. Two more networks, and RVM stays the default for now.** (issue #23) BiRefNet lite kept the whole subject in all five bench
+pictures, RVM Ultra in two (`MODELS.md`). It is slow, so its outline trails; which one looks better on a moving person is the
+owner's call on the live picture. Next idea: BiRefNet for the shape and a fast network for the outline of every frame.
+
 ## What the measurements looked like (RX 7700 XT, 720p, Logitech C922)
 
 | Item | Measured |

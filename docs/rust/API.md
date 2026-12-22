@@ -232,7 +232,7 @@ Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._a
 | `/video/mirror` | b | `video.mirror` | `set_mirror` |
 | `/video/output_format` | e YUY2, I420, NV12 | `video.output_format` | `set_output_format` |
 | `/video/vcam_device` | s | `video.vcam_device` | `set_vcam_device` |
-| `/video/model` | e rvm, isnet, birefnet, modnet | `video.model` | `set_model` |
+| `/video/model` | e rvm, isnet, birefnet, modnet, longpipe | `video.model` | `set_model` |
 | `/video/quality/mode` | e ultra, quality, balanced, fast, auto | `mode_key` (= `vulkan_<mode>`), `auto_mode` | `apply_mode_key`, `set_auto_mode_enabled` |
 | `/video/quality/preset` | s | `video.quality_preset` | `set_quality` |
 | `/video/quality/precision` | e fp16, fp32 | `video.ai_precision` | `set_precision` |

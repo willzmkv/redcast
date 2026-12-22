@@ -99,7 +99,7 @@ Addresses are stored encrypted for your Windows user in `%APPDATA%\RedCast\netwo
 synthetic picture, for design review), `--selftest`, `--selftest-engine [cold]`.
 
 `engine_probe` (`cargo run --release -p redcast-client --example engine_probe -- ...`): `--start`, `--effects`,
-`--mode ultra|quality|balanced|fast`, `--model rvm|modnet|isnet`, `--blur-kind gaussian|lens`, `--seconds N`. It prints fps and
+`--mode ultra|quality|balanced|fast`, `--model rvm|modnet|isnet|birefnet|longpipe`, `--blur-kind gaussian|lens`, `--seconds N`. It prints fps and
 brightness only.
 
 Environment: `REDCAST_PROFILE=1` (stage timings each second), `REDCAST_SHOW_MATTE=1` (the window shows the raw and refined

@@ -36,9 +36,9 @@ enum Download {
 }
 
 /// One entry per model of `Model::ALL`.
-type Downloads = Arc<Mutex<[Download; 5]>>;
+type Downloads = Arc<Mutex<[Download; Model::ALL.len()]>>;
 
-fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; 5]> {
+fn lock(d: &Downloads) -> std::sync::MutexGuard<'_, [Download; Model::ALL.len()]> {
     d.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -143,13 +143,7 @@ impl WinPlatform {
             processor: None,
             bridge: None,
             publishing: false,
-            downloads: Arc::new(Mutex::new([
-                Download::Idle,
-                Download::Idle,
-                Download::Idle,
-                Download::Idle,
-                Download::Idle,
-            ])),
+            downloads: Arc::new(Mutex::new(Model::ALL.map(|_| Download::Idle))),
             selected: None,
             depth_wanted: false,
             reported_failure: false,
@@ -251,6 +245,8 @@ impl WinPlatform {
         self.selected = match model_id {
             "isnet" => Some(Model::IsNet),
             "modnet" => Some(Model::ModNet),
+            "birefnet" => Some(Model::BiRefNet),
+            "longpipe" => Some(Model::Longpipe),
             _ => None,
         };
         self.start_download();
@@ -453,10 +449,6 @@ impl Platform for WinPlatform {
         st.stream.bridge.url = self.bridge.as_ref().map(Bridge::url).unwrap_or_default();
         st.cameras = self.camera_entries();
         settings::load_into(&mut st);
-        if st.video.model == "birefnet" {
-            // saved by an earlier build: this engine no longer offers it
-            st.video.model = "rvm".into();
-        }
         self.want(&st.video.model.clone());
         self.want_depth(&st.video.background.blur_kind.clone());
         // DirectML compiles nothing ahead of time; the only thing to prepare is the model files
@@ -505,11 +497,6 @@ impl Platform for WinPlatform {
     }
 
     fn apply(&mut self, state: &EngineState, changed: &[String]) -> Result<(), ApiError> {
-        if state.video.model == "birefnet" {
-            return Err(ApiError::invalid_value(
-                "BiRefNet is not offered by this engine: it takes about 3.5 s per matte on this GPU",
-            ));
-        }
         settings::save(state);
         if changed.iter().any(|p| p == "/video/model") {
             self.want(&state.video.model);
