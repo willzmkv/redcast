@@ -20,6 +20,13 @@ The engine (`redcastd`) serves API v1 on `127.0.0.1` only. A client must present
 `%LOCALAPPDATA%\RedCast\engine.json`, readable by your Windows user); connections from a browser are refused by their `Origin`
 header; only one client may change settings, any other is read-only. Details and the exact rules: [`docs/rust/API.md`](docs/rust/API.md).
 
+## The OBS address
+
+While you broadcast, the engine also serves the finished picture as motion JPEG on `127.0.0.1` (API port + 1), so that OBS can read it.
+The address holds a random secret, requests with a foreign `Host` or coming from another web site are refused, and nothing but black
+is sent unless you are broadcasting. Any program running as you that knows the address can watch, so treat it like a password. The
+secret is stored encrypted (DPAPI) in `%APPDATA%\RedCast\bridge.json`.
+
 ## Reporting a problem
 
 Please report security or privacy problems **privately** through GitHub's "Report a vulnerability" (Security tab of this

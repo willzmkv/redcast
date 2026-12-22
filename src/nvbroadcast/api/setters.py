@@ -22,6 +22,12 @@ def _config_only(attr: str):
     return apply
 
 
+def _shutter(ctx, value):
+    # the camera's exposure is only controlled by the Windows engine
+    if value != "auto":
+        raise ApiError("unsupported", "the shutter is only available in the Windows engine")
+
+
 def _blur_kind(ctx, value):
     # the lens blur needs a depth model that only the Windows engine has
     if value != "gaussian":
@@ -79,6 +85,7 @@ def _build() -> dict:
         "/video/background/blur_dim": _method("set_blur_dim"),
         "/video/background/blur_desaturate": _method("set_blur_desaturate"),
         "/video/background/blur_kind": _blur_kind,
+        "/video/shutter": _shutter,
         "/video/background/edge_refine": _method("set_edge_refine"),
         "/video/auto_frame/enabled": _method("set_autoframe"),
         "/video/auto_frame/zoom": _method("set_autoframe_zoom"),

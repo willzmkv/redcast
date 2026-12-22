@@ -226,43 +226,68 @@ fn main() -> Result<(), slint::PlatformError> {
             });
         }
         {
-            let ck = ck.clone();
             step!(200, move |ui| {
-                click(ui, 1203.0, 607.0);
-                ck("quality Auto selects 3", ui.get_quality() == 3);
-                click(ui, 969.0, 607.0);
-                ck("quality Quality selects 0", ui.get_quality() == 0);
+                // the quality and shutter rows are below the fold: scroll the panel to its end and back
+                ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                    position: at(1100.0, 300.0),
+                    delta_x: 0.0,
+                    delta_y: -900.0,
+                });
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(250, move |ui| {
+                click(ui, 1232.0, 696.0);
+                ck("quality Auto selects 4", ui.get_quality() == 4);
+                click(ui, 955.0, 696.0);
+                ck("quality Ultra selects 0", ui.get_quality() == 0);
+                click(ui, 1203.0, 766.0);
+                ck("shutter Fast selects 2", ui.get_shutter() == 2);
+                click(ui, 973.0, 766.0);
+                ck("shutter Auto selects 0", ui.get_shutter() == 0);
+                ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                    position: at(1100.0, 300.0),
+                    delta_x: 0.0,
+                    delta_y: 900.0,
+                });
             });
         }
         // ruler: click, drag, clamp both ends
         {
             let ck = ck.clone();
             step!(200, move |ui| {
-                click(ui, 1062.0, 450.0);
+                click(ui, 1062.0, 490.0);
                 ck("ruler click near 50 %", (ui.get_blur() - 50.0).abs() < 4.0);
-                mv(ui, 931.0, 450.0);
-                down(ui, 931.0, 450.0);
+                mv(ui, 931.0, 490.0);
+                down(ui, 931.0, 490.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            step!(250, move |ui| {
+                // (the panel has now decided that the press is not a scroll)
                 for x in [960.0, 1040.0, 1120.0, 1193.0, 1300.0] {
-                    mv(ui, x, 452.0);
+                    mv(ui, x, 492.0);
                 }
                 ck(
                     "ruler drag past the end clamps to 100",
                     (ui.get_blur() - 100.0).abs() < 0.01,
                 );
                 for x in [1100.0, 1000.0, 900.0, 700.0] {
-                    mv(ui, x, 452.0);
+                    mv(ui, x, 492.0);
                 }
                 ck(
                     "ruler drag past the start clamps to 0",
                     ui.get_blur().abs() < 0.01,
                 );
-                mv(ui, 1062.0, 452.0);
-                up(ui, 1062.0, 452.0);
+                mv(ui, 1062.0, 492.0);
+                up(ui, 1062.0, 492.0);
                 ck(
                     "ruler follows the pointer back to 50 %",
                     (ui.get_blur() - 50.0).abs() < 4.0,
                 );
-                mv(ui, 1150.0, 452.0);
+                mv(ui, 1150.0, 492.0);
                 ck(
                     "ruler ignores the pointer after release",
                     (ui.get_blur() - 50.0).abs() < 4.0,
@@ -434,6 +459,12 @@ fn main() -> Result<(), slint::PlatformError> {
             step!(500, move |ui| {
                 ck("help opens after the pause on a cell", tip(ui));
                 down(ui, 1085.0, 175.0);
+            });
+        }
+        {
+            let ck = ck.clone();
+            // the panel scrolls, so it holds a press for a moment to see whether it becomes a drag
+            step!(250, move |ui| {
                 ck("help closes on press", !tip(ui));
                 up(ui, 1085.0, 175.0);
             });
@@ -475,7 +506,7 @@ fn main() -> Result<(), slint::PlatformError> {
             let ck = ck.clone();
             step!(900, move |ui| {
                 ck("help opens on the record button", tip(ui));
-                mv(ui, 1000.0, 450.0);
+                mv(ui, 1000.0, 490.0);
             });
         }
         {
@@ -539,7 +570,7 @@ fn main() -> Result<(), slint::PlatformError> {
             600,
             Box::new(move |ui| {
                 ui.window().dispatch_event(WindowEvent::PointerMoved {
-                    position: at(1000.0, 450.0),
+                    position: at(1000.0, 490.0),
                 });
             }),
             w1,
@@ -549,14 +580,14 @@ fn main() -> Result<(), slint::PlatformError> {
             Box::new(move |ui| {
                 let w = ui.window();
                 w.dispatch_event(WindowEvent::PointerPressed {
-                    position: at(1000.0, 450.0),
+                    position: at(1000.0, 490.0),
                     button: PointerEventButton::Left,
                 });
                 for x in [
                     1020.0, 1060.0, 1100.0, 1150.0, 1180.0, 1230.0, 900.0, 1100.0,
                 ] {
                     w.dispatch_event(WindowEvent::PointerMoved {
-                        position: at(x, 452.0),
+                        position: at(x, 492.0),
                     });
                 }
                 w.dispatch_event(WindowEvent::PointerReleased {

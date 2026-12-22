@@ -1,4 +1,4 @@
-//! `engine_probe [--engine-json PATH] [--start] [--effects] [--mode quality|balanced|fast] [--model rvm|isnet|modnet] [--blur-kind gaussian|lens] [--seconds N]`: connect to a running engine, optionally start the
+//! `engine_probe [--engine-json PATH] [--start] [--effects] [--mode quality|balanced|fast] [--model rvm|isnet|modnet|birefnet|longpipe] [--blur-kind gaussian|lens] [--seconds N]`: connect to a running engine, optionally start the
 //! stream and report fps, load and preview-frame statistics. Frames are only counted and averaged in memory:
 //! nothing is written to disk and no frame is ever shown or logged.
 
@@ -126,7 +126,7 @@ fn main() {
                 "set {path}: {}",
                 if result.is_ok() { "ok" } else { "error" }
             ),
-            Ok(Event::Toast { key, .. }) => println!("toast: {key}"),
+            Ok(Event::Toast { key, args, .. }) => println!("toast: {key} {args}"),
             Ok(Event::PreviewReady) => {
                 if let Some(f) = client.take_preview() {
                     frames += 1;

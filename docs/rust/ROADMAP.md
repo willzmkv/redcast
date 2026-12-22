@@ -8,9 +8,8 @@ Legend: effort S (days) / M (a week or two) / L (weeks) / XL (research project).
 
 ## 1. A real virtual camera ("RedCast Camera")  ·  effort XL  ·  risk high  ·  highest value
 
-**Today the app does not send its picture to any other program.** The header says "RedCast Camera live" while streaming, but
-no device exists: `stream.vcam.live` is always `false` in the engine state. Without this, RedCast cannot be used with OBS, Meet,
-Zoom or Teams.
+**No camera device exists**: `stream.vcam.live` is always `false`. OBS can read the picture through the bridge (item 2), and other
+apps only through OBS's own virtual camera.
 
 *Approach.* Windows 11 has a user-mode virtual camera API: `MFCreateVirtualCamera` (Media Foundation). It needs a **media
 source** COM object (`IMFMediaSource` + `IMFMediaStream`, plus `IMFMediaSourceEx`, `IKsControl`, sample allocator control; see
@@ -32,7 +31,9 @@ through OBS (item 2).
 *Done when:* "RedCast Camera" is selectable in OBS **and** in a browser call, 30 fps at 720p, with effects on, and removing the
 camera leaves no registry or file residue.
 
-## 2. OBS bridge (stopgap)  ·  S  ·  low risk
+## 2. OBS bridge (stopgap)  ·  built and tried in OBS
+
+Built in `bridge.rs` (`DECISIONS.md` D19, D20). The original plan:
 
 Serve the final picture as motion JPEG on `http://127.0.0.1:<port>/video.mjpg` (token-protected or loopback-only) so OBS can add it as
 a *Media Source* and use **OBS's own virtual camera** for other apps. Not a device, but works in a day and unblocks real use while
@@ -86,12 +87,13 @@ Noise suppression (RNNoise, BSD-3), voice effects, mic meter, a virtual micropho
 The test webcam (Logitech C922) halves its frame rate with auto exposure in a dim room, and the preview then looks like an engine bug.
 Expose the camera's own controls through Media Foundation / `IAMCameraControl` (exposure, "auto exposure priority"/dynamic frame rate,
 gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when the camera, not the engine, limits the rate.
+**Built:** the Shutter setting (Auto, Steady, Fast; D25) and the hint (D29). Still open: gain, white balance, focus.
 
 ## 9. Quality and performance work on what exists
 
 * **Auto quality mode** currently equals Balanced. Make it adapt to GPU load and camera rate so the camera never drops frames.
-* **Pipelining:** capture, inference and post-processing run in one thread per frame; overlapping the post-processing readback with the
-  next inference would hide ~4 ms. Matting + edge colour + compose is 29 ms in Quality: 30 fps is tight, Ultra (38 ms) cannot reach it.
+* **Pipelining: built.** RVM works on the next picture while this one is cleaned and composed (D26), in half precision (D28): Ultra gives 30
+  pictures/s at 720p. Open: what to use the saved time for (see [`HANDOFF.md`](HANDOFF.md)).
 * **Lens blur tuning:** circle-of-confusion curve, a foreground-blur option, bokeh shape (disc vs polygon aperture blades), highlight
   bloom amount, sample count vs noise; validate on varied rooms. Today's constants live in `effects.rs` (`LENS_*`) and `gpu.rs`.
 * **Single-frame models (MODNet, IS-Net):** temporal stability is weaker than RVM's. Either improve it (optical-flow warp of the previous
@@ -101,6 +103,17 @@ gain, white balance, focus), a "keep 30 fps" switch, and a hint in the UI when t
 * **Learned edge refiners** of the original app (replace/remove variants) are not ported.
 * Evaluate **MatAnyone 2** (community ONNX) on a consumer GPU: quality candidate, speed unknown (see `MODELS.md`).
 * Higher resolutions (1080p, 4K), more than one camera, recording to file, hotkeys.
+
+### Post-processing worth porting (survey of 2026-12-22; nothing here is built except the first line)
+
+| Effect | Where it is known from | What it would fix here | Source and licence |
+|---|---|---|---|
+| Edge colour decontamination | After Effects "decontaminate edge colors" | rim of the old room; **built** for the single-frame networks | own code from the formula; the Photoroom repository has no licence, so nothing was copied |
+| Shape + outline from two networks | - | BiRefNet's trailing outline; **built** (D24) | own work |
+| Temporal denoise, motion compensated | Premiere / Neat-style denoisers | grain of the C922 in a dim room | ideas in `divergentnn/flowdenoise` (GPL-3.0, CUDA/Metal); Longpipe ships an optical-flow network (MIT) |
+| Light wrap | keying plug-ins | cut-out look with Replace | `Halsu/halsu-plugins-for-streaming` (GPL-2.0: check "or later" before copying) |
+| Skin smoothing | beauty filters | Beauty tile | `pixpark/gpupixel` (Apache-2.0) |
+| Exposure, contrast, temperature, 3D LUT | Lumetri, OBS LUT filter | backlit, dark face | small own shader |
 
 ## 10. Linux engine (CachyOS first)  ·  XL
 
@@ -122,6 +135,6 @@ ONNX Runtime with ROCm/MIGraphX or a Vulkan path, GPU post through `wgpu` (Vulka
 ## 12. Decisions the owner has not made yet
 
 1. Keep or remove **MODNet** and **IS-Net** from the model selector (evidence says remove).
-2. Keep **Ultra** (+9 ms for a barely visible gain on still frames)?
+2. Keep **Ultra** (+3.5 ms since D28, for a barely visible gain on still frames)?
 3. First target for the virtual camera: spike on Media Foundation, or ship the OBS bridge first?
 4. Whether to publish releases (binaries) or source only.

@@ -53,6 +53,17 @@
     "type": "string"
   },
   {
+    "config_key": "video.shutter",
+    "path": "/video/shutter",
+    "setter": "set_shutter",
+    "type": "enum",
+    "values": [
+      "auto",
+      "steady",
+      "fast"
+    ]
+  },
+  {
     "config_key": "video.model",
     "path": "/video/model",
     "setter": "set_model",
@@ -61,7 +72,8 @@
       "rvm",
       "isnet",
       "birefnet",
-      "modnet"
+      "modnet",
+      "longpipe"
     ]
   },
   {

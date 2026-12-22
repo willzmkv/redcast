@@ -246,6 +246,23 @@
         },
         "type": "object"
       },
+      "Bridge": {
+        "description": "The local motion-JPEG address other programs (OBS) can read while publishing.",
+        "properties": {
+          "clients": {
+            "default": 0,
+            "description": "programs connected to it now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "default": "",
+            "description": "empty when the engine has no bridge",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "Camera": {
         "properties": {
           "health": {
@@ -636,6 +653,18 @@
       },
       "Stream": {
         "properties": {
+          "bridge": {
+            "$ref": "#/$defs/Bridge",
+            "default": {
+              "clients": 0,
+              "url": ""
+            }
+          },
+          "capturing": {
+            "default": false,
+            "description": "the camera is open and the preview runs",
+            "type": "boolean"
+          },
           "cpu_mode": {
             "default": false,
             "type": "boolean"
@@ -661,6 +690,7 @@
           },
           "running": {
             "default": false,
+            "description": "the picture is being published to other programs",
             "type": "boolean"
           },
           "vcam": {
@@ -799,6 +829,10 @@
               "enabled": false,
               "intensity": 0.0
             }
+          },
+          "shutter": {
+            "default": "",
+            "type": "string"
           },
           "vcam_device": {
             "default": "",
@@ -975,6 +1009,11 @@
       "stream": {
         "$ref": "#/$defs/Stream",
         "default": {
+          "bridge": {
+            "clients": 0,
+            "url": ""
+          },
+          "capturing": false,
           "cpu_mode": false,
           "engine_provider": "",
           "fps": 0.0,
@@ -1054,6 +1093,7 @@
             "enabled": false,
             "intensity": 0.0
           },
+          "shutter": "",
           "vcam_device": "",
           "width": 0
         }
@@ -1329,6 +1369,17 @@
       "type": "string"
     },
     {
+      "config_key": "video.shutter",
+      "path": "/video/shutter",
+      "setter": "set_shutter",
+      "type": "enum",
+      "values": [
+        "auto",
+        "steady",
+        "fast"
+      ]
+    },
+    {
       "config_key": "video.model",
       "path": "/video/model",
       "setter": "set_model",
@@ -1337,7 +1388,8 @@
         "rvm",
         "isnet",
         "birefnet",
-        "modnet"
+        "modnet",
+        "longpipe"
       ]
     },
     {

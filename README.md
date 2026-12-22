@@ -51,10 +51,11 @@ Everything runs on your PC. No camera frame is ever uploaded, and the engine lis
 | Matting models | RVM (5 quality modes: Ultra, Quality, Balanced, Fast, Auto), MODNet, IS-Net. See [`MODELS.md`](docs/rust/MODELS.md) |
 | Edge quality | the person's edge pixels use the network's foreground colour, not the camera colour mixed with the room |
 | **Lens correction** | distortion, focal crop, vignette, sharpen; GPU pass |
-| Mirror, grid, live preview | works |
+| **Output to OBS** | a local address for an OBS Browser source; OBS's own virtual camera takes it to Zoom, Meet or Teams. Tried with OBS 33 |
+| Mirror, grid, live preview, compare with the original | works |
 | Engine API v1 | documented, versioned, with contract tests and a schema ([`API.md`](docs/rust/API.md)) |
 
-Not done yet (shown as **SOON** in the app): **virtual camera driver** (so OBS, Meet and Zoom see "RedCast Camera"),
+Not done yet (shown as **SOON** in the app): **virtual camera driver** (so that apps see "RedCast Camera" without OBS),
 **Auto-frame**, **Eye contact**, **Relight**, **Beauty**, **Audio** tab, recording, a Linux engine. Details and the plan
 for each are in the [**roadmap**](docs/rust/ROADMAP.md).
 

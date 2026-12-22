@@ -80,10 +80,12 @@ def read_state(app, rt: Runtime, cameras) -> dict:
             "modes": [{"key": k, "available": True, "reason": ""} for k in (*MODE_KEYS, "auto")],
         },
         "stream": {
+            "capturing": running,  # this engine has one switch for both
             "running": running,
             "fps": round(_f(rt.fps), 1) if running else 0.0,
             "latency_ms": round(_f(rt.latency_ms), 1) if running else 0.0,
             "vcam": {"name": "RedCast Camera", "live": bool(running and getattr(app, "_vcam_available", False))},
+            "bridge": {"url": "", "clients": 0},
             "width": int(v.width),
             "height": int(v.height),
             "cpu_mode": bool(cpu_mode),
@@ -103,7 +105,7 @@ def read_state(app, rt: Runtime, cameras) -> dict:
         "video": {
             "camera": cam_id,
             "width": int(v.width), "height": int(v.height), "fps": int(v.fps),
-            "mirror": bool(v.mirror),
+            "mirror": bool(v.mirror), "shutter": "auto",
             "output_format": v.output_format, "vcam_device": v.vcam_device, "model": v.model,
             "quality": {"mode": mode_of(cfg), "preset": v.quality_preset, "precision": v.ai_precision},
             "background": {

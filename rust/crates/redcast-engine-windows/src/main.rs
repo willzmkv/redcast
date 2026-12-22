@@ -2,9 +2,14 @@
 //!
 //! redcastd [--port N] [--engine-json DIR]     run the engine (default port 43117, engine.json in %LOCALAPPDATA%\RedCast)
 //! redcastd --probe-camera                      list cameras and capture 4 s from the first one (fps and brightness only)
-//! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files)
+//! redcastd --grab DIR [N [MS]]                 developer bench: save N frames to DIR (local files); MS 0 = every picture, for movement
+//! redcastd --probe-shutter                     developer bench: rate and brightness per shutter setting (no picture saved)
 //! redcastd --compare DIR                       developer bench: every model on the same frames, contact sheets in DIR
 
+#[cfg(windows)]
+mod assist;
+#[cfg(windows)]
+mod bridge;
 #[cfg(windows)]
 mod capture;
 #[cfg(windows)]
@@ -26,9 +31,13 @@ mod platform;
 #[cfg(windows)]
 mod processor;
 #[cfg(windows)]
+mod room;
+#[cfg(windows)]
 mod secrets;
 #[cfg(windows)]
 mod settings;
+#[cfg(windows)]
+mod shutter;
 mod single;
 
 #[cfg(windows)]
@@ -97,6 +106,12 @@ fn serve(args: &[String]) -> std::io::Result<()> {
     let port: u16 = value("--port")
         .and_then(|p| p.parse().ok())
         .unwrap_or(43117);
+    // the OBS address sits next to the API port; port 0 (any free one) stays 0
+    let bridge_port = if port == 0 {
+        0
+    } else {
+        port.checked_add(1).unwrap_or(0)
+    };
     let dir = value("--engine-json")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| {
@@ -109,7 +124,9 @@ fn serve(args: &[String]) -> std::io::Result<()> {
             engine_json_dir: Some(dir),
             ..Default::default()
         },
-        Box::new(Core::new(platform::WinPlatform::new())),
+        Box::new(Core::new(
+            platform::WinPlatform::new().with_bridge(bridge_port),
+        )),
     )?;
     println!("[redcastd] listening on 127.0.0.1:{} (api 1)", running.port);
     while !running.stopped() {
@@ -125,6 +142,10 @@ fn main() {
     {
         if args.iter().any(|a| a == "--probe-camera") {
             probe_camera();
+            return;
+        }
+        if args.iter().any(|a| a == "--probe-shutter") {
+            offline::probe_shutter();
             return;
         }
         // developer bench: frames to a local folder, then every model on the same frames (see offline.rs)

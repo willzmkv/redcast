@@ -44,9 +44,24 @@ Use `--release`: debug builds draw the preview far too slowly.
   distance from you, with disc-shaped bokeh). Replace opens a file picker (PNG, JPG, WebP). Remove makes a flat green
   screen (key it out in OBS with a Chroma Key filter).
 * **Model**: RVM (people, with memory between frames: the default and the best we measured), MODNet, IS-Net.
-* **Quality** (RVM only): Ultra, Quality, Balanced, Fast, Auto. Costs per frame at 720p: about 38, 29, 26, 20 ms.
+* **Quality** (RVM only): Ultra, Quality, Balanced, Fast, Auto. Costs per frame at 720p: about 21, 18, 17, 13 ms.
 * **Lens** tab: distortion fix, zoom (focal crop), vignette, sharpen.
 * **+** next to the camera list: add a phone, see below.
+
+### Send the picture to OBS (and from there to Zoom, Meet, Teams)
+
+There is no camera device yet, so OBS reads a local address:
+
+1. In the **Engine** tab, click **Copy OBS address**.
+2. In OBS, add a **Browser** source, paste the address as the URL and set width and height to your capture size.
+3. Press the big round button in RedCast. Until then, and after you stop, OBS gets a **black** picture; your own preview keeps
+   running either way.
+4. For call apps, click **Start Virtual Camera** in OBS and choose "OBS Virtual Camera" in the app.
+
+If RedCast closes, OBS turns black and reconnects by itself when RedCast is back. If OBS was opened **before** RedCast, select the
+source and click **Refresh** once.
+
+The address stays the same after a restart, unless another program holds the port. It contains a secret: do not show it on stream.
 
 ### Phone as a camera
 
@@ -63,6 +78,7 @@ Addresses are stored encrypted for your Windows user in `%APPDATA%\RedCast\netwo
 |---|---|
 | `%APPDATA%\RedCast\settings.json` | your settings (validated against the path table on load) |
 | `%APPDATA%\RedCast\network_cameras.json` | phone cameras, address encrypted with DPAPI |
+| `%APPDATA%\RedCast\bridge.json` | the secret in the OBS address, encrypted with DPAPI (delete it to get a new address) |
 | `%LOCALAPPDATA%\RedCast\models\` | downloaded networks (see [`MODELS.md`](MODELS.md)) |
 | `%LOCALAPPDATA%\RedCast\backgrounds\` | copies of the replace-background pictures you picked |
 | `%LOCALAPPDATA%\RedCast\engine.json` | port and token of the running engine |
@@ -83,7 +99,7 @@ Addresses are stored encrypted for your Windows user in `%APPDATA%\RedCast\netwo
 synthetic picture, for design review), `--selftest`, `--selftest-engine [cold]`.
 
 `engine_probe` (`cargo run --release -p redcast-client --example engine_probe -- ...`): `--start`, `--effects`,
-`--mode ultra|quality|balanced|fast`, `--model rvm|modnet|isnet`, `--blur-kind gaussian|lens`, `--seconds N`. It prints fps and
+`--mode ultra|quality|balanced|fast`, `--model rvm|modnet|isnet|birefnet|longpipe`, `--blur-kind gaussian|lens`, `--seconds N`. It prints fps and
 brightness only.
 
 Environment: `REDCAST_PROFILE=1` (stage timings each second), `REDCAST_SHOW_MATTE=1` (the window shows the raw and refined

@@ -2,12 +2,15 @@
 //! It runs on its own thread, always on the newest frame (frames that arrive while it is busy are skipped, never
 //! queued), and keeps nothing on disk.
 
+use crate::assist::Assist;
+use crate::bridge::Feed;
 use crate::capture::FrameSource;
-use crate::depth::{self, DepthMap, DepthWorker};
+use crate::depth::{DepthMap, DepthWorker};
 use crate::effects::{self, BlurKind, Effects, Mode};
 use crate::gpu::GpuPost;
-use crate::matting::Matter;
+use crate::matting::{Ahead, Cut};
 use crate::models::{self, Model};
+use crate::room::Room;
 use crate::single::{SingleMatter, SingleWorker};
 use redcast_server::Frame;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,15 +18,37 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+/// One finished picture and the camera frame it was made from.
+struct Output {
+    picture: Arc<Frame>,
+    source: Arc<Frame>,
+    /// the picture was flipped left to right
+    mirrored: bool,
+}
+
 #[derive(Default)]
 struct Shared {
     effects: RwLock<Option<Effects>>,
-    output: Mutex<Option<Arc<Frame>>>,
+    output: Mutex<Option<Output>>,
     frames: AtomicU64,
     /// milliseconds x 10 of the last frame's processing
     latency_x10: AtomicU64,
     error: Mutex<Option<String>>,
     stop: AtomicBool,
+}
+
+impl Feed for Shared {
+    fn count(&self) -> u64 {
+        self.frames.load(Ordering::Relaxed)
+    }
+
+    fn latest(&self) -> Option<Arc<Frame>> {
+        self.output
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(|o| o.picture.clone())
+    }
 }
 
 pub struct Processor {
@@ -55,11 +80,26 @@ impl Processor {
     }
 
     pub fn latest(&self) -> Option<Arc<Frame>> {
-        self.shared
-            .output
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .clone()
+        self.shared.latest()
+    }
+
+    /// The pictures, for the OBS bridge.
+    pub fn feed(&self) -> Arc<dyn Feed> {
+        self.shared.clone()
+    }
+
+    /// The camera frame behind [`Processor::latest`], flipped like it so that both can be laid over each other.
+    pub fn latest_source(&self) -> Option<Frame> {
+        let (source, mirrored) = {
+            let g = self.shared.output.lock().unwrap_or_else(|p| p.into_inner());
+            let o = g.as_ref()?;
+            (o.source.clone(), o.mirrored)
+        };
+        let mut f = (*source).clone();
+        if mirrored {
+            effects::mirror(&mut f);
+        }
+        Some(f)
     }
 
     pub fn frames(&self) -> u64 {
@@ -94,6 +134,7 @@ impl Drop for Processor {
 fn matte_picture(frame: &Frame, raw: &[f32], edge: &effects::Edge, band: bool) -> Frame {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let mut refined = raw.to_vec();
+    effects::remove_spikes(&mut refined, &frame.rgba, w, h);
     effects::refine_alpha(&mut refined, w, h, edge);
     if band {
         // the real picture with the edge band tinted: red where the person is partly transparent (0.02..0.98),
@@ -182,12 +223,16 @@ fn on_gpu(
 }
 
 fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
-    // one network per model kind, opened when first needed and kept
-    let mut matters: std::collections::HashMap<Model, Matter> = std::collections::HashMap::new();
+    // RVM, one picture ahead of this thread
+    let mut ahead: Option<Ahead> = None;
     // a model that failed is not retried until the stream restarts; another model is unaffected
     let mut failed: std::collections::HashSet<Model> = std::collections::HashSet::new();
-    // the single-frame model that is running, on its own thread
+    // the single-frame model that is running on its own thread, alone or as the help of RVM
     let mut single: Option<(Model, SingleWorker)> = None;
+    // what the network of the shape filled in last time
+    let mut assist = Assist::default();
+    // what the room looks like behind the person's hands
+    let (mut room, mut room_time) = (Room::default(), Instant::now());
     // the single-frame model that runs in step with the camera
     let mut fast_single: Option<(Model, SingleMatter)> = None;
     // distance of everything in the room, for the lens blur, and the distance of the person (the focus)
@@ -202,15 +247,43 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
     let show_band = std::env::var("REDCAST_SHOW_MATTE").is_ok_and(|v| v == "band");
     let (mut acc, mut n_acc, mut since) = ([0.0f64; 3], 0u32, Instant::now());
     while !sh.stop.load(Ordering::SeqCst) {
-        let n = capture.frames();
-        let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
+        let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let Some(fx) = fx else {
             thread::sleep(Duration::from_millis(1));
             continue;
         };
+        let video_matting = fx.needs_matte()
+            && !fx.model.on_worker()
+            && !fx.model.single_frame()
+            && !failed.contains(&fx.model)
+            && models::exists(fx.model);
+        let mut cut: Option<Cut> = None;
+        if video_matting {
+            let worker = ahead.get_or_insert_with(|| Ahead::start(capture.clone()));
+            match worker.next(fx.model, fx.ratio) {
+                Some(Ok(c)) => cut = Some(c),
+                Some(Err(e)) => {
+                    failed.insert(fx.model);
+                    *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                    continue;
+                }
+                None => continue,
+            }
+        } else if let Some(worker) = &ahead {
+            worker.pause();
+        }
+        let n = capture.frames();
+        let (frame, t0) = match &cut {
+            Some(c) => (c.frame.clone(), c.started),
+            None => {
+                let Some(frame) = (n != seen).then(|| capture.latest()).flatten() else {
+                    thread::sleep(Duration::from_millis(1));
+                    continue;
+                };
+                (frame, Instant::now())
+            }
+        };
         seen = n;
-        let fx = sh.effects.read().unwrap_or_else(|p| p.into_inner()).clone();
-        let Some(fx) = fx else { continue };
-        let t0 = Instant::now();
         let (w, h) = (frame.width as usize, frame.height as usize);
         let mut matte_ms = 0.0;
         let (mut out, mut finished_on_gpu) = if fx.needs_matte() {
@@ -237,7 +310,9 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     // composed with the newest matte that is ready: it trails the picture by one inference
                     Some(done) => {
                         matte_ms = worker.infer_ms();
-                        (done.alpha.clone(), None)
+                        let alpha = done.alpha.clone();
+                        let fgr = effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+                        (alpha, Some(fgr))
                     }
                     None => {
                         // the first matte is not ready yet (the model is loading)
@@ -263,7 +338,10 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                 let matte = matter.matte(&frame.rgba, w, h);
                 matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
                 match matte {
-                    Ok(alpha) => (alpha, None),
+                    Ok(alpha) => {
+                        let fgr = effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+                        (alpha, Some(fgr))
+                    }
                     Err(e) => {
                         failed.insert(fx.model);
                         fast_single = None;
@@ -272,34 +350,42 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     }
                 }
             } else {
-                single = None;
                 fast_single = None;
-                if let std::collections::hash_map::Entry::Vacant(slot) = matters.entry(fx.model) {
-                    match Matter::new(&models::path(fx.model), 0) {
-                        Ok(m) => {
-                            slot.insert(m);
+                let Some(Cut {
+                    matte: mut m, ms, ..
+                }) = cut
+                else {
+                    continue;
+                };
+                matte_ms = ms;
+                // The second network is a help, not a condition: while it loads, or if it fails, the picture
+                // goes on with the first one alone.
+                match fx
+                    .assist
+                    .filter(|a| !failed.contains(a) && models::exists(*a))
+                {
+                    Some(helper) => {
+                        if single.as_ref().is_none_or(|(s, _)| *s != helper) {
+                            single = Some((helper, SingleWorker::assisting(helper)));
+                            assist = Assist::default();
                         }
-                        Err(e) => {
-                            failed.insert(fx.model);
+                        let (_, worker) = single.as_ref().expect("just set");
+                        worker.submit(frame.clone());
+                        if let Some(shape) = worker.latest(frame.width, frame.height) {
+                            assist.fill(&frame.rgba, &mut m.pha, &mut m.fgr, w, h, &shape);
+                        }
+                        if let Some(e) = worker.take_error() {
+                            failed.insert(helper);
+                            single = None;
                             *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                            continue;
                         }
                     }
+                    None => single = None,
                 }
-                let t_m = Instant::now();
-                let matte = matters
-                    .get_mut(&fx.model)
-                    .map(|m| m.matte(&frame.rgba, w, h, fx.ratio));
-                matte_ms = t_m.elapsed().as_secs_f64() * 1000.0;
-                match matte {
-                    Some(Ok(m)) => (m.pha, Some(m.fgr)),
-                    Some(Err(e)) => {
-                        failed.insert(fx.model);
-                        *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                        continue;
-                    }
-                    None => continue,
-                }
+                let dt = room_time.elapsed().as_secs_f32();
+                room_time = Instant::now();
+                room.clean(&frame.rgba, &mut m.pha, &mut m.fgr, (w, h), &fx.edge, dt);
+                (m.pha, Some(m.fgr))
             };
             if let (true, Some(fgr)) = (profile && n.is_multiple_of(30), fgr.as_ref()) {
                 // how far the network's foreground colour is from the camera colour: inside the person and on the edge
@@ -333,7 +419,11 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                     (t0.elapsed().as_secs_f64() * 10_000.0) as u64,
                     Ordering::Relaxed,
                 );
-                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+                *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {
+                    picture: Arc::new(out),
+                    source: frame,
+                    mirrored: false,
+                });
                 sh.frames.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
@@ -345,13 +435,13 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
                 && !failed.contains(&Model::Depth)
             {
                 let worker = depth_worker.get_or_insert_with(DepthWorker::start);
-                worker.submit(frame.clone());
+                worker.submit(&frame, &alpha);
                 if let Some(e) = worker.take_error() {
                     failed.insert(Model::Depth);
                     depth_worker = None;
                     *sh.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
                 } else if let Some(map) = worker.latest() {
-                    if let Some(f) = depth::focus_depth(&map, &alpha, w, h) {
+                    if let Some(f) = map.focus {
                         focus = Some(focus.map_or(f, |p| 0.9 * p + 0.1 * f));
                     }
                     depth_arg = focus.map(|f| (map, f));
@@ -372,6 +462,7 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
             ) {
                 Some(o) => (o, true),
                 None => {
+                    effects::remove_spikes(&mut alpha, &frame.rgba, w, h);
                     effects::refine_alpha(&mut alpha, w, h, &fx.edge);
                     (
                         effects::compose_with(
@@ -418,7 +509,11 @@ fn run(capture: Arc<dyn FrameSource>, sh: Arc<Shared>) {
         }
         sh.latency_x10
             .store((total * 10.0) as u64, Ordering::Relaxed);
-        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Arc::new(out));
+        *sh.output.lock().unwrap_or_else(|p| p.into_inner()) = Some(Output {
+            picture: Arc::new(out),
+            source: frame,
+            mirrored: fx.mirror,
+        });
         sh.frames.fetch_add(1, Ordering::Relaxed);
     }
 }

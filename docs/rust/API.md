@@ -64,7 +64,8 @@ Error codes: `unauthorized` (missing or wrong token, connection is closed afterw
 | `set` | `{path, value}` | change one settable path (table 4); validated, persisted, applied |
 | `set.many` | `{items: [{path, value}]}` | atomic group (a preset); all or nothing |
 | `lens.preset` | `{name}` | `off`, `webcam`, `phone`, `portrait` |
-| `stream.start` / `stream.stop` | - | start/stop capture + virtual camera output |
+| `stream.start` / `stream.stop` | - | start/stop **publishing** to other programs (OBS bridge, virtual camera); `start` opens the camera if it is closed. `stop` also closes the camera, unless a client asked for the preview itself with `capture.start` |
+| `capture.start` / `capture.stop` | - | open the camera for the preview only (feature `capture`; same `not_ready` and `camera_error` rules as `stream.start`) / close the camera, which ends publishing too |
 | `camera.refresh` | - | rescan cameras; result also arrives as a patch of `/cameras` |
 | `camera.select` | `{device}` | switch source (hot) |
 | `camera.probe` | `{url}` | test a network camera; result `{ok, message}`; never echoes the url |
@@ -90,7 +91,10 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
               "gpu": { "name": "AMD Radeon RX 7700 XT", "backend": "migraphx", "precision": "fp16", "vram_mb": 3100 },
               "ready": true, "features": ["lens", "network_camera", "gpu_post", "compare", "background", "auto_frame", "eye_contact", "relighting", "beauty"],
               "modes": [ { "key": "quality", "available": true, "reason": "" } ] },       // read-only, one per /video/quality/mode value
-  "stream": { "running": true, "fps": 29.7, "latency_ms": 38, "vcam": { "name": "RedCast Camera", "live": true },
+  "stream": { "capturing": true,                      // the camera is open and the preview runs
+              "running": true,                        // the picture is being published
+              "fps": 29.7, "latency_ms": 38, "vcam": { "name": "RedCast Camera", "live": true },
+              "bridge": { "url": "http://127.0.0.1:43118/<secret>/", "clients": 1 },   // a page for OBS that plays <url>video.mjpg (feature `obs_bridge`); empty without one. Never log it
               "width": 1280, "height": 720, "cpu_mode": false, "engine_provider": "MIGraphXExecutionProvider" },
   "stats": { "gpu_pct": 41, "cpu_pct": 96, "compiles_live": 0 },
   "cameras": [ { "id": "dev0", "label": "Logitech C922", "kind": "usb|network|bridge", "health": "ok|busy|error",
@@ -100,6 +104,7 @@ changes via patches. Names follow `config.toml` so migration is mechanical.
     "camera": "dev0",                                  // rw (camera.select)
     "width": 1280, "height": 720, "fps": 30,           // rw (width/height only via set.many)
     "mirror": true,                                    // rw
+    "shutter": "auto|steady|fast",                     // rw; how the camera exposes: steady = never longer than one picture, fast = about 1/60 s (engines may refuse all but auto with `unsupported`)
     "output_format": "YUY2", "vcam_device": "", "model": "rvm",   // rw
     "quality": { "mode": "ultra|quality|balanced|fast|auto", // rw
                  "preset": "quality",                  // rw
@@ -226,9 +231,10 @@ Coverage check (part of WP-0.1 acceptance): `xtask check-api-map` greps `self._a
 | `/video/height` | i 120-4320 (only in `set.many` with width) | `video.height` | `set_resolution` |
 | `/video/fps` | i 5-60 | `video.fps` | `set_fps` |
 | `/video/mirror` | b | `video.mirror` | `set_mirror` |
+| `/video/shutter` | e auto, steady, fast | `video.shutter` | `set_shutter` |
 | `/video/output_format` | e YUY2, I420, NV12 | `video.output_format` | `set_output_format` |
 | `/video/vcam_device` | s | `video.vcam_device` | `set_vcam_device` |
-| `/video/model` | e rvm, isnet, birefnet, modnet | `video.model` | `set_model` |
+| `/video/model` | e rvm, isnet, birefnet, modnet, longpipe | `video.model` | `set_model` |
 | `/video/quality/mode` | e ultra, quality, balanced, fast, auto | `mode_key` (= `vulkan_<mode>`), `auto_mode` | `apply_mode_key`, `set_auto_mode_enabled` |
 | `/video/quality/preset` | s | `video.quality_preset` | `set_quality` |
 | `/video/quality/precision` | e fp16, fp32 | `video.ai_precision` | `set_precision` |

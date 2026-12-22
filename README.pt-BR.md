@@ -34,9 +34,12 @@ aplicativo **100% nativo em Rust**: sem Python, sem WSL, sem ROCm, sem CUDA. Tud
 * **Modelos:** RVM (Ultra, Quality, Balanced, Fast, Auto), MODNet, IS-Net. O RVM é o recomendado: foi o melhor nos quadros avaliados.
 * Cor da borda vinda da própria rede (sem franja clara), correção de lente (distorção, zoom, vinheta, nitidez), espelhar, grade.
 
+* **Saída para o OBS:** um endereço local para uma fonte Navegador; a câmera virtual do próprio OBS leva a imagem ao Zoom, Meet ou Teams. Testado com o OBS 33.
+* **Comparar** com a imagem original na prévia. A prévia continua ao parar a transmissão.
+
 ## O que falta (aparece como SOON no aplicativo)
 
-**Câmera virtual** (para OBS, Meet e Zoom enxergarem a "RedCast Camera": hoje o aplicativo **não** envia a imagem a outros programas),
+**Câmera virtual** (para os aplicativos enxergarem a "RedCast Camera" sem passar pelo OBS),
 **Auto-frame**, **Eye contact**, **Relight**, **Beauty**, aba de **Áudio**, gravação e o motor para Linux. O plano de cada item, com a
 abordagem e o risco, está no [**roadmap**](docs/rust/ROADMAP.md) (em inglês).
 

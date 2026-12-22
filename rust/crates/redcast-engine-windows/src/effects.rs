@@ -95,6 +95,8 @@ pub struct Effects {
     pub model: Model,
     /// RVM `downsample_ratio`: lower is faster and coarser
     pub ratio: f32,
+    /// a second network that fills what `model` loses (see `assist`)
+    pub assist: Option<Model>,
     pub image: Option<Arc<Image>>,
     pub kind: BlurKind,
 }
@@ -104,11 +106,13 @@ impl Effects {
         let bg = &st.video.background;
         // Same pairs as the original app's presets: Ultra = ResNet50 at 0.5, Quality = ResNet50 at 0.375, Balanced = MobileNetV3 at 0.5,
         // Fast = MobileNetV3 at 0.25. Auto is Balanced until it learns to adapt to the load. IS-Net is a single-frame
-        // network: the quality presets do not apply to it. (BiRefNet, the original's third model, is not offered: about
-        // 3.5 s per matte on this GPU.)
+        // network: the quality presets do not apply to it, nor to the other single-frame networks.
         let (model, ratio) = match (st.video.model.as_str(), st.video.quality.mode.as_str()) {
             ("isnet", _) => (Model::IsNet, 1.0),
             ("modnet", _) => (Model::ModNet, 1.0),
+            // RVM for the outline of every frame (at the size that keeps the shape best), BiRefNet for the shape
+            ("birefnet", _) => (Model::ResNet50, 0.375),
+            ("longpipe", _) => (Model::Longpipe, 1.0),
             (_, "ultra") => (Model::ResNet50, 0.5),
             (_, "quality") => (Model::ResNet50, 0.375),
             (_, "fast") => (Model::MobileNet, 0.25),
@@ -141,6 +145,7 @@ impl Effects {
             mirror: st.video.mirror,
             model,
             ratio,
+            assist: (st.video.model == "birefnet").then_some(Model::BiRefNet),
             image,
             kind: if bg.blur_kind == "lens" {
                 BlurKind::Lens
@@ -161,7 +166,7 @@ impl Effects {
     }
 }
 
-fn sigmoid(x: f32) -> f32 {
+pub(crate) fn sigmoid(x: f32) -> f32 {
     1.0 / (1.0 + (-x).exp())
 }
 
@@ -191,14 +196,24 @@ pub(crate) fn box_blur_plane(
             sum += row[(x + r + 1).min(w - 1)] - row[x.saturating_sub(r)];
         }
     }
-    for x in 0..w {
-        let mut sum = tmp[x] * r as f32;
-        for i in 0..=r {
-            sum += tmp[i.min(h - 1) * w + x];
+    // whole rows at a time, so that the compiler can work on many columns at once
+    let line = |y: usize| y * w..(y + 1) * w;
+    let mut sum: Vec<f32> = tmp[line(0)].iter().map(|v| v * r as f32).collect();
+    for i in 0..=r {
+        for (s, v) in sum.iter_mut().zip(&tmp[line(i.min(h - 1))]) {
+            *s += v;
         }
-        for y in 0..h {
-            dst[y * w + x] = sum / n;
-            sum += tmp[(y + r + 1).min(h - 1) * w + x] - tmp[y.saturating_sub(r) * w + x];
+    }
+    for y in 0..h {
+        for (d, s) in dst[line(y)].iter_mut().zip(&sum) {
+            *d = s / n;
+        }
+        let (add, sub) = (
+            &tmp[line((y + r + 1).min(h - 1))],
+            &tmp[line(y.saturating_sub(r))],
+        );
+        for ((s, a), b) in sum.iter_mut().zip(add).zip(sub) {
+            *s += a - b;
         }
     }
 }
@@ -236,26 +251,199 @@ fn box_blur_frac(src: &[f32], w: usize, h: usize, r: f32, tmp: &mut [f32], dst: 
     }
 }
 
-fn max_filter(src: &[f32], w: usize, h: usize, r: usize, tmp: &mut [f32], dst: &mut [f32]) {
+pub(crate) fn max_filter(
+    src: &[f32],
+    w: usize,
+    h: usize,
+    r: usize,
+    tmp: &mut [f32],
+    dst: &mut [f32],
+) {
+    // one shift of the whole row at a time, so that the compiler can work on many pixels at once
+    fn raise(out: &mut [f32], v: &[f32]) {
+        for (o, v) in out.iter_mut().zip(v) {
+            *o = if *v > *o { *v } else { *o };
+        }
+    }
     for y in 0..h {
-        for x in 0..w {
-            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-            tmp[y * w + x] = src[y * w + a..=y * w + b]
-                .iter()
-                .cloned()
-                .fold(0.0, f32::max);
+        let row = &src[y * w..(y + 1) * w];
+        let out = &mut tmp[y * w..(y + 1) * w];
+        out.fill(0.0);
+        raise(out, row);
+        for d in 1..=r.min(w - 1) {
+            raise(out, &row[d..]);
+            raise(&mut out[d..], row);
         }
     }
     for y in 0..h {
         let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
-        for x in 0..w {
-            let mut m = 0.0f32;
-            for yy in a..=b {
-                m = m.max(tmp[yy * w + x]);
-            }
-            dst[y * w + x] = m;
+        let out = &mut dst[y * w..(y + 1) * w];
+        out.fill(0.0);
+        for yy in a..=b {
+            raise(out, &tmp[yy * w..(yy + 1) * w]);
         }
     }
+}
+
+/// The person's own colour at the edge, for the networks that give only a matte. An edge pixel of the camera is a mix of
+/// person and room, and composed as it is it leaves a rim of the old room. This is the blur-fusion estimate (Forte,
+/// "Approximate Fast Foreground Colour Estimation", ICIP 2021): the average person and the average room around the
+/// pixel, corrected by what the mix of the two does not explain. The averages are taken on a quarter-size copy.
+pub fn estimate_foreground(rgba: &[u8], alpha: &[f32], w: usize, h: usize) -> Vec<u8> {
+    const S: usize = 4;
+    const R: usize = 5;
+    let (sw, sh) = (w.div_ceil(S), h.div_ceil(S));
+    let n = sw * sh;
+    // sums over a cell: person colour (3), room colour (3), person weight, room weight
+    let mut planes = vec![vec![0.0f32; n]; 8];
+    for y in 0..h {
+        for x in 0..w {
+            let (i, k) = (y * w + x, (y / S) * sw + x / S);
+            let a = alpha[i];
+            for c in 0..3 {
+                let v = rgba[i * 4 + c] as f32;
+                planes[c][k] += v * a;
+                planes[3 + c][k] += v * (1.0 - a);
+            }
+            planes[6][k] += a;
+            planes[7][k] += 1.0 - a;
+        }
+    }
+    let (mut tmp, mut buf) = (vec![0.0f32; n], vec![0.0f32; n]);
+    for p in &mut planes {
+        box_blur_plane(p, sw, sh, R, &mut tmp, &mut buf);
+        p.copy_from_slice(&buf);
+    }
+    let mut out = rgba[..w * h * 4].to_vec();
+    for y in 0..h {
+        for x in 0..w {
+            let (i, k) = (y * w + x, (y / S) * sw + x / S);
+            let a = alpha[i];
+            // inside the person the camera colour is right; far from them there is nothing to estimate
+            if a >= 0.99 || planes[6][k] < 1e-3 {
+                continue;
+            }
+            for c in 0..3 {
+                let person = planes[c][k] / planes[6][k];
+                let room = planes[3 + c][k] / planes[7][k].max(1e-3);
+                let left = rgba[i * 4 + c] as f32 - a * person - (1.0 - a) * room;
+                out[i * 4 + c] = (person + a * left + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// Remove thin slivers of matte that run along a line of the room.
+///
+/// The matting network works on a small picture and is scaled up along the lines of the camera picture, so its edge
+/// creeps a few pixels up every groove or cable that touches the person: small spikes above the head. A sliver is taken
+/// off only when the same colour runs on in a straight line to where there is no person. A hair ends, so it stays.
+pub fn remove_spikes(alpha: &mut [f32], rgba: &[u8], w: usize, h: usize) {
+    let src = alpha.to_vec();
+    let (wi, hi) = (w as i32, h as i32);
+    let eroded = |x: i32, y: i32| {
+        let mut m = 1.0f32;
+        for yy in y - 2..=y + 2 {
+            for xx in x - 2..=x + 2 {
+                m = m.min(src[(yy.clamp(0, hi - 1) * wi + xx.clamp(0, wi - 1)) as usize]);
+            }
+        }
+        m
+    };
+    let apart = |p: usize, q: usize| {
+        (0..3)
+            .map(|c| rgba[p * 4 + c].abs_diff(rgba[q * 4 + c]))
+            .max()
+            .unwrap_or(0) as i32
+    };
+    let runs_on = |x: i32, y: i32| {
+        let me = (y * wi + x) as usize;
+        for (dy, dx) in (-4i32..=4).flat_map(|dy| (-4i32..=4).map(move |dx| (dy, dx))) {
+            if dx.abs().max(dy.abs()) != 4 {
+                continue;
+            }
+            let mut outside = 0;
+            for s in 1..=24 {
+                let (cx, cy) = (x + ((dx * s + 2) >> 2), y + ((dy * s + 2) >> 2));
+                // the closest colour of three neighbours across the line: a thin line is never exactly on the grid
+                let (mut best, mut a) = (256, 1.0);
+                for o in -1..=1 {
+                    let (qx, qy) = if dx.abs() == 4 {
+                        (cx, cy + o)
+                    } else {
+                        (cx + o, cy)
+                    };
+                    if qx < 0 || qy < 0 || qx >= wi || qy >= hi {
+                        continue;
+                    }
+                    let q = (qy * wi + qx) as usize;
+                    let d = apart(me, q);
+                    if d < best {
+                        (best, a) = (d, src[q]);
+                    }
+                }
+                if best >= 24 {
+                    break;
+                }
+                outside = if a < 0.02 { outside + 1 } else { 0 };
+                if outside == 4 {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    for y in 0..hi {
+        for x in 0..wi {
+            let i = (y * wi + x) as usize;
+            if src[i] <= 0.1 || src[i] - eroded(x, y) <= 0.1 {
+                continue;
+            }
+            let mut opened = 0.0f32;
+            for yy in (y - 2).max(0)..=(y + 2).min(hi - 1) {
+                for xx in (x - 2).max(0)..=(x + 2).min(wi - 1) {
+                    opened = opened.max(eroded(xx, yy));
+                }
+            }
+            if src[i] - opened > 0.1 && runs_on(x, y) {
+                alpha[i] = opened;
+            }
+        }
+    }
+}
+
+/// For the tests: a head against a light wall with a dark groove every 24 pixels. The matte creeps 12 pixels up the
+/// grooves at 48 and 96; a dark hair that ends after 14 pixels stands at 72, between two grooves.
+#[cfg(test)]
+pub(crate) fn spike_scene() -> (Vec<u8>, Vec<f32>, usize, usize) {
+    let (w, h) = (160usize, 120usize);
+    let (mut rgba, mut alpha) = (vec![255u8; w * h * 4], vec![0.0f32; w * h]);
+    for y in 0..h {
+        for x in 0..w {
+            let i = y * w + x;
+            let head = y >= 60 && (30..130).contains(&x);
+            let groove = x % 24 < 2 && x / 24 != 3;
+            let hair = (72..74).contains(&x) && (46..60).contains(&y);
+            let v = if head || hair {
+                30
+            } else if groove {
+                50
+            } else {
+                190
+            };
+            rgba[i * 4..i * 4 + 3].fill(v);
+            let creep = groove && (x / 24 == 2 || x / 24 == 4) && (48..60).contains(&y);
+            alpha[i] = if head {
+                1.0
+            } else if creep || hair {
+                0.8
+            } else {
+                0.0
+            };
+        }
+    }
+    (rgba, alpha, w, h)
 }
 
 /// Sharpen the matte edge with a sigmoid, then widen and soften it (the `edge` settings).
@@ -617,6 +805,49 @@ mod tests {
         e.background = true;
         e.mode = mode;
         e
+    }
+
+    #[test]
+    fn the_edge_gets_the_colour_of_the_person_not_of_the_room() {
+        // a red person on the left, a white room on the right, 8 mixed columns between them
+        let (w, h) = (96usize, 48usize);
+        let (red, white) = ([180.0f32, 30.0, 30.0], [240.0f32, 240.0, 240.0]);
+        let alpha: Vec<f32> = (0..w * h)
+            .map(|i| (1.0 - ((i % w) as f32 - 44.0) / 9.0).clamp(0.0, 1.0))
+            .collect();
+        let rgba: Vec<u8> = alpha
+            .iter()
+            .flat_map(|a| {
+                let mix = |c: usize| (red[c] * a + white[c] * (1.0 - a)) as u8;
+                [mix(0), mix(1), mix(2), 255]
+            })
+            .collect();
+        let fg = estimate_foreground(&rgba, &alpha, w, h);
+        let row = 24 * w;
+        for x in 45..53 {
+            let (g, cam) = (fg[(row + x) * 4 + 1], rgba[(row + x) * 4 + 1]);
+            let (off, was) = (g.abs_diff(30), cam.abs_diff(30));
+            assert!(
+                off < 45 && off <= was,
+                "column {x}: green {g}, the camera had {cam}"
+            );
+        }
+        assert_eq!(fg[(row + 10) * 4..][..3], rgba[(row + 10) * 4..][..3]);
+    }
+
+    #[test]
+    fn spikes_along_a_line_of_the_room_go_and_a_hair_stays() {
+        let (rgba, mut alpha, w, h) = spike_scene();
+        let before = alpha.clone();
+        remove_spikes(&mut alpha, &rgba, w, h);
+        for y in 48..56 {
+            assert_eq!(alpha[y * w + 48], 0.0, "spike left at row {y}");
+            assert_eq!(alpha[y * w + 97], 0.0, "spike left at row {y}");
+        }
+        for y in 46..60 {
+            assert_eq!(alpha[y * w + 72], 0.8, "the hair was cut at row {y}");
+        }
+        assert_eq!(alpha[62 * w..], before[62 * w..], "the head changed");
     }
 
     #[test]

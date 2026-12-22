@@ -171,6 +171,11 @@
     "gpu_pct": 41.0
   },
   "stream": {
+    "bridge": {
+      "clients": 0,
+      "url": ""
+    },
+    "capturing": false,
     "cpu_mode": true,
     "engine_provider": "CPUExecutionProvider",
     "fps": 0.0,
@@ -236,6 +241,7 @@
       "zoom": 1.0
     },
     "mirror": true,
+    "shutter": "auto",
     "model": "rvm",
     "output_format": "YUY2",
     "quality": {

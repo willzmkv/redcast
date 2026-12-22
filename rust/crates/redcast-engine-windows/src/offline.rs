@@ -42,6 +42,31 @@ fn load_png(path: &Path) -> Result<Frame, String> {
     })
 }
 
+/// Rate and brightness of the first camera for every shutter setting. Only numbers; no picture is kept.
+pub fn probe_shutter() {
+    use crate::shutter::Shutter;
+    let Some(cam) = capture::list_cameras().into_iter().next() else {
+        println!("no camera");
+        return;
+    };
+    let c = Capture::start(&cam.link, 1280, 720, 30);
+    for s in [Shutter::Auto, Shutter::Steady, Shutter::Fast, Shutter::Auto] {
+        c.set_shutter(s);
+        std::thread::sleep(Duration::from_millis(3500));
+        let (n, t) = (c.frames(), Instant::now());
+        std::thread::sleep(Duration::from_secs(3));
+        let fps = (c.frames() - n) as f64 / t.elapsed().as_secs_f64();
+        let light = c.latest().map_or(0.0, |f| {
+            let px = f.rgba.as_chunks::<4>().0;
+            px.iter().map(|p| p[1] as f64).sum::<f64>() / px.len() as f64
+        });
+        println!("{s:?}: {fps:.1} pictures/s, brightness {light:.0}");
+    }
+    if let Some(e) = c.error() {
+        println!("camera: {e}");
+    }
+}
+
 /// Save `count` frames, `interval_ms` apart, from the first camera.
 pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -49,6 +74,7 @@ pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     let cam = cams.first().ok_or("no camera found")?;
     println!("camera: {}", cam.label);
     let cap = Capture::start(&cam.link, 1280, 720, 30);
+    cap.set_shutter(crate::shutter::Shutter::Steady); // as the engine starts
     let t = Instant::now();
     while cap.latest().is_none() {
         if let Some(e) = cap.error() {
@@ -61,6 +87,27 @@ pub fn grab(dir: &Path, count: usize, interval_ms: u64) -> Result<(), String> {
     }
     // let the exposure settle
     std::thread::sleep(Duration::from_secs(2));
+    if interval_ms == 0 {
+        // every picture the camera gives, kept in memory first: writing files would lose some
+        println!("move now");
+        let (mut seen, mut all) = (cap.frames(), Vec::with_capacity(count));
+        while all.len() < count {
+            if let Some(e) = cap.error() {
+                return Err(format!("capture failed: {e}"));
+            }
+            if cap.frames() != seen {
+                seen = cap.frames();
+                all.extend(cap.latest());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        println!("stop; saving");
+        for (i, f) in all.iter().enumerate() {
+            save_png(&dir.join(format!("frame_{i:03}.png")), f)?;
+        }
+        println!("saved {count} frames to {}", dir.display());
+        return Ok(());
+    }
     for i in 0..count {
         println!("frame {}/{count}: pose now", i + 1);
         std::thread::sleep(Duration::from_millis(interval_ms));
@@ -139,7 +186,7 @@ struct Config {
     ratio: f32,
 }
 
-const CONFIGS: [Config; 5] = [
+const CONFIGS: [Config; 7] = [
     Config {
         name: "rvm-ultra",
         model: Model::ResNet50,
@@ -165,6 +212,16 @@ const CONFIGS: [Config; 5] = [
         model: Model::IsNet,
         ratio: 1.0,
     },
+    Config {
+        name: "birefnet",
+        model: Model::BiRefNet,
+        ratio: 1.0,
+    },
+    Config {
+        name: "longpipe",
+        model: Model::Longpipe,
+        ratio: 1.0,
+    },
 ];
 
 /// The matte (and the foreground colour, for RVM) of `frame` with one configuration.
@@ -181,10 +238,11 @@ fn matte(
         }
         let m = single.get_mut(&cfg.model).expect("just inserted");
         let mut alpha = m.matte(&frame.rgba, w, h)?;
-        if cfg.model.on_worker() {
+        if cfg.model.needs_guided_filter() {
             guided_filter(&frame.rgba, &mut alpha, w, h);
         }
-        return Ok((alpha, None));
+        let fgr = crate::effects::estimate_foreground(&frame.rgba, &alpha, w, h);
+        return Ok((alpha, Some(fgr)));
     }
     if let std::collections::hash_map::Entry::Vacant(slot) = rvm.entry(cfg.model) {
         slot.insert(Matter::new(&models::path(cfg.model), 0)?);
@@ -275,15 +333,16 @@ pub fn compare(dir: &Path) -> Result<(), String> {
             if iw != DEPTH_SIZE || ih != DEPTH_SIZE {
                 return Err("unexpected depth map size".into());
             }
-            let (near, _, _) = depth::normalise(&raw);
+            let (mut near, _, _) = depth::normalise(&raw);
+            let (w, h) = (frame.width as usize, frame.height as usize);
+            let focus = depth::focus_depth(&near, DEPTH_SIZE, alpha, w, h);
+            depth::remove_person(&mut near, DEPTH_SIZE, alpha, w, h);
             depth_version += 1;
             let map = DepthMap {
-                size: DEPTH_SIZE,
                 near,
+                focus,
                 version: depth_version,
             };
-            let focus =
-                depth::focus_depth(&map, alpha, frame.width as usize, frame.height as usize);
             println!("{stem} focus depth {focus:?}");
             let mut cells = vec![half(&frame)];
             let mut grey = frame.clone();
@@ -333,7 +392,7 @@ pub fn compare(dir: &Path) -> Result<(), String> {
         detail.extend(shoulder_cells);
         save_png(
             &dir.join(format!("{stem}_sheet_detail.png")),
-            &sheet(&detail, 6),
+            &sheet(&detail, CONFIGS.len() + 1),
         )?;
         save_png(
             &dir.join(format!("{stem}_sheet_blur.png")),
@@ -341,7 +400,7 @@ pub fn compare(dir: &Path) -> Result<(), String> {
         )?;
     }
     println!(
-        "sheets written next to the frames in {} (original, rvm-ultra, rvm-quality, rvm-fast, modnet, isnet)",
+        "sheets written next to the frames in {} (original, rvm-ultra, rvm-quality, rvm-fast, modnet, isnet, birefnet, longpipe)",
         dir.display()
     );
     Ok(())

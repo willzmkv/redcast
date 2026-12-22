@@ -9,7 +9,7 @@
 use crate::AppWindow;
 use redcast_client::{Client, ConnectOptions, Event};
 use redcast_proto::msg::{Method, PreviewConfig, Secret, SetItem};
-use redcast_proto::state::EngineState;
+use redcast_proto::state::{EngineState, Lens};
 use serde_json::{json, Value};
 use slint::{
     ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, Timer, TimerMode,
@@ -20,10 +20,30 @@ use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
 const QUALITY: [&str; 5] = ["ultra", "quality", "balanced", "fast", "auto"];
-const MODELS: [&str; 3] = ["rvm", "modnet", "isnet"];
+const MODELS: [&str; 5] = ["rvm", "modnet", "isnet", "birefnet", "longpipe"];
 const BLUR_KINDS: [&str; 2] = ["gaussian", "lens"];
+const SHUTTERS: [&str; 3] = ["auto", "steady", "fast"];
 const BG_MODES: [&str; 3] = ["blur", "replace", "remove"];
 const LENS_LOOKS: [&str; 5] = ["off", "webcam", "phone", "portrait", "custom"];
+/// What the looks 1 to 3 set: distortion, zoom, vignette, sharpen (the table in API.md).
+const LENS_LOOK_VALUES: [[f64; 4]; 3] = [
+    [0.45, 1.0, -0.2, 0.25],
+    [0.85, 1.05, -0.3, 0.30],
+    [0.5, 1.45, 0.2, 0.30],
+];
+
+/// The entry of the Look list that describes what is on the picture. The engine keeps the name of a look also while the
+/// correction is off, and forgets it when it restarts, so the switch and the values decide, not the name.
+fn lens_look(l: &Lens) -> usize {
+    if !l.enabled {
+        return 0;
+    }
+    let have = [l.distortion, l.zoom, l.vignette, l.sharpen];
+    LENS_LOOK_VALUES
+        .iter()
+        .position(|v| v.iter().zip(&have).all(|(a, b)| (a - b).abs() < 0.005))
+        .map_or(4, |i| i + 1)
+}
 const SLIDERS: [&str; 7] = ["blur", "dim", "desat", "dist", "zoom", "vig", "sharp"];
 /// After the user touched a control, engine echoes for it are ignored this long (no fight while dragging).
 const TOUCH_GRACE: Duration = Duration::from_millis(700);
@@ -51,14 +71,57 @@ struct Binding {
     size_labels: Vec<String>,
 }
 
-/// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
-pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
-    opts.preview = Some(PreviewConfig {
+fn preview_config(compare: bool) -> PreviewConfig {
+    PreviewConfig {
         max_fps: 30,
         max_width: 1280,
         format: "jpeg".into(),
-        compare: false,
-    });
+        compare,
+    }
+}
+
+/// What is really happening, in words: the header, and the title and detail next to the broadcast button. "Live" on a
+/// camera device is only said when the engine reports one.
+fn status_words(st: &EngineState) -> (&'static str, &'static str, String) {
+    let s = &st.stream;
+    if s.running && s.vcam.live {
+        return (
+            "Live on RedCast Camera",
+            "Broadcasting",
+            "to RedCast Camera".into(),
+        );
+    }
+    if s.running {
+        return match (s.bridge.url.is_empty(), s.bridge.clients) {
+            (true, _) => (
+                "Live, no output",
+                "Broadcasting",
+                "but this engine has no output yet".into(),
+            ),
+            (_, 0) => (
+                "Live, nothing connected",
+                "Broadcasting",
+                "waiting for OBS (see Engine)".into(),
+            ),
+            (_, 1) => ("Live to OBS", "Broadcasting", "1 program connected".into()),
+            (_, n) => (
+                "Live to OBS",
+                "Broadcasting",
+                format!("{n} programs connected"),
+            ),
+        };
+    }
+    let header = if s.capturing {
+        "Preview only"
+    } else {
+        "Camera off"
+    };
+    (header, "Not broadcasting", "Only you see this".into())
+}
+
+/// Connect the window to an engine. Call once, on the UI thread, before the event loop runs.
+pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
+    opts.preview = Some(preview_config(false));
     let (client, rx) = Client::connect(opts);
     let weak = ui.as_weak();
     BINDING.with(|b| {
@@ -82,6 +145,8 @@ pub fn start(ui: &AppWindow, mut opts: ConnectOptions, auto_start: bool) {
     });
     ui.set_engine_status("Connecting to the engine...".into());
     ui.set_has_compare(false);
+    ui.set_obs_url("".into());
+    ui.set_status_text("Camera off".into());
     ui.set_demo(false);
     ui.on_ui_changed(|name| with(|b| b.ui_changed(name.as_str())));
     ui.on_pick_image(|| {
@@ -125,6 +190,13 @@ fn with(f: impl FnOnce(&mut Binding)) {
                 f(b);
             }
         }
+    });
+}
+
+/// Send one request as the window would (self-test only: the window starts its preview by itself).
+pub fn call(m: Method) {
+    with(|b| {
+        b.client.call(m);
     });
 }
 
@@ -187,11 +259,18 @@ impl Binding {
                 if !self.auto_started
                     && self.state.engine.ready
                     && !self.state.stream.running
+                    && !self.state.stream.capturing
                     && !self.state.cameras.is_empty()
                 {
                     // there is no point in a camera app that waits for a click before showing the camera
                     self.auto_started = true;
-                    self.client.call(Method::StreamStart);
+                    let own_preview = self.state.engine.features.iter().any(|f| f == "capture");
+                    // an older engine has one switch for the camera and the broadcast
+                    self.client.call(if own_preview {
+                        Method::CaptureStart
+                    } else {
+                        Method::StreamStart
+                    });
                 }
             }
             Event::Toast {
@@ -212,6 +291,12 @@ impl Binding {
                         &f.rgba, f.width, f.height,
                     );
                     ui.set_preview(Image::from_rgba8(buf));
+                }
+                if let Some(f) = self.client.take_raw_preview() {
+                    let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                        &f.rgba, f.width, f.height,
+                    );
+                    ui.set_original(Image::from_rgba8(buf));
                 }
             }
             Event::Disconnected { reason } => {
@@ -252,6 +337,12 @@ impl Binding {
             };
         }
         put!("live", ui.set_live(st.stream.running));
+        let (header, title, detail) = status_words(st);
+        ui.set_status_text(header.into());
+        ui.set_publish_title(title.into());
+        ui.set_publish_detail(detail.into());
+        ui.set_obs_url(st.stream.bridge.url.as_str().into());
+        ui.set_obs_clients(st.stream.bridge.clients as i32);
         put!("bg-on", ui.set_bg_on(bg.enabled));
         put!(
             "bg-mode",
@@ -267,6 +358,10 @@ impl Binding {
             )
         );
         put!(
+            "shutter",
+            ui.set_shutter(SHUTTERS.iter().position(|m| *m == v.shutter).unwrap_or(0) as i32)
+        );
+        put!(
             "blur-kind",
             ui.set_blur_kind(
                 BLUR_KINDS
@@ -280,15 +375,7 @@ impl Binding {
             ui.set_model(MODELS.iter().position(|m| *m == v.model).unwrap_or(0) as i32)
         );
         put!("lens-on", ui.set_lens_on(v.lens.enabled));
-        put!(
-            "lens-look",
-            ui.set_lens_look(
-                LENS_LOOKS
-                    .iter()
-                    .position(|m| *m == v.lens.preset)
-                    .unwrap_or(4) as i32
-            )
-        );
+        put!("lens-look", ui.set_lens_look(lens_look(&v.lens) as i32));
         put!("frame-on", ui.set_frame_on(v.auto_frame.enabled));
         put!("eye-on", ui.set_eye_on(v.eye_contact.enabled));
         put!("relight-on", ui.set_relight_on(v.relighting.enabled));
@@ -366,6 +453,7 @@ impl Binding {
 
         ui.set_mode_text(format!("{}x{} / {}", v.width, v.height, v.fps).into());
         ui.set_fps_text(format!("{:.1}", st.stream.fps).into());
+        ui.set_latency_text(format!("{:.0}", st.stream.latency_ms).into());
         if !st.engine.gpu.name.is_empty() {
             let gb = if st.engine.gpu.vram_mb > 0 {
                 format!(" / {:.1} GB", st.engine.gpu.vram_mb as f64 / 1024.0)
@@ -376,7 +464,7 @@ impl Binding {
                 format!(
                     "{}   {}{}",
                     st.engine.gpu.name.replace("AMD Radeon ", ""),
-                    v.quality.precision,
+                    st.engine.gpu.precision,
                     gb
                 )
                 .into(),
@@ -420,6 +508,12 @@ impl Binding {
     /// The window changed `name` because of the user (or an echo of our own `apply`, which compares equal and sends nothing).
     fn ui_changed(&mut self, name: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
+        if name == "compare" {
+            // the raw picture is only sent while it is being looked at
+            self.client
+                .configure_preview(preview_config(ui.get_compare_on()));
+            return;
+        }
         let Some(name) = ALL.iter().copied().find(|n| *n == name) else {
             return;
         };
@@ -509,6 +603,10 @@ impl Binding {
                 json!(value)
             };
             self.client.set(path, json);
+            // moving a lens slider asks for the correction: without this nothing would change on the picture
+            if path.starts_with("/video/lens/") && !self.state.video.lens.enabled {
+                self.client.set("/video/lens/enabled", json!(true));
+            }
         }
     }
 
@@ -540,7 +638,19 @@ impl Binding {
                 ui.get_bg_on(),
                 v.background.enabled,
             ),
-            "lens-on" => toggle("/video/lens/enabled", ui.get_lens_on(), v.lens.enabled),
+            "lens-on" => {
+                let l = &v.lens;
+                let nothing_set =
+                    l.distortion == 0.0 && l.zoom == 1.0 && l.vignette == 0.0 && l.sharpen == 0.0;
+                let mut calls = toggle("/video/lens/enabled", ui.get_lens_on(), l.enabled)?;
+                if ui.get_lens_on() && nothing_set {
+                    // switched on for the first time: start from the look made for a webcam
+                    calls.push(Method::LensPreset {
+                        name: "webcam".into(),
+                    });
+                }
+                Some(calls)
+            }
             "frame-on" => toggle(
                 "/video/auto_frame/enabled",
                 ui.get_frame_on(),
@@ -567,6 +677,10 @@ impl Binding {
                 (want != v.background.mode)
                     .then(|| vec![set("/video/background/mode", json!(want))])
             }
+            "shutter" => {
+                let want = *SHUTTERS.get(ui.get_shutter() as usize)?;
+                (want != v.shutter).then(|| vec![set("/video/shutter", json!(want))])
+            }
             "blur-kind" => {
                 let want = *BLUR_KINDS.get(ui.get_blur_kind() as usize)?;
                 (want != v.background.blur_kind)
@@ -581,13 +695,23 @@ impl Binding {
                 (want != v.quality.mode).then(|| vec![set("/video/quality/mode", json!(want))])
             }
             "lens-look" => {
-                let want = *LENS_LOOKS.get(ui.get_lens_look() as usize)?;
-                // "custom" is what editing a slider produces; it is not something to ask for
-                (want != "custom" && want != v.lens.preset).then(|| {
-                    vec![Method::LensPreset {
+                let index = ui.get_lens_look() as usize;
+                let want = *LENS_LOOKS.get(index)?;
+                if index == lens_look(&v.lens) {
+                    return None;
+                }
+                // `lens.preset` leaves the switch alone, so a look picked while the correction is off turns it on too
+                let mut calls = Vec::new();
+                if want != "off" && !v.lens.enabled {
+                    calls.push(set("/video/lens/enabled", json!(true)));
+                }
+                // "custom" keeps the values that are there: nothing else to ask for
+                if want != "custom" {
+                    calls.push(Method::LensPreset {
                         name: want.to_string(),
-                    }]
-                })
+                    });
+                }
+                (!calls.is_empty()).then_some(calls)
             }
             "source-idx" => {
                 let id = self.camera_ids.get(ui.get_source_idx() as usize)?;
@@ -618,13 +742,14 @@ impl Binding {
     }
 }
 
-const ALL: [&str; 23] = [
+const ALL: [&str; 24] = [
     "live",
     "bg-on",
     "bg-mode",
     "quality",
     "model",
     "blur-kind",
+    "shutter",
     "lens-on",
     "lens-look",
     "frame-on",
@@ -649,8 +774,38 @@ fn toast_text(key: &str, args: &Value) -> String {
     match key {
         "camera.reconnecting" => format!("Camera lost, reconnecting ({} of {})", n("n"), n("of")),
         "camera.failed" => "The camera stopped. Check that no other app is using it.".to_string(),
+        "camera.slow" => format!("The camera gives {} pictures per second instead of {}, probably because the room is dim. More light helps; Shutter on Steady keeps the rate, with a darker picture.", n("fps"), n("of")),
+        "shutter.dark" => "Too little light for the Fast shutter: the picture is dark and the cut-out suffers. Use Steady, or put a light in front of you.".to_string(),
         "matting.failed" => "The AI model could not run on the GPU, so the picture is paused instead of showing your room.".to_string(),
         "model.download_failed" => "The AI model could not be downloaded. Check your connection and try again.".to_string(),
         other => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_slow_camera_message_carries_both_rates() {
+        let text = toast_text("camera.slow", &json!({"fps": 15, "of": 30}));
+        assert!(text.contains("15") && text.contains("30"), "{text}");
+    }
+
+    #[test]
+    fn the_words_only_claim_what_is_true() {
+        let mut st = EngineState::default();
+        assert_eq!(status_words(&st).0, "Camera off");
+        st.stream.capturing = true;
+        assert_eq!(status_words(&st).0, "Preview only");
+        st.stream.running = true;
+        assert_eq!(status_words(&st).0, "Live, no output");
+        st.stream.bridge.url = "http://127.0.0.1:1/x/".into();
+        assert_eq!(status_words(&st).0, "Live, nothing connected");
+        st.stream.bridge.clients = 1;
+        assert_eq!(status_words(&st).0, "Live to OBS");
+        assert_eq!(status_words(&st).2, "1 program connected");
+        st.stream.vcam.live = true;
+        assert_eq!(status_words(&st).0, "Live on RedCast Camera");
     }
 }

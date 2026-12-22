@@ -5,4 +5,4 @@ mod backend;
 mod server;
 
 pub use backend::{Backend, Frame, Handled, HelloInfo};
-pub use server::{start, write_engine_json, Failures, Options, Running};
+pub use server::{random_token, start, write_engine_json, Failures, Options, Running};

@@ -6,6 +6,7 @@
 //! own worker thread: the picture keeps going at the camera rate and is composed with the newest matte that is ready,
 //! which trails the picture by the time one inference takes.
 
+use crate::assist::Grid;
 use crate::matting::{environment, err};
 use crate::models::{self, Model};
 use ort::ep;
@@ -276,6 +277,8 @@ pub struct Done {
     pub width: u32,
     pub height: u32,
     pub alpha: Vec<f32>,
+    /// what `assist` compares later pictures with; only for a worker started with [`SingleWorker::assisting`]
+    pub grid: Option<Grid>,
 }
 
 #[derive(Default)]
@@ -295,7 +298,17 @@ pub struct SingleWorker {
 }
 
 impl SingleWorker {
+    /// The model whose matte is shown.
     pub fn start(model: Model) -> SingleWorker {
+        SingleWorker::spawn(model, None)
+    }
+
+    /// The model that only helps another one: it rests between two mattes, because the GPU is shared.
+    pub fn assisting(model: Model) -> SingleWorker {
+        SingleWorker::spawn(model, Some(Duration::from_millis(100)))
+    }
+
+    fn spawn(model: Model, rest: Option<Duration>) -> SingleWorker {
         let shared = Arc::new(Shared::default());
         let s2 = shared.clone();
         thread::Builder::new()
@@ -308,6 +321,7 @@ impl SingleWorker {
                         return;
                     }
                 };
+                let mut last: Option<Arc<Done>> = None;
                 while !s2.stop.load(Ordering::SeqCst) {
                     let frame = s2.input.lock().unwrap_or_else(|p| p.into_inner()).take();
                     let Some(frame) = frame else {
@@ -317,22 +331,38 @@ impl SingleWorker {
                     let t = Instant::now();
                     match matter.matte(&frame.rgba, frame.width as usize, frame.height as usize) {
                         Ok(mut alpha) => {
-                            guided_filter(
-                                &frame.rgba,
-                                &mut alpha,
-                                frame.width as usize,
-                                frame.height as usize,
-                            );
+                            if model.needs_guided_filter() {
+                                guided_filter(
+                                    &frame.rgba,
+                                    &mut alpha,
+                                    frame.width as usize,
+                                    frame.height as usize,
+                                );
+                            }
                             s2.infer_x10.store(
                                 (t.elapsed().as_secs_f64() * 10_000.0) as u64,
                                 Ordering::Relaxed,
                             );
-                            *s2.result.lock().unwrap_or_else(|p| p.into_inner()) =
-                                Some(Arc::new(Done {
-                                    width: frame.width,
-                                    height: frame.height,
-                                    alpha,
-                                }));
+                            let grid = rest.map(|_| {
+                                Grid::new(
+                                    &frame.rgba,
+                                    &alpha,
+                                    frame.width as usize,
+                                    frame.height as usize,
+                                    last.as_ref().and_then(|d| d.grid.as_ref()),
+                                )
+                            });
+                            let done = Arc::new(Done {
+                                width: frame.width,
+                                height: frame.height,
+                                alpha,
+                                grid,
+                            });
+                            last = Some(done.clone());
+                            *s2.result.lock().unwrap_or_else(|p| p.into_inner()) = Some(done);
+                            if let Some(rest) = rest {
+                                thread::sleep(rest);
+                            }
                         }
                         Err(e) => {
                             *s2.error.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
