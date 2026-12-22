@@ -44,7 +44,7 @@ Use `--release`: debug builds draw the preview far too slowly.
   distance from you, with disc-shaped bokeh). Replace opens a file picker (PNG, JPG, WebP). Remove makes a flat green
   screen (key it out in OBS with a Chroma Key filter).
 * **Model**: RVM (people, with memory between frames: the default and the best we measured), MODNet, IS-Net.
-* **Quality** (RVM only): Ultra, Quality, Balanced, Fast, Auto. Costs per frame at 720p: about 38, 29, 26, 20 ms.
+* **Quality** (RVM only): Ultra, Quality, Balanced, Fast, Auto. Costs per frame at 720p: about 21, 18, 17, 13 ms.
 * **Lens** tab: distortion fix, zoom (focal crop), vignette, sharpen.
 * **+** next to the camera list: add a phone, see below.
 

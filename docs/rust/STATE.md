@@ -43,7 +43,7 @@ application: an engine and a Slint window, talking API v1 over a local WebSocket
 | `/video/*` settings persisted in `%APPDATA%\RedCast\settings.json` | works |
 | **Virtual camera**, Auto-frame, Eye contact, Relight, Beauty, Audio, recording | **not built** (SOON in the window); `vcam.live` is always false |
 
-Typical cost per frame at 720p on an RX 7700 XT: Ultra 38 ms, Quality 29, Balanced 26, Fast 20; lens blur +4–5 ms. The camera
+Typical cost per frame at 720p on an RX 7700 XT: Ultra 21 ms, Quality 18, Balanced 17, Fast 13 (network and edge colour, fp16); lens blur +4–5 ms. The camera
 (not the engine) was the limit in most runs: 15–16 fps in a dim room.
 
 ## Known problems and limits

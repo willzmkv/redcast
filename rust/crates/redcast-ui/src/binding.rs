@@ -464,7 +464,7 @@ impl Binding {
                 format!(
                     "{}   {}{}",
                     st.engine.gpu.name.replace("AMD Radeon ", ""),
-                    v.quality.precision,
+                    st.engine.gpu.precision,
                     gb
                 )
                 .into(),

@@ -9,8 +9,8 @@ noted). Your numbers will differ.
 
 | Model | Role | File (in `%LOCALAPPDATA%\RedCast\models`) | Size | SHA-256 (start) | Fetched | Source | License of the weights |
 |---|---|---|---|---|---|---|---|
-| RVM MobileNetV3 fp32 | people matting, per frame, with memory | `rvm_mobilenetv3_fp32.onnx` | 15 MB | `88d45312…2828` | first start | [PeterL1n/RobustVideoMatting v1.0.0](https://github.com/PeterL1n/RobustVideoMatting/releases/tag/v1.0.0) | GPL-3.0 (**decision pending**, see below) |
-| RVM ResNet50 fp32 | same, more precise edges | `rvm_resnet50_fp32.onnx` | 107 MB | `25db300f…a85c` | first start | same | GPL-3.0 (**pending**) |
+| RVM MobileNetV3 fp16 | people matting, per frame, with memory | `rvm_mobilenetv3_fp16.onnx` | 8 MB | `6a0d5ce6…6f64` | first start | [PeterL1n/RobustVideoMatting v1.0.0](https://github.com/PeterL1n/RobustVideoMatting/releases/tag/v1.0.0) | GPL-3.0 (**decision pending**, see below) |
+| RVM ResNet50 fp16 | same, more precise edges | `rvm_resnet50_fp16.onnx` | 54 MB | `a9266f50…2738` | first start | same | GPL-3.0 (**pending**) |
 | MODNet | portrait matting, single frame | `modnet.onnx` | 26 MB | `07c308cf…84df9` | when chosen | [Xenova/modnet](https://huggingface.co/Xenova/modnet) (ONNX of [ZHKKKe/MODNet](https://github.com/ZHKKKe/MODNet)) | Apache-2.0 per the Hugging Face card; older copies of the MODNet repo said CC BY-NC-SA, **verify before commercial use** |
 | IS-Net general | "any foreground object", single frame | `isnet-general-use.onnx` | 179 MB | `60920e99…964a` | when chosen | [rembg releases v0.0.0](https://github.com/danielgatis/rembg/releases/tag/v0.0.0) | Apache-2.0 |
 | Depth Anything V2 Small | distance of everything, for the Lens blur | `depth_anything_v2_small.onnx` | 99 MB | `afb6a5c2…df10c` | when Lens blur is chosen | [onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small) | Apache-2.0 (the *Small* size only; Base/Large/Giant are CC BY-NC) |
@@ -24,10 +24,10 @@ noted). Your numbers will differ.
 
 | Mode | Network @ ratio | Frame cost at 720p |
 |---|---|---|
-| Ultra | ResNet50 @ 0.5 | ~38 ms |
-| Quality | ResNet50 @ 0.375 | ~29 ms |
-| Balanced | MobileNetV3 @ 0.5 | ~26 ms |
-| Fast | MobileNetV3 @ 0.25 | ~20 ms |
+| Ultra | ResNet50 @ 0.5 | ~21 ms |
+| Quality | ResNet50 @ 0.375 | ~18 ms |
+| Balanced | MobileNetV3 @ 0.5 | ~17 ms |
+| Fast | MobileNetV3 @ 0.25 | ~13 ms |
 | Auto | = Balanced for now (does not adapt yet) | |
 
 On our frames Ultra, Quality and Fast were visually very close at first (a later bench, below, found Ultra worse on a person close to the camera); Ultra shows slightly more flyaway hair.

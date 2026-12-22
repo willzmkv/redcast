@@ -84,8 +84,8 @@ impl Model {
 
     pub fn file(self) -> &'static str {
         match self {
-            Model::MobileNet => "rvm_mobilenetv3_fp32.onnx",
-            Model::ResNet50 => "rvm_resnet50_fp32.onnx",
+            Model::MobileNet => "rvm_mobilenetv3_fp16.onnx",
+            Model::ResNet50 => "rvm_resnet50_fp16.onnx",
             Model::IsNet => "isnet-general-use.onnx",
             Model::ModNet => "modnet.onnx",
             Model::Depth => "depth_anything_v2_small.onnx",
@@ -115,13 +115,21 @@ impl Model {
 
     fn sha256(self) -> &'static str {
         match self {
-            Model::MobileNet => "88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828",
-            Model::ResNet50 => "25db300fcb6ee27f941a1b52c97856e8d1f13c7f35817f81a612f89af0e8a85c",
+            Model::MobileNet => "6a0d5ce6cc17702613be548559879b4521ed424cfe14ddc48d1acaa44d616f64",
+            Model::ResNet50 => "a9266f5046411d604bbff38e18c54bf8c70d85d93bbc400564697590f5712738",
             Model::IsNet => "60920e99c45464f2ba57bee2ad08c919a52bbf852739e96947fbb4358c0d964a",
             Model::ModNet => "07c308cf0fc7e6e8b2065a12ed7fc07e1de8febb7dc7839d7b7f15dd66584df9",
             Model::Depth => "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
             Model::BiRefNet => "cdcc278ab17011c8507c83f368935527a7cde826dec4dff7f3dc6e18474f4a81",
             Model::Longpipe => "9ee02f5a73df90d5b62af667eaf57ca85a4065e7fe676e845d4a28d410f56daa",
+        }
+    }
+
+    /// The number format the network runs in.
+    pub fn precision(self) -> &'static str {
+        match self {
+            Model::MobileNet | Model::ResNet50 | Model::BiRefNet => "fp16",
+            _ => "fp32",
         }
     }
 
@@ -140,8 +148,8 @@ impl Model {
 
     pub fn label(self) -> &'static str {
         match self {
-            Model::MobileNet => "Person matting, fast model (15 MB)",
-            Model::ResNet50 => "Person matting, detailed model (107 MB)",
+            Model::MobileNet => "Person matting, fast model (8 MB)",
+            Model::ResNet50 => "Person matting, detailed model (54 MB)",
             Model::IsNet => "General objects, IS-Net (179 MB)",
             Model::ModNet => "Person matting, MODNet (26 MB)",
             Model::Depth => "Depth for the lens blur (99 MB)",
@@ -152,8 +160,8 @@ impl Model {
 
     fn size_hint(self) -> f32 {
         match self {
-            Model::MobileNet => 15_000_000.0,
-            Model::ResNet50 => 107_000_000.0,
+            Model::MobileNet => 7_503_483.0,
+            Model::ResNet50 => 53_752_431.0,
             Model::IsNet => 178_648_008.0,
             Model::ModNet => 25_888_640.0,
             Model::Depth => 99_060_839.0,

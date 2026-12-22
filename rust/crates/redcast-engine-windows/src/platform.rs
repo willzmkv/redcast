@@ -438,7 +438,7 @@ impl Platform for WinPlatform {
         st.engine.platform = "windows".into();
         st.engine.gpu.name = self.gpu_name.clone();
         st.engine.gpu.backend = "directml".into();
-        st.engine.gpu.precision = "fp32".into();
+        st.engine.gpu.precision = Model::ResNet50.precision().into();
         st.engine.gpu.vram_mb = self.vram_mb;
         st.engine.features = self.info().features;
         st.engine.modes = ["ultra", "quality", "balanced", "fast", "auto"]
@@ -699,6 +699,10 @@ impl Platform for WinPlatform {
         let dt = now.duration_since(self.last_tick).as_secs_f64().max(1e-3);
         self.last_tick = now;
         let cpu = process_cpu_seconds();
+        let precision = self.selected.unwrap_or(Model::ResNet50).precision();
+        if state.engine.gpu.precision != precision {
+            state.engine.gpu.precision = precision.into();
+        }
         state.stats.cpu_pct = (((cpu - self.last_cpu) / dt) * 1000.0).round() / 10.0;
         self.last_cpu = cpu;
 
