@@ -53,7 +53,7 @@ I built this because I believe Linux users deserve the same broadcast-quality ex
 
 ## What's new?
 
-See [CHANGELOG.md](./CHANGELOG.md) for latest updates!
+See [CHANGELOG.md](../../CHANGELOG.md) for latest updates!
 
 ---
 
@@ -812,7 +812,7 @@ nvidia-broadcast-linux/
 Contributions, feedback, and ideas are **warmly welcome**.
 
 Accepted contributions receive cumulative credit in the application and in
-[CONTRIBUTORS.md](CONTRIBUTORS.md), including the work or verified technical
+[CONTRIBUTORS.md](../../CONTRIBUTORS.md), including the work or verified technical
 finding behind each credit. The app distinguishes Core Maintainers, Major
 Feature Contributors, and Contributors, with a concise description of each
 person's accepted work. Verified fixes count: recognition reflects technical
@@ -870,7 +870,7 @@ CUDA library loading and DeepFilterNet strength alignment;
 distro TensorFlow; and [SujalMeghwal](https://github.com/SujalMeghwal) for
 atomic settings saves and backup recovery.
 
-See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the reviewed evidence and delivery
+See [CONTRIBUTORS.md](../../CONTRIBUTORS.md) for the reviewed evidence and delivery
 status behind each credit. Recognizing accepted work does not imply that it
 was shipped in an earlier release or that an experimental route is supported
 on every platform.
@@ -929,8 +929,8 @@ Support is optional, and core features remain open source. Reports, testing, doc
 
 ## License
 
-- **Python app & Linux code:** GPL-3.0-or-later — see [LICENSE](../../LICENSE), including the retained attribution terms, and [NOTICE](NOTICE)
-- **macOS Camera Extension** (`macos/`): Proprietary — see [macos/LICENSE](macos/LICENSE)
+- **Python app & Linux code:** GPL-3.0-or-later — see [LICENSE](../../LICENSE), including the retained attribution terms, and [NOTICE](../../NOTICE)
+- **macOS Camera Extension** (`macos/`): Proprietary — see [macos/LICENSE](../../macos/LICENSE)
 
 Any redistribution or derivative work **must retain the original author attribution**.
 
